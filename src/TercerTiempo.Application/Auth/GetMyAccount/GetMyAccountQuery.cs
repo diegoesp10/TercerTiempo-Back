@@ -5,14 +5,16 @@ using TercerTiempo.Domain.Common.Errors;
 
 namespace TercerTiempo.Application.Auth.GetMyAccount;
 
-public sealed record GetMyAccountQuery : IQuery<AccountDto>;
+// Es también la comprobación de la sesión guardada en el navegador: sin una sesión de cuenta que valga (sin token, con
+// uno caducado o de antes de cambiar la contraseña, o el del administrador) no hay cuenta, y no es un error.
+public sealed record GetMyAccountQuery : IQuery<AccountDto?>;
 
-internal sealed class GetMyAccountHandler(ICurrentUser currentUser, AccountStores stores) : IQueryHandler<GetMyAccountQuery, AccountDto>
+internal sealed class GetMyAccountHandler(ICurrentUser currentUser, AccountStores stores) : IQueryHandler<GetMyAccountQuery, AccountDto?>
 {
-    public async Task<AccountDto> Handle(GetMyAccountQuery query, CancellationToken cancellationToken)
+    public async Task<AccountDto?> Handle(GetMyAccountQuery query, CancellationToken cancellationToken)
     {
-        if (!currentUser.IsAuthenticated || currentUser.UserId is not { } userId)
-            throw new UnauthenticatedException();
+        if (!currentUser.IsAuthenticated || currentUser.IsAdmin || currentUser.UserId is not { } userId)
+            return null;
 
         try
         {
@@ -20,9 +22,9 @@ internal sealed class GetMyAccountHandler(ICurrentUser currentUser, AccountStore
         }
         catch (NotFoundException ex) when (ex.Code == ErrorCode.AccountNotFound)
         {
-            // El token es válido pero su usuario ya no existe (base de datos recreada, cuenta borrada):
-            // se responde 401 para que el cliente descarte la sesión guardada en lugar de un 404.
-            throw new UnauthenticatedException();
+            // El token es válido pero su usuario ya no existe (base de datos recreada, cuenta borrada): tampoco hay sesión,
+            // y el cliente descarta la que tenía guardada.
+            return null;
         }
     }
 }

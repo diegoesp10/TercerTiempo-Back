@@ -14,7 +14,7 @@ internal sealed class AuthRepository(
     IQueryHandler<GetInviteQuery, SquadInviteDto> getInvite,
     ICommandHandler<RegisterCommand, AuthResponse> register,
     ICommandHandler<LoginCommand, AuthResponse> login,
-    IQueryHandler<GetMyAccountQuery, AccountDto> getMyAccount,
+    IQueryHandler<GetMyAccountQuery, AccountDto?> getMyAccount,
     IQueryHandler<GetRegistrationOptionsQuery, RegistrationOptionsDto> registrationOptions,
     IQueryHandler<GetClubInvitationQuery, ClubInvitationLookupDto> clubInvitation,
     IQueryHandler<GetPasswordStatusQuery, PasswordStatusDto> passwordStatus,
@@ -38,7 +38,7 @@ internal sealed class AuthRepository(
     public Task<AuthResponse> LoginAsync(LoginCommand command, CancellationToken cancellationToken = default) =>
         login.Handle(command, cancellationToken);
 
-    public Task<AccountDto> GetMyAccountAsync(CancellationToken cancellationToken = default) =>
+    public Task<AccountDto?> GetMyAccountAsync(CancellationToken cancellationToken = default) =>
         getMyAccount.Handle(new GetMyAccountQuery(), cancellationToken);
 
     public Task<RegistrationOptionsDto> GetRegistrationOptionsAsync(CancellationToken cancellationToken = default) =>

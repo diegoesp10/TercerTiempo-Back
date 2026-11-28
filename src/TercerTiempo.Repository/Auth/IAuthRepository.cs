@@ -12,7 +12,7 @@ public interface IAuthRepository
     Task<SquadInviteDto> GetInviteAsync(string inviteCode, CancellationToken cancellationToken = default);
     Task<AuthResponse> RegisterAsync(RegisterCommand command, CancellationToken cancellationToken = default);
     Task<AuthResponse> LoginAsync(LoginCommand command, CancellationToken cancellationToken = default);
-    Task<AccountDto> GetMyAccountAsync(CancellationToken cancellationToken = default);
+    Task<AccountDto?> GetMyAccountAsync(CancellationToken cancellationToken = default);
     Task<RegistrationOptionsDto> GetRegistrationOptionsAsync(CancellationToken cancellationToken = default);
     Task<ClubInvitationLookupDto> GetClubInvitationAsync(string code, CancellationToken cancellationToken = default);
     Task<PasswordStatusDto> GetPasswordStatusAsync(CancellationToken cancellationToken = default);

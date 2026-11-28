@@ -1,7 +1,9 @@
+using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.Login;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Repository.Auth;
+using TercerTiempo.Repository.Presence;
 
 namespace TercerTiempo.Api.Endpoints;
 
@@ -43,11 +45,13 @@ internal static class AuthEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 
-        group.MapGet("/me", (IAuthRepository auth, CancellationToken ct) => auth.GetMyAccountAsync(ct))
-            .RequireAuthorization()
+        group.MapGet("/me", async (IAuthRepository auth, CancellationToken ct) =>
+                await auth.GetMyAccountAsync(ct) is { } account ? Results.Ok(account) : Results.NoContent())
             .WithName("GetMyAccount")
             .WithSummary("Cuenta autenticada")
-            .WithDescription("Tipo de cuenta y perfil: el jugador con la plantilla a la que está vinculado; el técnico con las plantillas que gestiona y sus nombramientos; el club con sus equipos y nombramientos.");
+            .WithDescription("Tipo de cuenta y perfil: el jugador con la plantilla a la que está vinculado; el técnico con las plantillas que gestiona y sus nombramientos; el club con sus equipos y nombramientos. Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga (sin token, caducado, de antes de cambiar la contraseña o el del administrador) responde 204 sin contenido, nunca 401.")
+            .Produces<AccountDto>()
+            .Produces(StatusCodes.Status204NoContent);
 
         group.MapGet("/password", (IAuthRepository auth, CancellationToken ct) => auth.GetPasswordStatusAsync(ct))
             .RequireAuthorization()
@@ -55,7 +59,13 @@ internal static class AuthEndpoints
             .WithSummary("Estado de la contraseña")
             .WithDescription("Cuándo se cambió la contraseña por última vez y si ya se puede volver a cambiar: como mucho un cambio cada 24 horas.");
 
-        group.MapPut("/password", (ChangePasswordCommand command, IAuthRepository auth, CancellationToken ct) => auth.ChangePasswordAsync(command, ct))
+        group.MapPut("/password", async (ChangePasswordCommand command, IAuthRepository auth, IPresenceRepository presence, CancellationToken ct) =>
+            {
+                var session = await auth.ChangePasswordAsync(command, ct);
+                // El token de antes ya no vale: su sesión sale de la lista de gente en sesión y la nueva entra con su latido.
+                await presence.EndAsync(ct);
+                return session;
+            })
             .RequireAuthorization()
             .WithName("ChangePassword")
             .WithSummary("Cambiar la contraseña")
