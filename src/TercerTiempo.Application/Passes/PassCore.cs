@@ -24,6 +24,15 @@ public sealed class PassOptions
     public int ClubSharePercent { get; set; } = 60;
 
     public string Currency { get; set; } = "EUR";
+
+    // Mínimo para pedir un cobro: cada mes con algún cobro, la pasarela le cobra a la plataforma una cuota por la cuenta.
+    public int MinPayoutCents { get; set; } = 2000;
+
+    // La pasarela retiene lo acumulado como mucho 90 días: antes de llegar ahí, la app manda el saldo sola a la cuenta del club.
+    public int AutoPayoutDays { get; set; } = 80;
+
+    // Con la pasarela simulada, minutos que tarda un cobro en «llegar» al banco.
+    public int SimulatedPayoutMinutes { get; set; } = 5;
 }
 
 // Lo que los pases de una persona le abren de una plantilla en un partido.

@@ -102,3 +102,68 @@ internal sealed class PassSaleConfiguration : IEntityTypeConfiguration<PassSale>
         builder.HasIndex(s => s.ClubId);
     }
 }
+
+internal sealed class ClubPayoutAccountConfiguration : IEntityTypeConfiguration<ClubPayoutAccount>
+{
+    public void Configure(EntityTypeBuilder<ClubPayoutAccount> builder)
+    {
+        builder.ToTable("ClubPayoutAccounts");
+        builder.ConfigureAggregate();
+        builder.Ignore(a => a.CanReceivePayouts);
+
+        builder.Property(a => a.Provider).HasMaxLength(30).IsRequired();
+        builder.Property(a => a.ProviderAccountId).HasMaxLength(100).IsRequired();
+        builder.Property(a => a.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(a => a.BankLast4).HasMaxLength(ClubPayoutAccount.BankLast4Length);
+
+        // Dos cobros a la vez del mismo club: el segundo choca con la versión y no sale.
+        builder.Property<byte[]>("Version").IsRowVersion();
+
+        builder.HasOne<Club>().WithMany().HasForeignKey(a => a.ClubId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => a.ClubId).IsUnique();
+    }
+}
+
+// Los cobros y el libro de movimientos son registros contables: como las ventas, no dependen de que el club siga existiendo.
+internal sealed class ClubPayoutConfiguration : IEntityTypeConfiguration<ClubPayout>
+{
+    public void Configure(EntityTypeBuilder<ClubPayout> builder)
+    {
+        builder.ToTable("ClubPayouts");
+        builder.ConfigureAggregate();
+        builder.Ignore(p => p.IsOpen);
+
+        builder.Property(p => p.Currency).HasMaxLength(3).IsRequired();
+        builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(p => p.Provider).HasMaxLength(30).IsRequired();
+        builder.Property(p => p.ProviderReference).HasMaxLength(100);
+        builder.Property(p => p.BankLast4).HasMaxLength(ClubPayoutAccount.BankLast4Length);
+        builder.Property(p => p.RequestedByName).HasMaxLength(150).IsRequired();
+        builder.Property(p => p.FailureReason).HasMaxLength(300);
+
+        builder.HasIndex(p => p.ClubId);
+        builder.HasIndex(p => p.Status);
+    }
+}
+
+internal sealed class PassTransactionConfiguration : IEntityTypeConfiguration<PassTransaction>
+{
+    public void Configure(EntityTypeBuilder<PassTransaction> builder)
+    {
+        builder.ToTable("PassTransactions");
+        builder.ConfigureAggregate();
+
+        builder.Property(t => t.Kind).HasConversion<string>().HasMaxLength(20);
+        builder.Property(t => t.ClubName).HasMaxLength(150).IsRequired();
+        builder.Property(t => t.Description).HasMaxLength(300).IsRequired();
+        builder.Property(t => t.PassCode).HasMaxLength(MatchPass.CodeLength);
+        builder.Property(t => t.Currency).HasMaxLength(3).IsRequired();
+        builder.Property(t => t.Provider).HasMaxLength(30).IsRequired();
+        builder.Property(t => t.Reference).HasMaxLength(200);
+        builder.Property(t => t.ActorName).HasMaxLength(150);
+
+        builder.HasIndex(t => new { t.ClubId, t.OccurredAt });
+        builder.HasIndex(t => t.OccurredAt);
+        builder.HasIndex(t => t.PassSaleId).IsUnique().HasFilter("[PassSaleId] IS NOT NULL");
+    }
+}

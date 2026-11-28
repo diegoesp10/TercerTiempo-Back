@@ -378,6 +378,11 @@ public static class ErrorCatalog
         (ErrorCode.PassRequestClosed, "Esta solicitud ya está resuelta."),
         (ErrorCode.PassRequestDuplicate, "Ya tienes una solicitud pendiente de este partido."),
         (ErrorCode.PassRequestSquadPrivate, "Esta plantilla no acepta solicitudes: su acta interna es privada."),
+        (ErrorCode.PayoutAccountRequired, "Da de alta la cuenta de cobro del club para poder cobrar lo acumulado."),
+        (ErrorCode.PayoutAccountPending, "La pasarela de pagos aún está revisando la cuenta de cobro del club: podrás cobrar en cuanto la active."),
+        (ErrorCode.PayoutAccountRestricted, "La pasarela de pagos necesita más datos de la cuenta de cobro del club: complétalos para poder cobrar."),
+        (ErrorCode.PayoutBelowMinimum, "Se puede cobrar a partir de {0}; ahora hay {1} acumulados."),
+        (ErrorCode.PayoutRejected, "La pasarela de pagos no ha aceptado el cobro ({0}): el importe sigue en el saldo del club."),
     ];
 
     private static readonly Dictionary<string, string> Defaults = Spanish.ToDictionary(e => e.Code, e => e.Message);

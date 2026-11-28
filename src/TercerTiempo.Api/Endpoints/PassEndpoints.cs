@@ -127,6 +127,45 @@ internal static class PassEndpoints
             .WithDescription("Totales (bruto, parte del club y parte de la plataforma) y las ventas recientes.")
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        var payouts = app.MapGroup("/api/clubs/me/payouts").WithTags("Pases").RequireAuthorization();
+
+        payouts.MapGet("/", (IPassesRepository passes, CancellationToken ct) => passes.GetClubPayoutsAsync(ct))
+            .WithName("GetClubPayouts")
+            .WithSummary("Saldo y cobros del club")
+            .WithDescription("Solo cuentas de club. Lo acumulado con los pases que se puede cobrar, lo que va de camino al banco y lo ya cobrado, la cuenta de cobro (estado y últimos dígitos; el número entero solo lo tiene la pasarela), los cobros y los movimientos del saldo con el saldo tras cada uno. Si la cuenta seguía en revisión, le pregunta antes a la pasarela.")
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        payouts.MapPost("/account", (IPassesRepository passes, CancellationToken ct) => passes.StartPayoutOnboardingAsync(ct))
+            .WithName("StartPayoutOnboarding")
+            .WithSummary("Dar de alta la cuenta de cobro")
+            .WithDescription("Solo cuentas de club. Devuelve adónde ir: el alta en la pasarela de pagos, donde el club pone su CIF y su cuenta bancaria (la app no los guarda), o la página de cobros si no hace falta. Con la pasarela simulada la cuenta queda activa al momento con una cuenta bancaria de prueba.")
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        payouts.MapPost("/", (IPassesRepository passes, CancellationToken ct) => passes.RequestPayoutAsync(ct))
+            .WithName("RequestClubPayout")
+            .WithSummary("Cobrar lo acumulado")
+            .WithDescription("Solo cuentas de club con la cuenta de cobro activa. Manda todo el saldo a la cuenta bancaria del club, a partir de Passes:MinPayoutCents (409 si no llega). Dos cobros a la vez del mismo club: el segundo recibe 409. Si la pasarela lo rechaza, el importe vuelve al saldo y responde 409 con el motivo.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        app.MapGet("/api/admin/pass-history", (Guid? clubId, DateOnly? from, DateOnly? to, IPassesRepository passes, CancellationToken ct) =>
+                passes.GetPassHistoryAsync(clubId, from, to, ct))
+            .WithTags("Admin")
+            .RequireAuthorization(AuthClaims.AdminPolicy)
+            .WithName("GetPassHistory")
+            .WithSummary("Histórico de pases")
+            .WithDescription("Solo administrador. Todos los pases generados (por la fecha en que se generaron, filtrables por club y por días de la hora de aquí): quién y cómo los generó, qué pasó con ellos y, si se vendieron, cuánto se pagó, el reparto, la pasarela y su referencia. Devuelve los 1.000 más recientes con los totales de todo el filtro.")
+            .ProducesValidationProblem();
+
+        app.MapGet("/api/admin/pass-transactions", (Guid? clubId, DateOnly? from, DateOnly? to, IPassesRepository passes, CancellationToken ct) =>
+                passes.GetPassTransactionsAsync(clubId, from, to, ct))
+            .WithTags("Admin")
+            .RequireAuthorization(AuthClaims.AdminPolicy)
+            .WithName("GetPassTransactions")
+            .WithSummary("Histórico interno de transacciones")
+            .WithDescription("Solo administrador. El libro de movimientos del dinero de los pases: cada venta (con lo del club y lo de la plataforma), cada cobro de un club y cada cobro devuelto, con el saldo del club tras cada línea y cómo va cada cobro. Devuelve los 1.000 más recientes del filtro con sus totales, el saldo que los clubes tienen sin cobrar y lo que va de camino al banco.")
+            .ProducesValidationProblem();
+
         app.MapGet("/api/admin/pass-earnings", (IPassesRepository passes, CancellationToken ct) => passes.GetPlatformEarningsAsync(ct))
             .WithTags("Admin")
             .RequireAuthorization(AuthClaims.AdminPolicy)

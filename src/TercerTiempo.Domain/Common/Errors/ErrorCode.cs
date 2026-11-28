@@ -392,4 +392,9 @@ public static class ErrorCode
     public const string PassRequestClosed = "pass_request.closed";
     public const string PassRequestDuplicate = "pass_request.duplicate";
     public const string PassRequestSquadPrivate = "pass_request.squad_private";
+    public const string PayoutAccountRequired = "payout.account_required";
+    public const string PayoutAccountPending = "payout.account_pending";
+    public const string PayoutAccountRestricted = "payout.account_restricted";
+    public const string PayoutBelowMinimum = "payout.below_minimum";
+    public const string PayoutRejected = "payout.rejected";
 }

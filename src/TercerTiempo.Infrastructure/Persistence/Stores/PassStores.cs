@@ -28,6 +28,15 @@ internal sealed class MatchPassStore(AppDbContext db) : IMatchPassStore
         return await db.MatchPasses.Where(p => list.Contains(p.Id)).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<MatchPass>> GetInRangeAsync(PassHistoryFilter filter, CancellationToken cancellationToken = default)
+    {
+        var query = db.MatchPasses.AsNoTracking();
+        if (filter.ClubId is { } clubId) query = query.Where(p => p.ClubId == clubId);
+        if (filter.From is { } from) query = query.Where(p => p.CreatedAt >= from);
+        if (filter.Until is { } until) query = query.Where(p => p.CreatedAt < until);
+        return await query.ToListAsync(cancellationToken);
+    }
+
     public void Add(MatchPass pass) => db.MatchPasses.Add(pass);
 }
 
@@ -65,6 +74,16 @@ internal sealed class PassSaleStore(AppDbContext db) : IPassSaleStore
 
     public async Task<IReadOnlyList<PassSale>> GetAllAsync(CancellationToken cancellationToken = default) =>
         await db.PassSales.ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<PassSale>> GetByPassFilterAsync(PassHistoryFilter filter, CancellationToken cancellationToken = default)
+    {
+        var passes = db.MatchPasses.AsNoTracking();
+        if (filter.ClubId is { } clubId) passes = passes.Where(p => p.ClubId == clubId);
+        if (filter.From is { } from) passes = passes.Where(p => p.CreatedAt >= from);
+        if (filter.Until is { } until) passes = passes.Where(p => p.CreatedAt < until);
+        var passIds = passes.Select(p => p.Id);
+        return await db.PassSales.AsNoTracking().Where(s => passIds.Contains(s.PassId)).ToListAsync(cancellationToken);
+    }
 
     public void Add(PassSale sale) => db.PassSales.Add(sale);
 }

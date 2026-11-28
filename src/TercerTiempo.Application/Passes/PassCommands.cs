@@ -208,6 +208,7 @@ internal sealed class RedeemPassHandler(
     ICurrentUser currentUser,
     IMatchPassStore passes,
     IPassSaleStore sales,
+    IPassTransactionStore transactions,
     ISquadStore squads,
     IClubStore clubs,
     ICoachStore coaches,
@@ -273,7 +274,11 @@ internal sealed class RedeemPassHandler(
                 : new ConflictException(ErrorCode.PassPaymentFailed);
         }
 
-        sales.Add(PassSale.Record(pass, userId, options.Value.ClubSharePercent, payments.ProviderName, payment.Reference, now));
+        // La venta y su movimiento en el libro se guardan juntos: la parte del club pasa a su saldo en ese momento.
+        var sale = PassSale.Record(pass, userId, options.Value.ClubSharePercent, payments.ProviderName, payment.Reference, now);
+        var clubName = (await clubs.GetByIdAsync(pass.ClubId, CancellationToken.None))?.Name ?? "Club";
+        sales.Add(sale);
+        transactions.Add(PassTransaction.ForSale(sale, pass, clubName, PassLedger.SaleDescription(pass, match, teamMap), pass.RedeemedByName));
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
     }
 

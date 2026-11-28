@@ -22,6 +22,11 @@ public interface IPassesRepository
     Task<MatchPassPriceDto> SetMatchPriceAsync(Guid squadId, Guid matchId, MatchPassPriceRequest request, CancellationToken cancellationToken = default);
     Task<PassEarningsDto> GetClubEarningsAsync(CancellationToken cancellationToken = default);
     Task<PlatformPassEarningsDto> GetPlatformEarningsAsync(CancellationToken cancellationToken = default);
+    Task<ClubPayoutsDto> GetClubPayoutsAsync(CancellationToken cancellationToken = default);
+    Task<PayoutOnboardingDto> StartPayoutOnboardingAsync(CancellationToken cancellationToken = default);
+    Task<ClubPayoutsDto> RequestPayoutAsync(CancellationToken cancellationToken = default);
+    Task<PassHistoryDto> GetPassHistoryAsync(Guid? clubId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken = default);
+    Task<PassTransactionsDto> GetPassTransactionsAsync(Guid? clubId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken = default);
 }
 
 public sealed record CreateMatchPassRequest(
@@ -79,7 +84,12 @@ internal sealed class PassesRepository(
     ICommandHandler<SetClubPassPricesCommand, ClubPassPricesDto> setClubPrices,
     ICommandHandler<SetMatchPassPriceCommand, MatchPassPriceDto> setMatchPrice,
     IQueryHandler<GetClubPassEarningsQuery, PassEarningsDto> getClubEarnings,
-    IQueryHandler<GetPlatformPassEarningsQuery, PlatformPassEarningsDto> getPlatformEarnings) : IPassesRepository
+    IQueryHandler<GetPlatformPassEarningsQuery, PlatformPassEarningsDto> getPlatformEarnings,
+    IQueryHandler<GetClubPayoutsQuery, ClubPayoutsDto> getClubPayouts,
+    ICommandHandler<StartPayoutOnboardingCommand, PayoutOnboardingDto> startPayoutOnboarding,
+    ICommandHandler<RequestClubPayoutCommand, ClubPayoutsDto> requestPayout,
+    IQueryHandler<GetPassHistoryQuery, PassHistoryDto> getPassHistory,
+    IQueryHandler<GetPassTransactionsQuery, PassTransactionsDto> getPassTransactions) : IPassesRepository
 {
     public Task<MatchPassesDto> ListMatchPassesAsync(Guid squadId, Guid matchId, CancellationToken cancellationToken = default) =>
         listMatchPasses.Handle(new ListMatchPassesQuery(squadId, matchId), cancellationToken);
@@ -130,4 +140,19 @@ internal sealed class PassesRepository(
 
     public Task<PlatformPassEarningsDto> GetPlatformEarningsAsync(CancellationToken cancellationToken = default) =>
         getPlatformEarnings.Handle(new GetPlatformPassEarningsQuery(), cancellationToken);
+
+    public Task<ClubPayoutsDto> GetClubPayoutsAsync(CancellationToken cancellationToken = default) =>
+        getClubPayouts.Handle(new GetClubPayoutsQuery(), cancellationToken);
+
+    public Task<PayoutOnboardingDto> StartPayoutOnboardingAsync(CancellationToken cancellationToken = default) =>
+        startPayoutOnboarding.Handle(new StartPayoutOnboardingCommand(), cancellationToken);
+
+    public Task<ClubPayoutsDto> RequestPayoutAsync(CancellationToken cancellationToken = default) =>
+        requestPayout.Handle(new RequestClubPayoutCommand(), cancellationToken);
+
+    public Task<PassHistoryDto> GetPassHistoryAsync(Guid? clubId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken = default) =>
+        getPassHistory.Handle(new GetPassHistoryQuery(clubId, from, to), cancellationToken);
+
+    public Task<PassTransactionsDto> GetPassTransactionsAsync(Guid? clubId, DateOnly? from, DateOnly? to, CancellationToken cancellationToken = default) =>
+        getPassTransactions.Handle(new GetPassTransactionsQuery(clubId, from, to), cancellationToken);
 }

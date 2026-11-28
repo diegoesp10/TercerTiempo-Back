@@ -110,6 +110,7 @@ public static class DependencyInjection
         services.AddHostedService<TercerTiempo.Infrastructure.MatchReports.MatchReportsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.MatchReports.InjuryProposalsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Alerts.CallUpRemindersWorker>();
+        services.AddHostedService<TercerTiempo.Infrastructure.Passes.PassPayoutsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.FootballData.LeagueZonesWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Grounds.GroundsWorker>();
 
@@ -185,6 +186,9 @@ public static class DependencyInjection
         services.AddScoped<TercerTiempo.Domain.Passes.IMatchPassRequestStore, MatchPassRequestStore>();
         services.AddScoped<TercerTiempo.Domain.Passes.IMatchPassPriceStore, MatchPassPriceStore>();
         services.AddScoped<TercerTiempo.Domain.Passes.IPassSaleStore, PassSaleStore>();
+        services.AddScoped<TercerTiempo.Domain.Passes.IClubPayoutAccountStore, ClubPayoutAccountStore>();
+        services.AddScoped<TercerTiempo.Domain.Passes.IClubPayoutStore, ClubPayoutStore>();
+        services.AddScoped<TercerTiempo.Domain.Passes.IPassTransactionStore, PassTransactionStore>();
         services.AddScoped<ILicenseStore, LicenseStore>();
         services.AddScoped<TercerTiempo.Domain.Alerts.IAlertStore, TercerTiempo.Infrastructure.Alerts.AlertStore>();
         services.AddScoped<TercerTiempo.Domain.Referees.IRefereeStore, TercerTiempo.Infrastructure.Referees.RefereeStore>();
@@ -384,6 +388,7 @@ public static class DependencyInjection
         services.AddSingleton<IVideoAnalysisSignal, VideoAnalysisSignal>();
         services.AddSingleton<IVideoJobLog, VideoJobLog>();
         services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
+        services.AddSingleton<TercerTiempo.Application.Passes.IClubPayoutProvider, TercerTiempo.Infrastructure.Passes.SimulatedPayoutProvider>();
     }
 
     // Primero la base de datos reales (y, si está vacía y este entorno la crea, sus datos desde la base del entorno, antes

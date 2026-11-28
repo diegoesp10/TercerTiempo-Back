@@ -69,6 +69,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Domain.Passes.MatchPassRequest> MatchPassRequests => Set<Domain.Passes.MatchPassRequest>();
     public DbSet<Domain.Passes.MatchPassPrice> MatchPassPrices => Set<Domain.Passes.MatchPassPrice>();
     public DbSet<Domain.Passes.PassSale> PassSales => Set<Domain.Passes.PassSale>();
+    public DbSet<Domain.Passes.ClubPayoutAccount> ClubPayoutAccounts => Set<Domain.Passes.ClubPayoutAccount>();
+    public DbSet<Domain.Passes.ClubPayout> ClubPayouts => Set<Domain.Passes.ClubPayout>();
+    public DbSet<Domain.Passes.PassTransaction> PassTransactions => Set<Domain.Passes.PassTransaction>();
     public DbSet<ErrorMessage> ErrorMessages => Set<ErrorMessage>();
     public DbSet<Domain.Trainings.Exercise> Exercises => Set<Domain.Trainings.Exercise>();
     public DbSet<Domain.Trainings.TrainingSession> TrainingSessions => Set<Domain.Trainings.TrainingSession>();
