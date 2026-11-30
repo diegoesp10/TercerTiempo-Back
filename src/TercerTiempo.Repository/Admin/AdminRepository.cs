@@ -13,6 +13,8 @@ internal sealed class AdminRepository(
     ICommandHandler<AdminVerifyMfaCommand, AdminAuthResponse> verifyMfa,
     IQueryHandler<GetJobsOverviewQuery, JobsOverviewDto> jobs,
     ICommandHandler<RunJobCommand, JobDto> runJob,
+    ICommandHandler<ReviewJobRunsCommand, JobRunsReviewedDto> reviewJobRuns,
+    ICommandHandler<DeleteJobRunCommand, bool> deleteJobRun,
     IQueryHandler<TercerTiempo.Application.Privacy.GetAnalyticsReportQuery, TercerTiempo.Application.Privacy.AnalyticsReportDto> analytics,
     IQueryHandler<TercerTiempo.Application.Privacy.GetAdminCookiePolicyQuery, TercerTiempo.Application.Privacy.AdminCookiePolicyDto> cookiePolicy,
     ICommandHandler<TercerTiempo.Application.Privacy.UpsertCookieCommand, TercerTiempo.Application.Privacy.AdminCookiePolicyDto> upsertCookie,
@@ -48,6 +50,12 @@ internal sealed class AdminRepository(
 
     public Task<JobDto> RunJobAsync(string job, CancellationToken cancellationToken = default) =>
         runJob.Handle(new RunJobCommand(job), cancellationToken);
+
+    public Task<JobRunsReviewedDto> ReviewJobRunsAsync(ReviewJobRunsCommand command, CancellationToken cancellationToken = default) =>
+        reviewJobRuns.Handle(command, cancellationToken);
+
+    public Task DeleteJobRunAsync(Guid runId, CancellationToken cancellationToken = default) =>
+        deleteJobRun.Handle(new DeleteJobRunCommand(runId), cancellationToken);
 
     public Task<TercerTiempo.Application.Presence.PresenceOverviewDto> GetPresenceAsync(string? query, CancellationToken cancellationToken = default) =>
         presence.Handle(new TercerTiempo.Application.Presence.GetPresenceQuery(query), cancellationToken);

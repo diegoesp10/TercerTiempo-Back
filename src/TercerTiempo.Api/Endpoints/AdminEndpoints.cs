@@ -1,6 +1,7 @@
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Admin;
 using TercerTiempo.Application.Clubs.Invitations;
+using TercerTiempo.Application.Jobs;
 using TercerTiempo.Application.Squads.Injuries;
 using TercerTiempo.Repository.Admin;
 
@@ -91,6 +92,25 @@ internal static class AdminEndpoints
             .WithName("RunJob")
             .WithSummary("Lanzar un trabajo ahora")
             .WithDescription("Lo pone en marcha sin esperar a su hora (football-data u official-sheets) y devuelve su estado. Los límites de peticiones de cada web se siguen respetando. 409 si ya está en marcha o está desactivado. Solo administradores.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPut("/jobs/runs/review", (ReviewJobRunsCommand command, IAdminRepository admin, CancellationToken ct) => admin.ReviewJobRunsAsync(command, ct))
+            .WithName("ReviewJobRuns")
+            .WithSummary("Marcar los errores de unas ejecuciones")
+            .WithDescription("seen (visto) o solved (solucionado): sus errores, o su fallo si no dejó mensajes, dejan de salir como pendientes en /jobs; null los deja otra vez pendientes. Hasta 200 ejecuciones a la vez, de cualquiera de las dos bases (descargas y trabajos del entorno); devuelve cuántas siguen en el historial y han quedado así (404 si ninguna). Solo administradores.")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/jobs/runs/{runId:guid}", async (Guid runId, IAdminRepository admin, CancellationToken ct) =>
+            {
+                await admin.DeleteJobRunAsync(runId, ct);
+                return Results.NoContent();
+            })
+            .WithName("DeleteJobRun")
+            .WithSummary("Borrar una ejecución del historial")
+            .WithDescription("Se borra con sus errores; las llamadas que hizo siguen en el registro de llamadas. 404 si ya no está y 409 si sigue en marcha. Solo administradores.")
+            .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 

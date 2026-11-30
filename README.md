@@ -283,6 +283,8 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/admin/login/mfa` | Segundo paso del administrador en publicación: billete + código de Microsoft Authenticator → token |
 | GET | `/api/admin/jobs` | Trabajos en segundo plano, historial de ejecuciones, contadores de cada web y últimas llamadas |
 | POST | `/api/admin/jobs/{job}/run` | Lanzar ya un trabajo; con la federación en pausa, las actas quedan pedidas para cuando acabe (`pause` en la respuesta) |
+| PUT | `/api/admin/jobs/runs/review` | Errores de unas ejecuciones (hasta 200) vistos (`seen`), solucionados (`solved`) u otra vez pendientes (`null`); dejan de salir en ámbar en /jobs |
+| DELETE | `/api/admin/jobs/runs/{runId}` | Borrar una ejecución del historial (409 si sigue en marcha); sus llamadas siguen en el registro |
 | GET | `/api/admin/live-downloads` | En directo: todos los trabajos con su avance y lo último que han tocado, la sincronización de las ligas y la cola de actas |
 | GET | `/api/admin/presence?q=` | Gente en sesión: las cuentas con la web abierta en los últimos 30 minutos (nombre, email, equipos, página, dispositivo, en línea o inactivo), con búsqueda |
 | POST/DELETE | `/api/presence` | Latido de la sesión (la web lo manda cada minuto con la página en la que está) y fin de la sesión al salir; vive en memoria, no se guarda |

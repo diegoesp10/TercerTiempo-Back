@@ -266,6 +266,7 @@ public static class DependencyInjection
         // Trabajos en segundo plano: cuándo tocan, su historial y el lanzamiento a mano desde /jobs.
         services.AddSingleton<JobScheduler>();
         services.AddScoped<IJobsMonitor, JobsMonitor>();
+        services.AddScoped<IJobRunHistory, JobRunHistory>();
         services.AddScoped<TercerTiempo.Application.Search.ISearchCorpusSource, Search.SearchCorpusSource>();
 
         // Actas oficiales: cola en memoria (el proceso que la consume va en AddBackgroundWork).

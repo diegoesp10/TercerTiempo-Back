@@ -46,6 +46,8 @@ public static class ErrorCatalog
         (ErrorCode.JobAlreadyRunning, "El trabajo '{0}' ya está en marcha."),
         (ErrorCode.JobDisabled, "El trabajo '{0}' está desactivado en la configuración."),
         (ErrorCode.JobRealDataElsewhere, "Los datos reales los está descargando otro entorno ({1}): lanza '{0}' desde ese entorno."),
+        (ErrorCode.JobRunNotFound, "Esa ejecución ya no está en el historial."),
+        (ErrorCode.JobRunStillRunning, "Esa ejecución sigue en marcha: se podrá borrar cuando acabe."),
         (ErrorCode.SyncScheduledScopeInvalid, "La pasada automática solo puede ser la jornada en curso o la temporada completa."),
         (ErrorCode.AuthEmailTaken, "Ya existe una cuenta con ese email."),
         (ErrorCode.AuthPositionRequired, "Indica tu posición."),

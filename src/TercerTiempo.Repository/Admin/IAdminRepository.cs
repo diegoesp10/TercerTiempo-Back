@@ -11,6 +11,8 @@ public interface IAdminRepository
     Task<AdminAuthResponse> VerifyMfaAsync(AdminVerifyMfaCommand command, CancellationToken cancellationToken = default);
     Task<JobsOverviewDto> GetJobsAsync(string? provider, int? requests, CancellationToken cancellationToken = default);
     Task<JobDto> RunJobAsync(string job, CancellationToken cancellationToken = default);
+    Task<JobRunsReviewedDto> ReviewJobRunsAsync(ReviewJobRunsCommand command, CancellationToken cancellationToken = default);
+    Task DeleteJobRunAsync(Guid runId, CancellationToken cancellationToken = default);
     Task<LicensesOverviewDto> GetLicensesAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TercerTiempo.Application.Licensing.PaymentEventDto>> GetPaymentEventsAsync(Guid? licenseId, int? max, CancellationToken cancellationToken = default);
     Task<bool> RetryPaymentEventAsync(Guid id, CancellationToken cancellationToken = default);

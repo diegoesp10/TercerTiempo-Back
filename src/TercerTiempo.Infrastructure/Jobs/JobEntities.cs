@@ -21,6 +21,10 @@ internal sealed class JobRun
 
     // Entorno que la hizo: en la base de datos reales, el que estaba descargando.
     public string? Environment { get; set; }
+
+    // Lo que ha hecho el administrador con sus errores en /jobs: seen (visto) o solved (solucionado); null = pendientes.
+    public string? ErrorsReview { get; set; }
+    public DateTimeOffset? ErrorsReviewedAt { get; set; }
 }
 
 // Cada llamada real a una web externa (lo servido desde la caché no sale de aquí).
@@ -49,6 +53,7 @@ internal sealed class JobRunConfiguration : IEntityTypeConfiguration<JobRun>
         b.Property(x => x.ScopeKind).HasMaxLength(20);
         b.Property(x => x.ScopeLabel).HasMaxLength(200);
         b.Property(x => x.Environment).HasMaxLength(40);
+        b.Property(x => x.ErrorsReview).HasMaxLength(10);
         b.HasIndex(x => new { x.Job, x.StartedAt });
     }
 }

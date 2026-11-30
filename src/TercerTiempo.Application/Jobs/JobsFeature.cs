@@ -55,6 +55,15 @@ public static class JobRunStatus
     public const string Interrupted = "interrupted";
 }
 
+// Lo que el administrador ha hecho con los errores de una ejecución (o con su fallo, si no dejó mensajes).
+public static class JobErrorsReview
+{
+    public const string Seen = "seen";
+    public const string Solved = "solved";
+
+    public static bool IsKnown(string? review) => review is null or Seen or Solved;
+}
+
 public sealed record JobsOverviewDto(
     IReadOnlyList<JobDto> Jobs,
     IReadOnlyList<ScrapeSourceDto> Sources,
@@ -133,7 +142,10 @@ public sealed record JobRunDto(
     [property: Description("Qué abarcó (datos de las ligas): «Jornada en curso (21 oct – 28 oct)», «Temporada completa»…")]
     string? Scope,
     [property: Description("Entorno que la hizo (en las descargas, el que tenía el bloqueo).")]
-    string? Environment = null);
+    string? Environment = null,
+    [property: Description("Qué ha hecho el administrador con sus errores (o con su fallo, si no dejó mensajes): seen (visto) o solved (solucionado); null si siguen pendientes.")]
+    string? ErrorsReview = null,
+    DateTimeOffset? ErrorsReviewedAt = null);
 
 // Contadores del control de peticiones de cada web (hora y día en curso) y lo que se ha llamado en las últimas 24 h.
 public sealed record ScrapeSourceDto(

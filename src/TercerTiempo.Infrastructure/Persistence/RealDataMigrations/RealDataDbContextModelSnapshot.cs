@@ -1036,6 +1036,13 @@ namespace TercerTiempo.Infrastructure.Persistence.RealDataMigrations
                     b.Property<string>("Errors")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ErrorsReview")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTimeOffset?>("ErrorsReviewedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("datetimeoffset");
 

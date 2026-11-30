@@ -279,6 +279,8 @@ public sealed class JobSqlFixture : IAsyncLifetime
         new FootballDataOptions { SyncIntervalMinutes = 60 },
         new OfficialSheetOptions { BackgroundScanMinutes = 60, BackgroundStartDelaySeconds = 5 });
 
+    internal JobRunHistory RunHistory() => new(_services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+
     internal HttpClient LoggedClient(string provider) => new(new ScrapeLogHandler(
         provider, _services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, NullLogger<ScrapeLogHandler>.Instance)
     {

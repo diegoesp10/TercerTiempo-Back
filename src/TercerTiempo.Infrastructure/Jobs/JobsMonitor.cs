@@ -243,7 +243,9 @@ internal sealed class JobsMonitor(
         string.IsNullOrEmpty(run.Errors) ? [] : run.Errors.Split('\n'),
         run.Requests,
         run.ScopeLabel,
-        run.Environment);
+        run.Environment,
+        run.ErrorsReview,
+        run.ErrorsReviewedAt);
 
     private sealed record SourceActivity(string Provider, int Count, int Failed, DateTimeOffset Last);
 }

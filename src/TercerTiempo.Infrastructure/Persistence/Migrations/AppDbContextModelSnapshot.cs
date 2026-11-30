@@ -686,6 +686,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "job.run_not_found",
+                            Language = "es",
+                            Message = "Esa ejecución ya no está en el historial."
+                        },
+                        new
+                        {
+                            Code = "job.run_still_running",
+                            Language = "es",
+                            Message = "Esa ejecución sigue en marcha: se podrá borrar cuando acabe."
+                        },
+                        new
+                        {
                             Code = "sync.scheduled_scope_invalid",
                             Language = "es",
                             Message = "La pasada automática solo puede ser la jornada en curso o la temporada completa."
@@ -8768,6 +8780,13 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Errors")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ErrorsReview")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTimeOffset?>("ErrorsReviewedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("datetimeoffset");
