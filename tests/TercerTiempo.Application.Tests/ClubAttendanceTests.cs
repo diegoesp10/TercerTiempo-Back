@@ -183,7 +183,7 @@ public class ClubAttendanceTests
         Assert.Equal("Total;;;;;;2 partidos;270;;;200;960,00;", lines[^1]);
 
         var homeOnly = Lines(await f.Export(f.ClubUser).Handle(new(f.Team.Id, true), default));
-        Assert.Equal("Total;;;;;;1 partidos;230;;;170;750,00;", homeOnly[^1]);
+        Assert.Equal("Total;;;;;;1 partido;230;;;170;750,00;", homeOnly[^1]);
         Assert.Equal("Taquilla CD Vallobín temporada.csv", (await f.Export(f.ClubUser).Handle(new(f.Team.Id, true), default)).FileName);
     }
 

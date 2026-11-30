@@ -281,7 +281,7 @@ internal sealed class ExportClubAttendanceHandler(
         }
 
         csv.AppendLine();
-        csv.AppendLine(Line("Total", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, $"{rows.Count} partidos",
+        csv.AppendLine(Line("Total", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, $"{rows.Count} {(rows.Count == 1 ? "partido" : "partidos")}",
             rows.Sum(r => r.Spectators ?? 0).ToString(Spanish), string.Empty, string.Empty, rows.Sum(r => r.TicketsSold).ToString(Spanish),
             Euros(rows.Sum(r => r.RevenueCents)), string.Empty));
 
