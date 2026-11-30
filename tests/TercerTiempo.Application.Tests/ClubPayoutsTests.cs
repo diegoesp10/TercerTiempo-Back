@@ -2,20 +2,86 @@ using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Abstractions.Identity;
+using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Passes;
 using TercerTiempo.Domain.Clubs;
+using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Common;
 using TercerTiempo.Domain.Common.Errors;
+using TercerTiempo.Domain.Licensing;
+using TercerTiempo.Domain.Matches;
 using TercerTiempo.Domain.Passes;
+using TercerTiempo.Domain.Performances;
+using TercerTiempo.Domain.Players;
+using TercerTiempo.Domain.Squads;
+using TercerTiempo.Domain.Teams;
+using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Application.Tests;
 
 // Saldo y cobros del club con lo ganado con los pases: «Cobrar» manda todo el saldo de una vez, el trabajo de cobros lo da
 // por recibido cuando llega al banco, un rechazo lo devuelve al saldo, un corte a mitad se reintenta sin pagar dos veces y
-// el saldo que lleva demasiado sin cobrarse sale solo.
+// el saldo que lleva demasiado sin cobrarse sale solo. Sin la cuenta de cobro activa, los pases del club solo son gratis.
 public class ClubPayoutsTests
 {
+    [Fact]
+    public async Task Without_an_active_payout_account_passes_can_only_be_free()
+    {
+        var f = new Fixture();
+        Task Check(params int?[] prices) => PassSelling.EnsurePricesAllowedAsync(f.Club.Id, prices, f.Accounts, default);
+
+        await Check(0, null);
+        Assert.Equal(ErrorCode.PassPriceNeedsPayoutAccount, (await Assert.ThrowsAsync<ConflictException>(() => Check(0, 500))).Code);
+
+        f.Provider.AccountStatus = PayoutAccountStatus.Pending;
+        await f.Onboard();
+        Assert.Equal(ErrorCode.PassPricePayoutAccountPending, (await Assert.ThrowsAsync<ConflictException>(() => Check(500))).Code);
+
+        f.Provider.AccountStatus = PayoutAccountStatus.Restricted;
+        await f.Onboard();
+        Assert.Equal(ErrorCode.PassPricePayoutAccountRestricted, (await Assert.ThrowsAsync<ConflictException>(() => Check(500))).Code);
+        Assert.False(await PassSelling.CanChargeAsync(f.Club.Id, f.Accounts, default));
+
+        f.Provider.AccountStatus = PayoutAccountStatus.Active;
+        await f.Onboard();
+        await Check(500, 1000);
+        Assert.True(await PassSelling.CanChargeAsync(f.Club.Id, f.Accounts, default));
+    }
+
+    [Fact]
+    public async Task Club_prices_above_zero_wait_for_the_payout_account()
+    {
+        var f = new Fixture();
+
+        Assert.Equal(ErrorCode.PassPriceNeedsPayoutAccount, (await Assert.ThrowsAsync<ConflictException>(() => f.SetPrices(500, 0))).Code);
+        Assert.Equal((0, 0), (f.Club.SheetPassPriceCents, f.Club.VideoPassPriceCents));
+        Assert.False((await f.SetPrices(0, 0)).CanCharge);
+
+        await f.Onboard();
+        Assert.True((await f.SetPrices(500, 1000)).CanCharge);
+        Assert.Equal((500, 1000), (f.Club.SheetPassPriceCents, f.Club.VideoPassPriceCents));
+    }
+
+    [Fact]
+    public async Task A_priced_pass_is_not_sold_while_the_club_cannot_charge()
+    {
+        var f = new Fixture();
+        var shop = new Storefront(f, 800);
+
+        Assert.False((await shop.Preview()).ClubCanCharge);
+        var refused = await Assert.ThrowsAsync<ConflictException>(shop.Redeem);
+        Assert.Equal(ErrorCode.PassClubCannotCharge, refused.Code);
+        Assert.Equal((false, 0), (shop.Pass.IsRedeemed, shop.Charges));
+
+        await f.Onboard();
+        Assert.True((await shop.Preview()).ClubCanCharge);
+        await shop.Redeem();
+        Assert.Equal((true, 1), (shop.Pass.IsRedeemed, shop.Charges));
+        Assert.Equal(480, (await f.View()).BalanceCents);
+    }
+
     private static readonly DateTimeOffset Start = new(2026, 11, 28, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -178,6 +244,85 @@ public class ClubPayoutsTests
         public Task<PayoutsSettled> Settle() =>
             new SettlePayoutsHandler(Clubs, Accounts, Payouts, Transactions, Provider, _options, new NoSaves(), Clock,
                 NullLogger<SettlePayoutsHandler>.Instance).Handle(new SettlePayoutsCommand(), default);
+
+        // El club aún no tiene equipos: la lista de partidos sale vacía y solo cuentan los precios por defecto.
+        public Task<ClubPassPricesDto> SetPrices(int sheet, int video) =>
+            new SetClubPassPricesHandler(User, Clubs,
+                Stub<ISquadStore>((m, _) => m == nameof(ISquadStore.GetByTeamIdsAsync) ? Task.FromResult<IReadOnlyList<Squad>>([]) : throw new NotSupportedException(m)),
+                Stub<IMatchStore>((m, _) => throw new NotSupportedException(m)),
+                Stub<ITeamStore>((m, _) => m == nameof(ITeamStore.GetByIdsAsync) ? Task.FromResult<IReadOnlyList<Team>>([]) : throw new NotSupportedException(m)),
+                Stub<IPerformanceStore>((m, _) => throw new NotSupportedException(m)),
+                Stub<IMatchVideoStore>((m, _) => m == nameof(IMatchVideoStore.GetBySquadsAsync) ? Task.FromResult<IReadOnlyList<MatchVideo>>([]) : throw new NotSupportedException(m)),
+                Stub<IMatchPassPriceStore>((m, _) => m == nameof(IMatchPassPriceStore.GetByClubAsync) ? Task.FromResult<IReadOnlyList<MatchPassPrice>>([]) : throw new NotSupportedException(m)),
+                Accounts, _options, new NoSaves(), Clock).Handle(new SetClubPassPricesCommand(sheet, video), default);
+    }
+
+    // Un pase con precio de un partido ya jugado del club y alguien de fuera que lo mira y lo canjea con la pasarela de prueba.
+    private sealed class Storefront
+    {
+        private readonly Fixture _f;
+        private readonly Squad _squad;
+        private readonly Match _match;
+        private readonly ICurrentUser _visitor = new Visitor(Guid.NewGuid());
+
+        public Storefront(Fixture f, int priceCents)
+        {
+            _f = f;
+            var teamId = Guid.NewGuid();
+            var seasonId = Guid.NewGuid();
+            var now = f.Clock.GetUtcNow();
+            _squad = Squad.Open(teamId, seasonId, now);
+            _match = Match.Schedule(seasonId, 1, teamId, Guid.NewGuid(), now.AddDays(-2), null, null);
+            Pass = MatchPass.Create(_squad.Id, teamId, _match.Id, f.Club.Id, true, false, false, priceCents, "EUR", null, null, f.Club.Id,
+                now, TimeSpan.FromDays(30));
+        }
+
+        public MatchPass Pass { get; }
+        public int Charges { get; private set; }
+
+        public Task<PassPreviewDto> Preview() =>
+            new GetPassByCodeHandler(_visitor, Passes(), Matches(), Teams(), _f.Clubs, _f.Accounts, _f.Clock).Handle(new GetPassByCodeQuery(Pass.Code), default);
+
+        public Task<MyPassDto> Redeem() =>
+            new RedeemPassHandler(
+                _visitor, Passes(), Stub<IPassSaleStore>((m, _) => m == nameof(IPassSaleStore.Add) ? null : throw new NotSupportedException(m)),
+                _f.Transactions, _f.Accounts,
+                Stub<ISquadStore>((m, _) => m == nameof(ISquadStore.GetByIdAsync) ? Task.FromResult<Squad?>(_squad) : throw new NotSupportedException(m)),
+                _f.Clubs, Stub<ICoachStore>((m, _) => throw new NotSupportedException(m)), Stub<IPlayerStore>((m, _) => throw new NotSupportedException(m)),
+                Matches(), Teams(),
+                Stub<ILicenseGate>((m, _) => m == nameof(ILicenseGate.StatusForTeamAsync) ? Task.FromResult(LicenseStatus.Active) : throw new NotSupportedException(m)),
+                Stub<IPaymentGateway>((m, _) => m switch
+                {
+                    "get_" + nameof(IPaymentGateway.ProviderName) => "fake",
+                    nameof(IPaymentGateway.ChargeAsync) => Charge(),
+                    _ => throw new NotSupportedException(m),
+                }),
+                Options.Create(new PassOptions()), new NoSaves(), _f.Clock).Handle(new RedeemPassCommand(Pass.Code), default);
+
+        private Task<PaymentResult> Charge()
+        {
+            Charges++;
+            return Task.FromResult(new PaymentResult(true, $"fake_{Guid.NewGuid():N}", null));
+        }
+
+        private IMatchPassStore Passes() =>
+            Stub<IMatchPassStore>((m, _) => m == nameof(IMatchPassStore.GetByCodeAsync) ? Task.FromResult<MatchPass?>(Pass) : throw new NotSupportedException(m));
+
+        private IMatchStore Matches() =>
+            Stub<IMatchStore>((m, _) => m == nameof(IMatchStore.GetByIdAsync) ? Task.FromResult<Match?>(_match) : throw new NotSupportedException(m));
+
+        private static ITeamStore Teams() =>
+            Stub<ITeamStore>((m, _) => m == nameof(ITeamStore.GetByIdsAsync) ? Task.FromResult<IReadOnlyList<Team>>([]) : throw new NotSupportedException(m));
+    }
+
+    private sealed class Visitor(Guid userId) : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+        public Guid? UserId => userId;
+        public AccountType? AccountType => null;
+        public Guid? PlayerId => null;
+        public Guid? CoachId => null;
+        public Guid? ClubId => null;
     }
 
     private sealed class ClubUser(Guid userId, Guid clubId) : ICurrentUser
@@ -194,6 +339,7 @@ public class ClubPayoutsTests
     {
         public string? RejectWith { get; set; }
         public bool FailConnection { get; set; }
+        public PayoutAccountStatus AccountStatus { get; set; } = PayoutAccountStatus.Active;
         public List<PayoutOrder> Orders { get; } = [];
 
         public string Name => "fake";
@@ -203,7 +349,7 @@ public class ClubPayoutsTests
             Task.FromResult(new PayoutOnboardingLink(accountId ?? $"acct_{clubId:N}", returnPath));
 
         public Task<PayoutAccountState> GetAccountAsync(string accountId, CancellationToken cancellationToken) =>
-            Task.FromResult(new PayoutAccountState(PayoutAccountStatus.Active, "0000"));
+            Task.FromResult(new PayoutAccountState(AccountStatus, "0000"));
 
         public Task<PayoutSendResult> SendAsync(PayoutOrder order, CancellationToken cancellationToken)
         {

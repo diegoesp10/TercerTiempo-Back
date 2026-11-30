@@ -73,6 +73,8 @@ public sealed record MatchPassesDto(
     bool HasVideo,
     [property: Description("La plantilla es pública: otros usuarios pueden solicitar el acceso.")]
     bool OpenToRequests,
+    [property: Description("El club tiene activa su cuenta de cobro; sin ella, los pases solo pueden ser gratis.")]
+    bool CanCharge,
     IReadOnlyList<MatchPassDto> Passes);
 
 public sealed record PassPreviewDto(
@@ -92,7 +94,9 @@ public sealed record PassPreviewDto(
     [property: Description("Lo canjeó la cuenta que pregunta.")]
     bool Mine,
     [property: Description("Es para otra persona (salió de una solicitud ajena) o ya lo canjeó otra.")]
-    bool ForSomeoneElse);
+    bool ForSomeoneElse,
+    [property: Description("El club que lo da tiene activa su cuenta de cobro; sin ella, un pase con precio no se puede canjear todavía.")]
+    bool ClubCanCharge);
 
 public sealed record MyPassDto(
     Guid Id,

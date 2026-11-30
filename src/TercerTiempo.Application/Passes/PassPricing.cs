@@ -39,6 +39,8 @@ public sealed record ClubPassPricesDto(
     string Currency,
     [property: Description("Porcentaje de cada venta para el club; el resto es de la plataforma.")]
     int ClubSharePercent,
+    [property: Description("El club tiene activa su cuenta de cobro; sin ella, los precios solo pueden ser 0 (pases gratis).")]
+    bool CanCharge,
     IReadOnlyList<MatchPassPriceDto> Matches);
 
 public sealed record PassSaleDto(
@@ -109,7 +111,7 @@ internal static class ClubPassPrices
 {
     public static async Task<ClubPassPricesDto> BuildAsync(
         Club club, ISquadStore squads, IMatchStore matches, ITeamStore teams, IPerformanceStore performances, IMatchVideoStore videos,
-        IMatchPassPriceStore prices, PassOptions settings, TimeProvider clock, CancellationToken cancellationToken)
+        IMatchPassPriceStore prices, IClubPayoutAccountStore accounts, PassOptions settings, TimeProvider clock, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var clubSquads = await squads.GetByTeamIdsAsync(club.Teams.Select(t => t.TeamId), cancellationToken);
@@ -133,7 +135,8 @@ internal static class ClubPassPrices
             .Select(r => Row(club, r.Squad, r.Match, r.HasSheet, videoKeys.Contains((r.Squad.Id, r.Match.Id)), custom.GetValueOrDefault((r.Squad.Id, r.Match.Id)), teamMap))
             .ToList();
 
-        return new ClubPassPricesDto(club.SheetPassPriceCents, club.VideoPassPriceCents, settings.Currency, settings.ClubSharePercent, list);
+        return new ClubPassPricesDto(club.SheetPassPriceCents, club.VideoPassPriceCents, settings.Currency, settings.ClubSharePercent,
+            await PassSelling.CanChargeAsync(club.Id, accounts, cancellationToken), list);
     }
 
     public static MatchPassPriceDto Row(
@@ -152,13 +155,14 @@ internal sealed class GetClubPassPricesHandler(
     IPerformanceStore performances,
     IMatchVideoStore videos,
     IMatchPassPriceStore prices,
+    IClubPayoutAccountStore accounts,
     IOptions<PassOptions> options,
     TimeProvider clock) : IQueryHandler<GetClubPassPricesQuery, ClubPassPricesDto>
 {
     public async Task<ClubPassPricesDto> Handle(GetClubPassPricesQuery query, CancellationToken cancellationToken)
     {
         var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
-        return await ClubPassPrices.BuildAsync(club, squads, matches, teams, performances, videos, prices, options.Value, clock, cancellationToken);
+        return await ClubPassPrices.BuildAsync(club, squads, matches, teams, performances, videos, prices, accounts, options.Value, clock, cancellationToken);
     }
 }
 
@@ -171,6 +175,7 @@ internal sealed class SetClubPassPricesHandler(
     IPerformanceStore performances,
     IMatchVideoStore videos,
     IMatchPassPriceStore prices,
+    IClubPayoutAccountStore accounts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<SetClubPassPricesCommand, ClubPassPricesDto>
@@ -178,10 +183,11 @@ internal sealed class SetClubPassPricesHandler(
     public async Task<ClubPassPricesDto> Handle(SetClubPassPricesCommand command, CancellationToken cancellationToken)
     {
         var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        await PassSelling.EnsurePricesAllowedAsync(club.Id, [command.SheetPriceCents, command.VideoPriceCents], accounts, cancellationToken);
         club.SetPassPrices(command.SheetPriceCents, command.VideoPriceCents);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await ClubPassPrices.BuildAsync(club, squads, matches, teams, performances, videos, prices, options.Value, clock, cancellationToken);
+        return await ClubPassPrices.BuildAsync(club, squads, matches, teams, performances, videos, prices, accounts, options.Value, clock, cancellationToken);
     }
 }
 
@@ -194,6 +200,7 @@ internal sealed class SetMatchPassPriceHandler(
     IPerformanceStore performances,
     IMatchVideoStore videos,
     IMatchPassPriceStore prices,
+    IClubPayoutAccountStore accounts,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<SetMatchPassPriceCommand, MatchPassPriceDto>
 {
@@ -205,6 +212,7 @@ internal sealed class SetMatchPassPriceHandler(
             throw new NotFoundException(ErrorCode.SquadNotFound, command.SquadId);
 
         var match = await PassContext.PlayedMatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
+        await PassSelling.EnsurePricesAllowedAsync(club.Id, [command.SheetPriceCents, command.VideoPriceCents], accounts, cancellationToken);
         var now = clock.GetUtcNow();
 
         // Sin precio propio no hace falta guardar nada: el partido vuelve al precio general.

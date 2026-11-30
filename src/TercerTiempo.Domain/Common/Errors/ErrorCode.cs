@@ -390,6 +390,10 @@ public static class ErrorCode
     public const string PassMatchNotPlayed = "pass.match_not_played";
     public const string PassPaymentFailed = "pass.payment_failed";
     public const string PassPaymentRejected = "pass.payment_rejected";
+    public const string PassPriceNeedsPayoutAccount = "pass.price_needs_payout_account";
+    public const string PassPricePayoutAccountPending = "pass.price_payout_account_pending";
+    public const string PassPricePayoutAccountRestricted = "pass.price_payout_account_restricted";
+    public const string PassClubCannotCharge = "pass.club_cannot_charge";
     public const string PassRequestNotFound = "pass_request.not_found";
     public const string PassRequestClosed = "pass_request.closed";
     public const string PassRequestDuplicate = "pass_request.duplicate";

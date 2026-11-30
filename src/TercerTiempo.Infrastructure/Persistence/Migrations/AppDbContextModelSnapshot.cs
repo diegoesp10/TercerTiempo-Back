@@ -2618,6 +2618,30 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "pass.price_needs_payout_account",
+                            Language = "es",
+                            Message = "Para poner precio a los pases, el club tiene que dar de alta su cuenta de cobro (en «Pases» → «Cobros»). Mientras tanto, solo se pueden dar pases gratis."
+                        },
+                        new
+                        {
+                            Code = "pass.price_payout_account_pending",
+                            Language = "es",
+                            Message = "La pasarela de pagos aún está revisando la cuenta de cobro del club: hasta que la active, solo se pueden dar pases gratis."
+                        },
+                        new
+                        {
+                            Code = "pass.price_payout_account_restricted",
+                            Language = "es",
+                            Message = "La pasarela de pagos necesita más datos de la cuenta de cobro del club: hasta completarlos (en «Pases» → «Cobros»), solo se pueden dar pases gratis."
+                        },
+                        new
+                        {
+                            Code = "pass.club_cannot_charge",
+                            Language = "es",
+                            Message = "El club no puede cobrar pases ahora mismo porque su cuenta de cobro no está activa. Pídele que la revise o que te dé el pase gratis."
+                        },
+                        new
+                        {
                             Code = "pass_request.not_found",
                             Language = "es",
                             Message = "La solicitud '{0}' no existe."

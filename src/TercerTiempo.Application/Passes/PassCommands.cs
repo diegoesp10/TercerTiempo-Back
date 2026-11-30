@@ -65,7 +65,7 @@ internal static class MatchPasses
 {
     public static async Task<MatchPassesDto> ListAsync(
         Squad squad, Club club, Match match, PassOptions options, IMatchPassStore passes, IMatchPassPriceStore prices, IMatchVideoStore videos,
-        IPerformanceStore performances, TimeProvider clock, CancellationToken cancellationToken)
+        IPerformanceStore performances, IClubPayoutAccountStore accounts, TimeProvider clock, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var price = await PassContext.PricesAsync(club, squad.Id, match.Id, prices, cancellationToken);
@@ -77,7 +77,7 @@ internal static class MatchPasses
             .ToList();
 
         return new MatchPassesDto(squad.Id, match.Id, price.Sheet, price.Video, options.Currency, options.ClubSharePercent,
-            hasSheet, hasVideo, squad.Visibility == SquadVisibility.Public, list);
+            hasSheet, hasVideo, squad.Visibility == SquadVisibility.Public, await PassSelling.CanChargeAsync(club.Id, accounts, cancellationToken), list);
     }
 }
 
@@ -90,6 +90,7 @@ internal sealed class ListMatchPassesHandler(
     IMatchPassPriceStore prices,
     IMatchVideoStore videos,
     IPerformanceStore performances,
+    IClubPayoutAccountStore accounts,
     IOptions<PassOptions> options,
     TimeProvider clock) : IQueryHandler<ListMatchPassesQuery, MatchPassesDto>
 {
@@ -98,7 +99,7 @@ internal sealed class ListMatchPassesHandler(
         var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, query.SquadId, clock, cancellationToken);
         var club = await PassContext.OwnerClubAsync(squad, clubs, cancellationToken);
         var match = await PassContext.PlayedMatchOfSquadAsync(squad, query.MatchId, matches, clock, cancellationToken);
-        return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, clock, cancellationToken);
+        return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
     }
 }
 
@@ -111,6 +112,7 @@ internal sealed class CreateMatchPassHandler(
     IMatchPassPriceStore prices,
     IMatchVideoStore videos,
     IPerformanceStore performances,
+    IClubPayoutAccountStore accounts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<CreateMatchPassCommand, MatchPassDto>
@@ -128,6 +130,7 @@ internal sealed class CreateMatchPassHandler(
 
         var price = command.PriceCents
             ?? PassContext.Total(await PassContext.PricesAsync(club, squad.Id, match.Id, prices, cancellationToken), command.IncludesSheet, command.IncludesVideo);
+        await PassSelling.EnsurePricesAllowedAsync(club.Id, [price], accounts, cancellationToken);
 
         var settings = options.Value;
         var now = clock.GetUtcNow();
@@ -152,6 +155,7 @@ internal sealed class RevokeMatchPassHandler(
     IMatchPassPriceStore prices,
     IMatchVideoStore videos,
     IPerformanceStore performances,
+    IClubPayoutAccountStore accounts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<RevokeMatchPassCommand, MatchPassesDto>
@@ -169,7 +173,7 @@ internal sealed class RevokeMatchPassHandler(
         pass.Revoke(clock.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, clock, cancellationToken);
+        return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
     }
 }
 
@@ -179,6 +183,7 @@ internal sealed class GetPassByCodeHandler(
     IMatchStore matches,
     ITeamStore teams,
     IClubStore clubs,
+    IClubPayoutAccountStore accounts,
     TimeProvider clock) : IQueryHandler<GetPassByCodeQuery, PassPreviewDto>
 {
     public async Task<PassPreviewDto> Handle(GetPassByCodeQuery query, CancellationToken cancellationToken)
@@ -198,7 +203,7 @@ internal sealed class GetPassByCodeHandler(
         return new PassPreviewDto(
             pass.Code, pass.StatusOn(clock.GetUtcNow()), pass.SquadId, pass.TeamId, teamMap.GetValueOrDefault(pass.TeamId)?.Name ?? "Equipo",
             club?.Name ?? "Club", MatchMapper.ToDto(match, teamMap), pass.IncludesSheet, pass.IncludesVideo, pass.AllowsDownload,
-            pass.PriceCents, pass.Currency, pass.ExpiresAt, mine, someoneElse);
+            pass.PriceCents, pass.Currency, pass.ExpiresAt, mine, someoneElse, await PassSelling.CanChargeAsync(pass.ClubId, accounts, cancellationToken));
     }
 }
 
@@ -209,6 +214,7 @@ internal sealed class RedeemPassHandler(
     IMatchPassStore passes,
     IPassSaleStore sales,
     IPassTransactionStore transactions,
+    IClubPayoutAccountStore accounts,
     ISquadStore squads,
     IClubStore clubs,
     ICoachStore coaches,
@@ -242,6 +248,15 @@ internal sealed class RedeemPassHandler(
 
         var now = clock.GetUtcNow();
         pass.Redeem(userId, await PassContext.AccountNameAsync(currentUser, clubs, coaches, players, cancellationToken), now);
+
+        // Primero los motivos del propio pase (retirado, caducado, de otra persona...); luego, si tiene precio, que el club
+        // pueda cobrarlo: uno puesto antes de que su cuenta de cobro dejara de estar activa no se vende sin ella.
+        if (!pass.IsFree && !await PassSelling.CanChargeAsync(pass.ClubId, accounts, cancellationToken))
+        {
+            pass.ReleaseRedemption();
+            throw new ConflictException(ErrorCode.PassClubCannotCharge);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (!pass.IsFree)

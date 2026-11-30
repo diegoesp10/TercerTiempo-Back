@@ -229,6 +229,7 @@ internal sealed class ApprovePassRequestHandler(
     IMatchPassPriceStore prices,
     IAlertStore alerts,
     IPerformanceStore performances,
+    IClubPayoutAccountStore accounts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<ApprovePassRequestCommand, ClubPassRequestDto>
@@ -246,6 +247,7 @@ internal sealed class ApprovePassRequestHandler(
 
         var price = command.PriceCents
             ?? PassContext.Total(await PassContext.PricesAsync(club, squad.Id, request.MatchId, prices, cancellationToken), command.IncludesSheet, command.IncludesVideo);
+        await PassSelling.EnsurePricesAllowedAsync(club.Id, [price], accounts, cancellationToken);
 
         var settings = options.Value;
         var now = clock.GetUtcNow();

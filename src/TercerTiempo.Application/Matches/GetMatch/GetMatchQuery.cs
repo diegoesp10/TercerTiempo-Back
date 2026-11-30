@@ -34,6 +34,7 @@ internal sealed class GetMatchHandler(
     IMatchPassStore passes,
     IMatchPassRequestStore requests,
     IMatchPassPriceStore prices,
+    IClubPayoutAccountStore payoutAccounts,
     IMatchVideoStore videos,
     ITeamMatchStatsStore teamStats,
     IOptions<PassOptions> passOptions,
@@ -137,7 +138,10 @@ internal sealed class GetMatchHandler(
         var club = squad.Visibility == SquadVisibility.Public && teamLicensed && match.IsOver(now)
             ? await clubs.GetByTeamAsync(squad.TeamId, cancellationToken)
             : null;
-        var (sheetPrice, videoPrice) = club is null ? (0, 0) : await PassContext.PricesAsync(club, squad.Id, match.Id, prices, cancellationToken);
+        // Un club sin la cuenta de cobro activa solo da pases gratis: es lo que costaría pedírselo.
+        var (sheetPrice, videoPrice) = club is null || !await PassSelling.CanChargeAsync(club.Id, payoutAccounts, cancellationToken)
+            ? (0, 0)
+            : await PassContext.PricesAsync(club, squad.Id, match.Id, prices, cancellationToken);
 
         var request = myRequests.Where(r => r.SquadId == squad.Id).OrderByDescending(r => r.CreatedAt).FirstOrDefault();
         MatchPass? ready = null;
