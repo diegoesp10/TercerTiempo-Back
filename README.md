@@ -8,8 +8,10 @@ la pone nadie: se calcula con esos datos. Esa acta se **compara con el acta ofic
 (asturfutbol.es) y, si el equipo graba el partido, el club o el cuerpo técnico puede **subir el vídeo** (lo atiende el
 **servicio de vídeo**, un segundo proceso que lo sirve y lo comprime sin bajar de 1080p), que su plantilla ve gratis y
 quien tenga un pase del partido. Cada **jugador** se da de alta con el código personal de su ficha y ve
-cuánto aporta: a nivel individual, a su equipo y frente al resto de la liga. Los datos de cada plantilla son
-**privados** salvo que su cuerpo técnico la haga pública.
+cuánto aporta: a nivel individual, a su equipo y frente al resto de la liga. Jugadores y entrenadores también pueden
+darse de alta **sin club**, con una licencia individual para sus herramientas propias (seguimiento de equipos y
+jugadores y, el entrenador, su biblioteca, su planificación y la previa de cualquier partido). Los datos de cada
+plantilla son **privados** salvo que su cuerpo técnico la haga pública.
 
 El frontend vive en su propio repositorio: [TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front).
 
@@ -95,6 +97,18 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 - **Cuentas**: una cuenta es de **jugador** (`Player`, con posición y fecha de nacimiento), de **cuerpo técnico**
   (`Coach`) o de **club** (`Club`). Identity guarda las credenciales; el JWT lleva el tipo de cuenta y el id del perfil
   (`account_type`, `player_id` / `coach_id` / `club_id`).
+- **Cuentas sin club**: un jugador o un entrenador puede darse de alta sin código (`independent = true` en el alta; el
+  jugador da su nombre y su posición, el entrenador su nombre) y trabajar sin pertenecer a ningún club. El jugador no
+  tiene ficha hasta que entra en uno, con el código personal o el de acceso que le den, como cualquier cuenta; lo
+  interno de un club solo lo ve con un pase. Paga su **licencia individual** (`AccountLicense` con `Holder` = `Player`
+  o `Coach`; conceptos `IndividualPlayer` e `IndividualCoach`, con los precios editables en /jobs): un mes de prueba
+  (una vez por cuenta) y después por meses o por años. Si le cubre la licencia de un club no la necesita
+  (`CoveredByClub`) y la que siga renovándose se cancela aparte. Nunca abre los datos privados de un equipo: cubre sus
+  **herramientas propias**, que también tienen los jugadores y técnicos con club: el **seguimiento** (`Follow`: un
+  equipo o la ficha publicada de un jugador, con una nota que solo ve quien sigue; hasta 100) y, el entrenador, su
+  **biblioteca** (`Exercise` con `CoachId` en lugar de `SquadId`; copia ejercicios a la de su plantilla y desde ella),
+  su **planificación** (`PlannedSession`: sesiones con ejercicios, sin plantilla, jugadores ni asistencia) y la
+  **previa** de cualquier partido.
 - **Escudos siempre propios**: `Team` no guarda ninguna URL de terceros; solo `CrestKey`, el archivo
   "{id}-{versión}.{ext}" de `Crests:Directory` que la API sirve en `GET /api/teams/{id}/crest?v=` (la versión cambia
   con cada escudo nuevo e invalida la caché). La sincronización de datos descarga el escudo que publica el proveedor al
@@ -215,7 +229,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | Método | Ruta | Caso de uso |
 |---|---|---|
 | GET | `/api/auth/invite/{code}` | Sin sesión: la ficha y la plantilla que hay detrás de un código personal vigente |
-| POST | `/api/auth/register` | Alta como jugador (solo con su código personal: queda vinculado a su ficha), cuerpo técnico (con el código de acceso del club: lo canjea y entra en su plantilla) o club. La contraseña va dos veces (`password` y `confirmPassword`) y tienen que coincidir |
+| POST | `/api/auth/register` | Alta como jugador (solo con su código personal: queda vinculado a su ficha), cuerpo técnico (con el código de acceso del club: lo canjea y entra en su plantilla) o club; jugador o entrenador **sin club** con `independent = true` (sin código; empieza el mes de prueba de su licencia individual). La contraseña va dos veces (`password` y `confirmPassword`) y tienen que coincidir |
 | POST | `/api/auth/login` | Login |
 | PUT | `/api/auth/password` | Cambiar la contraseña (como mucho una vez al día): la actual, la nueva y la nueva otra vez (`confirmNewPassword`) |
 | GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos |
@@ -226,7 +240,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | PUT | `/api/clubs/me/teams/{teamId}/crest` | El club cambia el escudo de uno de sus equipos (multipart `file`, hasta 2 MB) |
 | PUT | `/api/clubs/me/teams/{teamId}/pitch` | El club apunta las medidas del terreno de juego de su equipo (`lengthM` 60-130, `widthM` 35-90; los dos a `null` para quitarlas): con ellas el analizador de vídeo calibra el campo |
 | POST / PUT / DELETE | `/api/clubs/me/teams/{teamId}/roster[/{entryId}]` | El club añade, corrige o retira fichas de la plantilla publicada (lo que toca el club no lo sobrescribe el proveedor; las del proveedor retiradas se ocultan) |
-| GET | `/api/matches/{id}/preview` | Previa para el cuerpo técnico: probabilidades (Poisson sobre goles a favor/en contra, fuerza de cada equipo y ventaja local) con razones, forma, balance local/visitante, jugadores en forma y disciplina del rival según las actas oficiales |
+| GET | `/api/matches/{id}/preview` | Previa de cualquier partido para el club (con su licencia) y el entrenador (con la de su club o la individual); nunca para jugadores. Probabilidades (Poisson sobre goles a favor/en contra, fuerza de cada equipo y ventaja local) con razones, forma, balance local/visitante, jugadores en forma y disciplina del rival según las actas oficiales |
 | POST | `/api/clubs/me/appointments` | Nombrar a un técnico para un equipo y la temporada en curso → código de acceso |
 | PUT / DELETE | `/api/clubs/me/appointments/{id}` | Acortar o prorrogar la validez / revocar (el técnico sale del staff) |
 | POST | `/api/coaches/me/appointments/redeem` | Técnico con cuenta: canjear otro código (nueva temporada, otro equipo) |
@@ -270,6 +284,21 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST / DELETE | `/api/players/me/squad` | Cuenta ya existente: vincularse con `{ "inviteCode": "..." }` (un solo uso, sin elegir ficha; la cuenta toma el nombre de la ficha) / desvincularse |
 | GET | `/api/players/me/dashboard` | Panel del jugador: individual, impacto en el equipo, comparativa con la liga |
 | GET | `/api/players/me/performances` | Actas en las que aparece el jugador |
+| GET | `/api/licensing/plans` | Precios de las licencias (club, técnico e individuales de jugador y de entrenador), la prueba y la pasarela en uso. Público |
+| GET | `/api/licensing/status` | Licencia de la cuenta: la de los clubes de sus equipos, si puede usar sus herramientas propias (`accountLicensed`) y, jugador o entrenador, su licencia individual (`individual`, con `coveredByClub`) |
+| GET | `/api/licensing/me` | Jugador o entrenador: su **licencia individual** (la primera vez estrena la prueba) |
+| POST | `/api/licensing/me/checkout` | Contratarla por meses o por años (409 si ya le cubre un club): devuelve la URL de la pasarela; con prueba o periodo pagado, hoy no se cobra nada |
+| POST | `/api/licensing/me/checkout/{sessionId}/confirm` | Confirmar el pago de la licencia individual (409 si aún no está pagado; repetirlo no cambia nada) |
+| PUT | `/api/licensing/me/renewal` | Pasar a mensual o anual desde la próxima renovación (durante la prueba, ya) |
+| POST | `/api/licensing/me/renewal/cancel`, `/api/licensing/me/renewal/resume` | Cancelar la renovación (vale hasta el final de lo pagado o de la prueba) / reanudarla mientras sigue vigente |
+| GET / POST | `/api/follows` | **Seguimiento** (jugador o entrenador con licencia, con club o sin él): equipos y jugadores que sigue, con sus próximos partidos, sus números de las actas oficiales y su nota / seguir uno (hasta 100: 409 `follow.limit`) |
+| GET | `/api/follows/targets` | Qué sigue la cuenta y si puede seguir (para los botones «Seguir»; `canFollow = false` a club, administrador o sin licencia) |
+| PUT | `/api/follows/{followId}/note` | Cambiar su nota (hasta 2.000 caracteres; solo la ve quien sigue) |
+| DELETE | `/api/follows/{followId}` | Dejar de seguir (la nota se borra con el seguimiento) |
+| GET / POST / PUT / DELETE | `/api/coaches/me/exercises[/{exerciseId}]` | **Biblioteca propia** del entrenador, con club o sin él; borrar uno no toca las sesiones que lo usaban |
+| POST | `/api/coaches/me/exercises/copy-to-squad`, `/api/coaches/me/exercises/copy-from-squad` | Copiar ejercicios a la biblioteca de una plantilla de cuyo cuerpo técnico vigente forma parte o traerlos de ella (los que ya están, mismo nombre y tipo, no se repiten) |
+| GET / POST | `/api/coaches/me/planner` | **Planificación propia**: sus sesiones entre `from` y `to` (como mucho 120 días) / planificar una (con ejercicios, dura lo que suman) |
+| GET / PUT / DELETE | `/api/coaches/me/planner/{sessionId}` | Una sesión planificada: detalle, cambios (también después de la fecha) y borrado; `PUT …/items` cambia sus ejercicios |
 | GET | `/api/competitions` | Ligas disponibles por nivel, categoría y grupo, con su temporada |
 | GET | `/api/competitions/{id}/matchdays/current`, `/api/competitions/{id}/matchdays/{n}` | Partidos de la jornada en curso (o la próxima) o de cualquier otra, con la lista de jornadas y sus fechas |
 | GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario |
