@@ -249,7 +249,7 @@ internal sealed class FutbolAsturianoFootballDataProvider(
                 || !Uri.TryCreate(Json.GetString(table, "link"), UriKind.Absolute, out var link))
                 return [];
 
-            using var response = await SendAsync(link.PathAndQuery, "text/html", allowNotFound: true, cancellationToken);
+            using var response = await SendAsync(link.PathAndQuery, Expected.PageOf(tableId), allowNotFound: true, cancellationToken);
             if (response is null) return [];
             return LeagueTablePage.ParseZones(await response.Content.ReadAsStringAsync(cancellationToken), tableId);
         }
@@ -475,7 +475,7 @@ internal sealed class FutbolAsturianoFootballDataProvider(
         if (!int.TryParse(matchExternalId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)) return [];
         try
         {
-            using var response = await SendAsync($"/?p={id}", "text/html", allowNotFound: true, cancellationToken);
+            using var response = await SendAsync($"/?p={id}", Expected.PageOf(id), allowNotFound: true, cancellationToken);
             if (response is null) return [];
             return EventPageParser.ParseOfficials(await response.Content.ReadAsStringAsync(cancellationToken));
         }
@@ -510,7 +510,7 @@ internal sealed class FutbolAsturianoFootballDataProvider(
                 var include = string.Join(',', chunk.Select(id => id.ToString(CultureInfo.InvariantCulture)));
                 using var response = await SendAsync(
                     $"wp/v2/sp_event?include={include}&per_page={chunk.Length}&_fields=id,link,modified_gmt,content",
-                    "application/json", allowNotFound: true, cancellationToken);
+                    Expected.Data, allowNotFound: true, cancellationToken);
                 if (response is null) continue;
 
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -550,7 +550,7 @@ internal sealed class FutbolAsturianoFootballDataProvider(
     {
         try
         {
-            using var response = await SendAsync($"/?p={id}", "text/html", allowNotFound: true, cancellationToken);
+            using var response = await SendAsync($"/?p={id}", Expected.PageOf(id), allowNotFound: true, cancellationToken);
             if (response is null) return (null, false);
 
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -601,7 +601,7 @@ internal sealed class FutbolAsturianoFootballDataProvider(
     {
         if (_leagueNames.TryGetValue(competitionExternalId, out var name)) return name;
 
-        using var response = await SendAsync($"wp/v2/sp_league/{competitionExternalId}?_fields=id,name", "application/json", allowNotFound: false, cancellationToken);
+        using var response = await SendAsync($"wp/v2/sp_league/{competitionExternalId}?_fields=id,name", Expected.Data, allowNotFound: false, cancellationToken);
         await using var stream = await response!.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
 
@@ -815,7 +815,7 @@ internal sealed class FutbolAsturianoFootballDataProvider(
 
         do
         {
-            using var response = await SendAsync($"{pathAndQuery}{separator}per_page={_settings.PageSize}&page={page}", "application/json", allowNotFound: false, cancellationToken);
+            using var response = await SendAsync($"{pathAndQuery}{separator}per_page={_settings.PageSize}&page={page}", Expected.Data, allowNotFound: false, cancellationToken);
 
             totalPages = HeaderInt(response!, "X-WP-TotalPages") ?? 1;
             if (page == 1) total = HeaderInt(response!, "X-WP-Total") ?? 0;
@@ -836,7 +836,17 @@ internal sealed class FutbolAsturianoFootballDataProvider(
     private static int? HeaderInt(HttpResponseMessage response, string name) =>
         response.Headers.TryGetValues(name, out var values) && int.TryParse(values.FirstOrDefault(), out var parsed) ? parsed : null;
 
-    private async Task<HttpResponseMessage?> SendAsync(string pathAndQuery, string accept, bool allowNotFound, CancellationToken cancellationToken)
+    // Lo que se pide: datos de la API o la página de una entrada (un partido, una clasificación).
+    private readonly record struct Expected(int? PostId)
+    {
+        public static Expected Data => new(null);
+
+        public static Expected PageOf(int postId) => new(postId);
+
+        public string Accept => PostId is null ? "application/json" : "text/html";
+    }
+
+    private async Task<HttpResponseMessage?> SendAsync(string pathAndQuery, Expected expected, bool allowNotFound, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -846,23 +856,39 @@ internal sealed class FutbolAsturianoFootballDataProvider(
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery);
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(expected.Accept));
 
                 response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
                 if (response.IsSuccessStatusCode)
-                    return response;
+                {
+                    // futbolasturiano.es a veces lleva a una página de publicidad (una noticia, otro partido) con un 200 en
+                    // lugar de lo pedido: se vuelve a pedir como cualquier fallo de la web y de esa página no se lee nada.
+                    var elsewhere = await WrongPageAsync(response, request.RequestUri, expected, cancellationToken);
+                    if (elsewhere is null)
+                        return response;
 
-                var status = (int)response.StatusCode;
-                response.Dispose();
+                    response.Dispose();
+                    if (attempt >= MaxRetries)
+                        throw new HttpRequestException(
+                            $"futbolasturiano.es mandó a otra página ({elsewhere}) en lugar de lo pedido ({pathAndQuery}) {MaxRetries} veces seguidas");
 
-                if (allowNotFound && status == 404)
-                    return null;
+                    logger.LogWarning("futbolasturiano.es mandó {Path} a otra página ({Page}); reintento {Attempt}/{Max}",
+                        pathAndQuery, elsewhere, attempt, MaxRetries);
+                }
+                else
+                {
+                    var status = (int)response.StatusCode;
+                    response.Dispose();
 
-                if (attempt >= MaxRetries || status is >= 400 and < 500 and not 429)
-                    throw new HttpRequestException($"futbolasturiano.es respondió {status} a {pathAndQuery}");
+                    if (allowNotFound && status == 404)
+                        return null;
 
-                logger.LogWarning("futbolasturiano.es respondió {Status} a {Path}; reintento {Attempt}/{Max}", status, pathAndQuery, attempt, MaxRetries);
+                    if (attempt >= MaxRetries || status is >= 400 and < 500 and not 429)
+                        throw new HttpRequestException($"futbolasturiano.es respondió {status} a {pathAndQuery}");
+
+                    logger.LogWarning("futbolasturiano.es respondió {Status} a {Path}; reintento {Attempt}/{Max}", status, pathAndQuery, attempt, MaxRetries);
+                }
             }
             catch (HttpRequestException) when (attempt < MaxRetries && response is null)
             {
@@ -874,8 +900,38 @@ internal sealed class FutbolAsturianoFootballDataProvider(
                 logger.LogWarning("Timeout con futbolasturiano.es en {Path}; reintento {Attempt}/{Max}", pathAndQuery, attempt, MaxRetries);
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)), cancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)), clock, cancellationToken);
         }
+    }
+
+    // Adónde ha llevado la web si no es lo pedido (null si lo es). `landed` es la dirección final: HttpClient sigue las
+    // redirecciones solo. Los datos tienen que quedarse en la API y ser JSON; una página, ser la de su entrada.
+    private async Task<string?> WrongPageAsync(HttpResponseMessage response, Uri? landed, Expected expected, CancellationToken cancellationToken)
+    {
+        var where = landed?.AbsoluteUri ?? "una página sin dirección";
+        await response.Content.LoadIntoBufferAsync(cancellationToken);
+
+        if (expected.PostId is { } postId)
+            return WordPressPage.IsPost(await response.Content.ReadAsStringAsync(cancellationToken), postId) ? null : where;
+
+        var api = http.BaseAddress?.AbsolutePath ?? "/";
+        if (landed is not null && !landed.AbsolutePath.StartsWith(api, StringComparison.OrdinalIgnoreCase))
+            return where;
+
+        return StartsLikeJson(await response.Content.ReadAsStreamAsync(cancellationToken)) ? null : where;
+    }
+
+    // El contenido ya está en memoria y quien lo lea después recibe este mismo flujo: se deja al principio.
+    private static bool StartsLikeJson(Stream content)
+    {
+        Span<byte> head = stackalloc byte[64];
+        var read = content.Read(head);
+        content.Position = 0;
+
+        var start = head[..read];
+        if (start.StartsWith(System.Text.Encoding.UTF8.Preamble)) start = start[System.Text.Encoding.UTF8.Preamble.Length..];
+        var first = start.IndexOfAnyExcept(" \t\r\n"u8);
+        return first >= 0 && start[first] is (byte)'[' or (byte)'{';
     }
 
     private async Task ThrottleAsync(CancellationToken cancellationToken)

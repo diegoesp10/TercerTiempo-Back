@@ -193,6 +193,7 @@ public class FootballSyncScopeTests
     private sealed class SiteStub : HttpMessageHandler
     {
         private const string HiddenPage = """
+            <body class="wp-singular sp_event-template-default single single-sp_event postid-600">
             <h1>SD Lenense vs Real Sporting &#8216;C&#8217;</h1>
             <div class="sp-template sp-template-event-logos sp-template-event-logos-inline"><div class="sp-event-logos sp-event-logos-2">
               <span class="sp-team-logo"><a href="https://www.futbolasturiano.es/equipo/sd-lenense/"><strong class="sp-team-name">SD Lenense</strong></a></span>
@@ -203,6 +204,7 @@ public class FootballSyncScopeTests
               <thead><tr><th>Fecha</th><th>Hora</th><th>Liga</th><th>Temporada</th><th>Jornada</th><th>Tiempo completo</th></tr></thead>
               <tbody><tr class="odd"><td>17/10/2026</td><td>18:00</td><td>1ª AsturFútbol</td><td>2026/2027</td><td>6</td><td>90'</td></tr></tbody>
             </table>
+            </body>
             """;
 
         public List<string> Requested { get; } = [];
