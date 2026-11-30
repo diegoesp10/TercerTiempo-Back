@@ -5,6 +5,7 @@ using FluentValidation;
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Matches;
 using TercerTiempo.Application.Seasons;
 using TercerTiempo.Application.Teams;
@@ -81,10 +82,20 @@ internal sealed class RecordMatchAttendanceValidator : AbstractValidator<RecordM
     }
 }
 
-// La taquilla es solo de la cuenta de club: la de los partidos de sus equipos en la temporada que se está viendo.
+// La taquilla es solo de la cuenta de club, con su licencia vigente: la de los partidos de sus equipos en la temporada que
+// se está viendo. Sin licencia no se ve ni se exporta, pero lo apuntado se conserva para cuando la renueve.
 internal static class ClubAttendance
 {
     public const string Currency = "EUR";
+
+    public static async Task<Club> LicensedClubAsync(
+        ICurrentUser currentUser, IClubStore clubs, ILicenseGate licenses, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        if (!(await licenses.EnsureForClubAsync(club, cancellationToken)).IsActiveOn(SquadAccess.Today(clock)))
+            throw new ForbiddenException(ErrorCode.AttendanceLicenseRequired);
+        return club;
+    }
 
     public sealed record TeamSeason(Team Team, IReadOnlyList<Match> Matches);
 
@@ -147,6 +158,7 @@ internal static class ClubAttendance
 internal sealed class GetClubAttendanceHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
+    ILicenseGate licenses,
     ITeamStore teams,
     IMatchStore matches,
     ICompetitionStore competitions,
@@ -156,7 +168,7 @@ internal sealed class GetClubAttendanceHandler(
 {
     public async Task<ClubAttendanceDto> Handle(GetClubAttendanceQuery query, CancellationToken cancellationToken)
     {
-        var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
         var seasonsOfTeams = await ClubAttendance.SeasonsAsync(club, query.TeamId, teams, matches, competitions, seasons, cancellationToken);
         var all = await attendances.GetByClubAsync(club.Id, cancellationToken);
         var recorded = all.ToDictionary(a => (a.TeamId, a.MatchId));
@@ -185,6 +197,7 @@ internal sealed class GetClubAttendanceHandler(
 internal sealed class RecordMatchAttendanceHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
+    ILicenseGate licenses,
     ITeamStore teams,
     IMatchStore matches,
     IMatchAttendanceStore attendances,
@@ -193,7 +206,7 @@ internal sealed class RecordMatchAttendanceHandler(
 {
     public async Task<MatchAttendanceDto> Handle(RecordMatchAttendanceCommand command, CancellationToken cancellationToken)
     {
-        var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
         var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.MatchNotFound, command.MatchId);
         var teamId = ClubAttendance.TeamOf(club, match, command.TeamId);
@@ -221,6 +234,7 @@ internal sealed class RecordMatchAttendanceHandler(
 internal sealed class DeleteMatchAttendanceHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
+    ILicenseGate licenses,
     ITeamStore teams,
     IMatchStore matches,
     IMatchAttendanceStore attendances,
@@ -229,7 +243,7 @@ internal sealed class DeleteMatchAttendanceHandler(
 {
     public async Task<MatchAttendanceDto> Handle(DeleteMatchAttendanceCommand command, CancellationToken cancellationToken)
     {
-        var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
         var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.MatchNotFound, command.MatchId);
         var teamId = ClubAttendance.TeamOf(club, match, command.TeamId);

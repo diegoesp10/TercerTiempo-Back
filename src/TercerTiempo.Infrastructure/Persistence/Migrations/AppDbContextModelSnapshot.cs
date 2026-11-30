@@ -2851,6 +2851,12 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "attendance.match_not_started",
                             Language = "es",
                             Message = "La taquilla se apunta cuando el partido ya ha empezado, y nunca la de un partido cancelado."
+                        },
+                        new
+                        {
+                            Code = "attendance.license_required",
+                            Language = "es",
+                            Message = "La taquilla necesita la licencia del club vigente. Lo apuntado se conserva: renueva la licencia para volver a verla, apuntarla y exportarla."
                         });
                 });
 

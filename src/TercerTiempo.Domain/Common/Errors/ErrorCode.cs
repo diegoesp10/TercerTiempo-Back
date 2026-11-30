@@ -420,4 +420,5 @@ public static class ErrorCode
     // Taquilla del club
     public const string AttendanceDuplicateTicket = "attendance.duplicate_ticket";
     public const string AttendanceMatchNotStarted = "attendance.match_not_started";
+    public const string AttendanceLicenseRequired = "attendance.license_required";
 }

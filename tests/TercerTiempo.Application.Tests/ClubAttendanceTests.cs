@@ -2,17 +2,20 @@ using System.Text;
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Attendance;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Application.Licensing;
 using TercerTiempo.Domain.Attendance;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Common;
 using TercerTiempo.Domain.Common.Errors;
 using TercerTiempo.Domain.Competitions;
+using TercerTiempo.Domain.Licensing;
 using TercerTiempo.Domain.Matches;
 using TercerTiempo.Domain.Teams;
 
 namespace TercerTiempo.Application.Tests;
 
-// Taquilla: la cuenta de club apunta cuánta gente vino a cada partido de sus equipos y qué entradas vendió; nadie más la ve.
+// Taquilla: la cuenta de club, con su licencia vigente, apunta cuánta gente vino a cada partido de sus equipos y qué entradas
+// vendió; nadie más la ve.
 public class ClubAttendanceTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -123,6 +126,30 @@ public class ClubAttendanceTests
     }
 
     [Fact]
+    public async Task Without_the_club_licence_it_cannot_be_seen_recorded_deleted_or_exported_but_what_was_recorded_is_kept()
+    {
+        var f = new Fixture();
+        await f.Record(f.ClubUser).Handle(new(f.Played.Id, null, 230, [new("General", 500, 120)], null), default);
+        f.Licensed = false;
+
+        var errors = new[]
+        {
+            await Assert.ThrowsAsync<ForbiddenException>(() => f.Get(f.ClubUser).Handle(new(null), default)),
+            await Assert.ThrowsAsync<ForbiddenException>(() => f.Record(f.ClubUser).Handle(new(f.Played.Id, null, 1, [], null), default)),
+            await Assert.ThrowsAsync<ForbiddenException>(() => f.Delete(f.ClubUser).Handle(new(f.Played.Id, null), default)),
+            await Assert.ThrowsAsync<ForbiddenException>(() => f.Export(f.ClubUser).Handle(new(null, false), default)),
+        };
+
+        Assert.All(errors, e => Assert.Equal(ErrorCode.AttendanceLicenseRequired, e.Code));
+        Assert.Equal(230, Assert.Single(f.Attendances.Items).Spectators);
+        Assert.Equal(1, f.Saves);
+
+        // Al renovarla vuelve a estar todo.
+        f.Licensed = true;
+        Assert.True((await f.Get(f.ClubUser).Handle(new(null), default)).Matches.Single(m => m.MatchId == f.Played.Id).Recorded);
+    }
+
+    [Fact]
     public async Task The_season_lists_every_match_of_the_club_with_what_was_recorded_and_the_last_prices()
     {
         var f = new Fixture();
@@ -219,6 +246,7 @@ public class ClubAttendanceTests
         public MemoryAttendances Attendances { get; } = new();
         public User ClubUser => new(Club.UserId, ClubId: Club.Id, Type: AccountType.Club);
         public int Saves { get; private set; }
+        public bool Licensed { get; set; } = true;
         private readonly List<Match> _matches = [];
 
         public Fixture()
@@ -266,13 +294,17 @@ public class ClubAttendanceTests
             _ => throw new NotSupportedException(method),
         });
         private IUnitOfWork Unit => TestStub.Of<IUnitOfWork>((_, _) => Task.FromResult(++Saves));
+        // Con licencia, la prueba recién empezada; sin ella, una prueba que acabó hace un mes.
+        private ILicenseGate Licenses => TestStub.Of<ILicenseGate>((method, args) => method == nameof(ILicenseGate.EnsureForClubAsync)
+            ? Task.FromResult(AccountLicense.StartForClub(((Club)args![0]!).Id, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(Licensed ? 0 : -60), 30, Now))
+            : throw new NotSupportedException(method));
 
-        public RecordMatchAttendanceHandler Record(ICurrentUser user) => new(user, Clubs, Teams, Matches, Attendances, Unit, TimeProvider.System);
+        public RecordMatchAttendanceHandler Record(ICurrentUser user) => new(user, Clubs, Licenses, Teams, Matches, Attendances, Unit, TimeProvider.System);
 
-        public DeleteMatchAttendanceHandler Delete(ICurrentUser user) => new(user, Clubs, Teams, Matches, Attendances, Unit, TimeProvider.System);
+        public DeleteMatchAttendanceHandler Delete(ICurrentUser user) => new(user, Clubs, Licenses, Teams, Matches, Attendances, Unit, TimeProvider.System);
 
         public GetClubAttendanceHandler Get(ICurrentUser user) =>
-            new(user, Clubs, Teams, Matches, Competitions, new NoSeasons(), Attendances, TimeProvider.System);
+            new(user, Clubs, Licenses, Teams, Matches, Competitions, new NoSeasons(), Attendances, TimeProvider.System);
 
         public ExportClubAttendanceHandler Export(ICurrentUser user) => new(Get(user));
     }
