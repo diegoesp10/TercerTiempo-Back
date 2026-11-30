@@ -205,10 +205,8 @@ internal static class VideoSheetMerge
     // distinto se avisa antes de cambiarlo.
     private static MatchSheetEntryInput Official(MatchSheetEntryInput line, OfficialSheetLine official, string playerName, List<string> overwritten)
     {
-        var minutes = Math.Clamp(official.MinutesPlayed, 1, PerformanceStats.MaxMinutes);
-        var goals = official.Goals + official.PenaltyGoals;
-        // Con dos amarillas el acta interna exige la roja.
-        var red = official.RedCard || official.YellowCards >= 2;
+        // Los mismos valores con los que se precarga el acta interna (goles con los de penalti, roja con dos amarillas).
+        var (_, minutes, goals, _, red) = OfficialSheetPrefill.From(official)!;
         if (line.MinutesPlayed > 0)
         {
             if (line.MinutesPlayed != minutes) overwritten.Add($"minutos de {playerName} ({line.MinutesPlayed} → {minutes})");

@@ -71,7 +71,21 @@ public sealed record MatchSheetDto(
     [property: System.ComponentModel.Description("Ya está el acta oficial del partido: de ella salen los dorsales (sin ella no hay).")]
     bool OfficialSheet = false,
     [property: System.ComponentModel.Description("Es el próximo partido del equipo y su convocatoria todavía no se ha enviado (solo para el club y el cuerpo técnico, que la preparan).")]
-    bool CallUpDue = false);
+    bool CallUpDue = false,
+    [property: System.ComponentModel.Description("Solo para quien escribe el acta y con el acta oficial cerrada: los que jugaron en nuestro lado según la federación y no se han podido cruzar con ninguna ficha de la plantilla (para darles ficha y que tengan su línea).")]
+    IReadOnlyList<OfficialUnmatchedPlayerDto>? OfficialUnmatched = null);
+
+// Lo que dice el acta oficial cerrada de un jugador de la plantilla, en los términos del acta interna: con ello se
+// precarga su línea (los goles incluyen los de penalti; con dos amarillas, la roja).
+public sealed record MatchSheetOfficialLineDto(
+    bool Started,
+    [property: System.ComponentModel.Description("1-120: quien entra en el descuento cuenta 1.")]
+    int MinutesPlayed,
+    int Goals,
+    int YellowCards,
+    bool RedCard);
+
+public sealed record OfficialUnmatchedPlayerDto(string FullName, int? ShirtNumber, bool Started, int MinutesPlayed, int Goals);
 
 public sealed record MatchSheetEntryDto(
     SquadPlayerDto Player,
@@ -82,7 +96,9 @@ public sealed record MatchSheetEntryDto(
     bool Suspended = false,
     global::TercerTiempo.Application.Squads.Suspensions.SuspensionBriefDto? Suspension = null,
     [property: System.ComponentModel.Description("Su dorsal en este partido según el acta oficial; null si aún no está o no sale en ella. No se cambia a mano.")]
-    int? OfficialShirtNumber = null);
+    int? OfficialShirtNumber = null,
+    [property: System.ComponentModel.Description("Solo para quien escribe el acta y con el acta oficial cerrada: su titularidad, minutos, goles y tarjetas según la federación, para precargar su línea; null si no jugó o no sale en ella.")]
+    MatchSheetOfficialLineDto? Official = null);
 
 public sealed record SquadStatsDto(
     SquadSummaryDto Squad,

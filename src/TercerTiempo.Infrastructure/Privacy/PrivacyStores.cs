@@ -173,7 +173,7 @@ internal sealed class CookieDefinitionConfiguration : IEntityTypeConfiguration<C
         // Lo que la web guarda hoy en el navegador (no usa cookies propiamente dichas: todo es almacenamiento local).
         const string us = "Tercer Tiempo";
         builder.HasData(
-            Seed(1, "tt.token", CookieCategory.Necessary, CookieStorage.LocalStorage, us, "Mantiene la sesión iniciada (token de acceso).", "Hasta cerrar sesión", 10),
+            Seed(1, "tt.token", CookieCategory.Necessary, CookieStorage.LocalStorage, us, "Token de acceso de tu sesión: caduca a los 15 minutos y se renueva solo mientras usas la web.", "Hasta cerrar sesión", 10),
             Seed(2, "tt.account", CookieCategory.Necessary, CookieStorage.LocalStorage, us, "Datos de tu cuenta para mostrar la web sin esperar a la API.", "Hasta cerrar sesión", 20),
             Seed(3, "tt.consent", CookieCategory.Necessary, CookieStorage.LocalStorage, us, "Guarda tu elección sobre las cookies para no volver a preguntarte.", "13 meses", 30),
             Seed(4, "tt.admin-session", CookieCategory.Necessary, CookieStorage.SessionStorage, us, "Sesión del panel de administración.", "Hasta cerrar la pestaña", 40),
@@ -189,7 +189,8 @@ internal sealed class CookieDefinitionConfiguration : IEntityTypeConfiguration<C
             Seed(14, "tt.search-recent", CookieCategory.Preferences, CookieStorage.LocalStorage, us, "Tus últimas búsquedas, para repetirlas con un clic.", "Permanente, hasta que la borres", 50),
             Seed(15, "tt.calendar.view", CookieCategory.Preferences, CookieStorage.LocalStorage, us, "Vista del calendario de la plantilla que prefieres (mes, semana, día o lista).", "Permanente, hasta que la borres", 60),
             Seed(16, "tt.attendance.view", CookieCategory.Preferences, CookieStorage.LocalStorage, us, "Vista de la asistencia a los entrenamientos que prefieres.", "Permanente, hasta que la borres", 70),
-            Seed(17, "tt.group.*", CookieCategory.Preferences, CookieStorage.LocalStorage, us, "Si quieres cada lista de jugadores agrupada por posición.", "Permanente, hasta que la borres", 80));
+            Seed(17, "tt.group.*", CookieCategory.Preferences, CookieStorage.LocalStorage, us, "Si quieres cada lista de jugadores agrupada por posición.", "Permanente, hasta que la borres", 80),
+            Seed(18, "tt.refresh", CookieCategory.Necessary, CookieStorage.Cookie, us, "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Tercer Tiempo: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.", "30 días sin entrar con «Mantener la sesión iniciada»; si no, al cerrar el navegador", 15));
     }
 
     private static object Seed(int n, string name, CookieCategory category, CookieStorage storage, string provider, string purpose, string duration, int order) => new

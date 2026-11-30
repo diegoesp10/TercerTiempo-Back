@@ -49,6 +49,34 @@ internal sealed class PerformanceStore(AppDbContext db) : IPerformanceStore
             .Select(g => new PlayerSeasonTotals(g.Key, g.Sum(p => p.MinutesPlayed), g.Sum(p => p.Goals), g.Sum(p => p.Assists), g.Average(p => p.Rating)))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<PlayerSeasonDetailTotals>> GetComparableDetailTotalsBySeasonAsync(Guid seasonId, Guid ownSquadId, CancellationToken cancellationToken = default) =>
+        await db.Performances.AsNoTracking()
+            .Where(p => p.SeasonId == seasonId)
+            .Where(p => db.Squads.Any(s => s.Id == p.SquadId && s.SeasonId == seasonId
+                && (s.Id == ownSquadId || s.Visibility == Domain.Squads.SquadVisibility.Public)))
+            .GroupBy(p => new { p.SquadPlayerId, p.SquadId })
+            .Select(g => new PlayerSeasonDetailTotals(
+                g.Key.SquadPlayerId,
+                g.Key.SquadId,
+                g.Count(p => p.MinutesPlayed > 0),
+                g.Sum(p => p.MinutesPlayed),
+                g.Sum(p => p.Goals),
+                g.Sum(p => p.Assists),
+                g.Sum(p => p.Shots),
+                g.Sum(p => p.ShotsOnTarget),
+                g.Sum(p => p.KeyPasses),
+                g.Sum(p => p.Tackles),
+                g.Sum(p => p.Interceptions),
+                g.Sum(p => p.Saves),
+                g.Sum(p => p.Clearances),
+                g.Sum(p => p.Recoveries),
+                g.Sum(p => p.PassesCompleted),
+                g.Sum(p => p.PassesAttempted),
+                g.Sum(p => p.GoalsConcededOnPitch ?? 0),
+                g.Sum(p => p.GoalsConcededOnPitch != null ? p.MinutesPlayed : 0),
+                g.Average(p => p.Rating)))
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<PlayerMatchPerformance>> GetWithoutRatingAsync(CancellationToken cancellationToken = default) =>
         await db.Performances
             .Where(p => p.Rating == null && p.MinutesPlayed > 0)

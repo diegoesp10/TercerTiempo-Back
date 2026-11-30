@@ -58,6 +58,12 @@ internal static class MatchSheetBuilder
         var official = await sheets.GetByMatchAsync(match.Id, cancellationToken);
         var officialLines = OfficialSheetRatings.LinesByPlayer(squad, match, official, recorded.Keys.ToHashSet());
 
+        // El acta interna la escribe solo el cuerpo técnico; el club la lee entera, con las notas. A quien la escribe se le
+        // da también lo que dice el acta oficial cerrada de cada uno, para precargar su línea.
+        var isStaff = SquadAccess.IsStaff(squad, currentUser, clock);
+        var canEdit = match.Status == MatchStatus.Played && isStaff;
+        var prefill = canEdit && official is { IsAvailable: true };
+
         // Quien era del equipo ese día (también si causó baja después) y quien ya tiene línea.
         var entries = SquadMapper.Ordered(squad.Players.Where(p => p.WasMemberAt(match.KickoffAt) || recorded.ContainsKey(p.Id)))
             .Select(p => (Player: p, Suspension: suspensions.On(p.Id, match.Id)))
@@ -69,18 +75,19 @@ internal static class MatchSheetBuilder
                 called.Contains(x.Player.Id),
                 x.Suspension is not null,
                 x.Suspension is null ? null : SuspensionReader.Brief(x.Suspension),
-                officialLines.GetValueOrDefault(x.Player.Id)?.ShirtNumber is int number and >= 1 and <= 99 ? number : null))
+                officialLines.GetValueOrDefault(x.Player.Id)?.ShirtNumber is int number and >= 1 and <= 99 ? number : null,
+                prefill ? OfficialSheetPrefill.From(officialLines.GetValueOrDefault(x.Player.Id)) : null))
             .ToList();
 
-        // El acta interna la escribe solo el cuerpo técnico; el club la lee entera, con las notas.
-        var isStaff = SquadAccess.IsStaff(squad, currentUser, clock);
-        var canEdit = match.Status == MatchStatus.Played && isStaff;
+        var unmatched = prefill
+            ? OfficialSheetPrefill.Unmatched(official!.LinesOf(match.IsHome(squad.TeamId) ? MatchSide.Home : MatchSide.Away), officialLines.Values)
+            : null;
         var team = await teamStats.GetAsync(squad.Id, match.Id, cancellationToken);
         // Quien prepara la convocatoria ve en toda la página del próximo partido que todavía no la ha enviado (season: los
         // partidos del equipo; sin ellos, como tras guardar un acta, no se mira).
         var callUpDue = isStaff && season is not null && callUp is not { IsPublished: true } && CallUps.NextToCallUp(season, clock.GetUtcNow())?.Id == match.Id;
 
         return new MatchSheetDto(summary, matchDto, canEdit, entries, team is null ? null : TeamStats.TeamMatchStatsMapper.ToDto(team), called.Count > 0,
-            official is { IsAvailable: true }, callUpDue);
+            official is { IsAvailable: true }, callUpDue, unmatched);
     }
 }

@@ -38,6 +38,7 @@ internal sealed class SquadsRepository(
     IQueryHandler<GetSquadSeasonTableQuery, SquadSeasonTableDto> getSeasonTable,
     IQueryHandler<Application.Squads.Suspensions.GetSquadDisciplineQuery, Application.Squads.Suspensions.SquadDisciplineDto> getDiscipline,
     IQueryHandler<GetSquadPlayerProfileQuery, SquadPlayerProfileDto> getPlayerProfile,
+    IQueryHandler<Application.Stats.League.GetLeagueComparisonQuery, Application.Stats.League.LeagueComparisonDto> getLeagueComparison,
     IQueryHandler<GetSquadTimelineQuery, SquadTimelineDto> getTimeline,
     IQueryHandler<ListInjuryTypesQuery, IReadOnlyList<InjuryTypeDto>> listInjuryTypes,
     IQueryHandler<ListBodySitesQuery, IReadOnlyList<BodySiteDto>> listBodySites,
@@ -124,6 +125,9 @@ internal sealed class SquadsRepository(
 
     public Task<SquadPlayerProfileDto> GetPlayerProfileAsync(Guid squadId, Guid squadPlayerId, CancellationToken cancellationToken = default) =>
         getPlayerProfile.Handle(new GetSquadPlayerProfileQuery(squadId, squadPlayerId), cancellationToken);
+
+    public Task<Application.Stats.League.LeagueComparisonDto> GetLeagueComparisonAsync(Guid squadId, Guid squadPlayerId, Domain.Players.Position? comparedAs, CancellationToken cancellationToken = default) =>
+        getLeagueComparison.Handle(new Application.Stats.League.GetLeagueComparisonQuery(squadId, squadPlayerId, comparedAs), cancellationToken);
 
     public Task<SquadTimelineDto> GetTimelineAsync(Guid squadId, CancellationToken cancellationToken = default) =>
         getTimeline.Handle(new GetSquadTimelineQuery(squadId), cancellationToken);

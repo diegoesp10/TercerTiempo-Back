@@ -168,14 +168,22 @@ Content-Type: application/json
   "independent": true
 }
 
-### Login
+### Login (deja la cookie que renueva la sesión; rememberMe = false: se borra al cerrar el navegador)
 POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 {
   "email": "mister@example.com",
-  "password": "{{password}}"
+  "password": "{{password}}",
+  "rememberMe": true
 }
+
+### Renovar la sesión con la cookie del login (el cliente HTTP la guarda): token nuevo y otra cookie; 204 si ya no vale
+POST {{baseUrl}}/api/auth/refresh
+
+### Cerrar la sesión en el servidor (con la cookie o, si no llega, con el token) y borrar la cookie
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{token}}
 
 ### Mi cuenta (jugador con su plantilla / técnico con sus plantillas)
 GET {{baseUrl}}/api/auth/me
@@ -222,7 +230,8 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/api/squads/{{squadId}}/matches
 Authorization: Bearer {{token}}
 
-### Acta de un partido (una línea por ficha; performance null si no está registrada)
+### Acta de un partido (una línea por ficha; performance null si no está registrada). Con el acta oficial cerrada, quien la
+### escribe recibe official en cada línea (para precargarla) y officialUnmatched (quien jugó sin ficha)
 GET {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/sheet
 Authorization: Bearer {{token}}
 
@@ -305,6 +314,10 @@ Authorization: Bearer {{token}}
 
 ### Estadísticas de la plantilla
 GET {{baseUrl}}/api/squads/{{squadId}}/stats
+Authorization: Bearer {{token}}
+
+### En la liga: el jugador frente a los de su puesto (as = Goalkeeper, Defender, Midfielder o Forward para otro puesto)
+GET {{baseUrl}}/api/squads/{{squadId}}/players/{{squadPlayerId}}/league?as=Defender
 Authorization: Bearer {{token}}
 
 ### Club o cuerpo técnico: abrir la plantilla a solicitudes de pases (Public) o cerrarla (Private); por sí sola no enseña nada interno

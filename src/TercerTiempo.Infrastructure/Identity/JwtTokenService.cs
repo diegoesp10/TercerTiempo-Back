@@ -10,9 +10,9 @@ internal sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider
 {
     private readonly JsonWebTokenHandler _handler = new();
 
-    public AuthToken CreateToken(Guid userId, string email, AccountType accountType, Guid profileId, string sessionStamp)
+    public AuthToken CreateToken(Guid userId, string email, AccountType accountType, Guid profileId, string sessionStamp, Guid? sessionId = null)
     {
-        return Create(new Dictionary<string, object>
+        var claims = new Dictionary<string, object>
         {
             [JwtRegisteredClaimNames.Sub] = userId.ToString(),
             [JwtRegisteredClaimNames.Email] = email,
@@ -20,7 +20,9 @@ internal sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider
             [AuthClaims.AccountType] = accountType.ToString(),
             [AuthClaims.ProfileClaimFor(accountType)] = profileId.ToString(),
             [AuthClaims.SessionStamp] = sessionStamp,
-        });
+        };
+        if (sessionId is { } session) claims[AuthClaims.Session] = session.ToString();
+        return Create(claims, options.Value.ExpirationMinutes);
     }
 
     public AuthToken CreateAdminToken(Guid userId, string userName, string sessionStamp) =>
@@ -31,13 +33,13 @@ internal sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider
             [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString(),
             [AuthClaims.Admin] = "true",
             [AuthClaims.SessionStamp] = sessionStamp,
-        });
+        }, options.Value.AdminExpirationMinutes);
 
-    private AuthToken Create(Dictionary<string, object> claims)
+    private AuthToken Create(Dictionary<string, object> claims, int minutes)
     {
         var settings = options.Value;
         var now = clock.GetUtcNow();
-        var expires = now.AddMinutes(settings.ExpirationMinutes);
+        var expires = now.AddMinutes(minutes);
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.Key));
 

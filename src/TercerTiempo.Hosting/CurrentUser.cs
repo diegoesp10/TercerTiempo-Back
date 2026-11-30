@@ -27,7 +27,7 @@ internal sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : IC
 
     public string? Email => Principal?.FindFirstValue(JwtRegisteredClaimNames.Email);
 
-    public string? SessionId => Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
+    public string? SessionId => Principal?.FindFirstValue(AuthClaims.Session) ?? Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti);
 
     private static Guid? ParseGuid(string? value) => Guid.TryParse(value, out var id) ? id : null;
 }

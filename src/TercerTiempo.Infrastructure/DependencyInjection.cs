@@ -233,6 +233,7 @@ public static class DependencyInjection
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IAdminSecondFactor, AdminSecondFactor>();
         services.AddSingleton<ITokenService, JwtTokenService>();
+        services.AddScoped<IAuthSessions, AuthSessions>();
     }
 
     private static void AddFootballData(IServiceCollection services, IConfiguration configuration)

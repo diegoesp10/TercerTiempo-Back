@@ -32,7 +32,8 @@ internal sealed class ChangePasswordHandler(
     ICurrentUser currentUser,
     IIdentityService identity,
     AccountStores stores,
-    ITokenService tokens) : ICommandHandler<ChangePasswordCommand, AuthResponse>
+    ITokenService tokens,
+    IAuthSessions sessions) : ICommandHandler<ChangePasswordCommand, AuthResponse>
 {
     public async Task<AuthResponse> Handle(ChangePasswordCommand command, CancellationToken cancellationToken)
     {
@@ -41,11 +42,19 @@ internal sealed class ChangePasswordHandler(
 
         var email = await identity.ChangePasswordAsync(userId, command.CurrentPassword, command.NewPassword, cancellationToken);
 
-        // La contraseña nueva cierra las demás sesiones; la que la ha cambiado sigue abierta con un token nuevo.
+        // La contraseña nueva cierra todas las sesiones (también las que se renovaban solas en otros dispositivos); la que la
+        // ha cambiado sigue con una sesión nueva, que se mantiene o no como la de antes.
+        var persistent = Guid.TryParse(currentUser.SessionId, out var current)
+            ? await sessions.IsPersistentAsync(current, cancellationToken) ?? true
+            : true;
+        await sessions.CloseAllAsync(userId, cancellationToken);
+
         var (type, profileId) = await AccountResolver.IdentifyAsync(userId, stores.Players, stores.Coaches, stores.Clubs, cancellationToken);
-        var token = tokens.CreateToken(userId, email, type, profileId, await identity.GetSessionStampAsync(userId, cancellationToken));
+        var stamp = await identity.GetSessionStampAsync(userId, cancellationToken);
+        var session = await sessions.OpenAsync(userId, persistent, cancellationToken);
+        var token = tokens.CreateToken(userId, email, type, profileId, stamp, session.SessionId);
         var account = await AccountResolver.ForUserAsync(userId, stores, cancellationToken);
-        return new AuthResponse(token.AccessToken, token.ExpiresAt, account);
+        return new AuthResponse(token.AccessToken, token.ExpiresAt, account, session.Refresh);
     }
 }
 

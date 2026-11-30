@@ -75,7 +75,8 @@ internal sealed class RegisterHandler(
     IClubInvitationStore clubInvitations,
     IOptions<RegistrationOptions> registration,
     IUnitOfWork unitOfWork,
-    ITokenService tokens) : ICommandHandler<RegisterCommand, AuthResponse>
+    ITokenService tokens,
+    IAuthSessions sessions) : ICommandHandler<RegisterCommand, AuthResponse>
 {
     public async Task<AuthResponse> Handle(RegisterCommand command, CancellationToken cancellationToken)
     {
@@ -168,9 +169,11 @@ internal sealed class RegisterHandler(
             throw;
         }
 
-        var token = tokens.CreateToken(userId, email, command.AccountType, profileId, await identity.GetSessionStampAsync(userId, cancellationToken));
+        var stamp = await identity.GetSessionStampAsync(userId, cancellationToken);
+        var session = await sessions.OpenAsync(userId, true, cancellationToken);
+        var token = tokens.CreateToken(userId, email, command.AccountType, profileId, stamp, session.SessionId);
         var account = await AccountResolver.ForUserAsync(userId, stores, cancellationToken);
-        return new AuthResponse(token.AccessToken, token.ExpiresAt, account);
+        return new AuthResponse(token.AccessToken, token.ExpiresAt, account, session.Refresh);
     }
 
     private async Task<ClubInvitation> FindClubInvitationAsync(string? code, DateTimeOffset now, CancellationToken cancellationToken)

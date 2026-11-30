@@ -275,8 +275,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/auth/invite/{code}` | Sin sesión: la ficha y la plantilla que hay detrás de un código personal vigente |
 | GET | `/api/auth/registration-options`, `/api/auth/club-invitation/{code}` | Sin sesión: si el alta de un club exige invitación (beta cerrada) y para qué club es una invitación vigente |
 | POST | `/api/auth/register` | Alta como jugador (con su código personal: queda vinculado a su ficha), cuerpo técnico (con el código de acceso del club: lo canjea y entra en su plantilla), club (con la invitación del administrador mientras dure la beta) o, jugador o entrenador, **sin club** (`independent = true`: sin código y con la prueba de la licencia individual). La contraseña va dos veces (`password` y `confirmPassword`) y tienen que coincidir |
-| POST | `/api/auth/login` | Login |
-| GET / PUT | `/api/auth/password` | Cuándo se cambió y si ya se puede / cambiarla (como mucho una vez cada 24 horas): la actual, la nueva y la nueva otra vez (`confirmNewPassword`); los tokens anteriores dejan de valer |
+| POST | `/api/auth/login` | Login: token de acceso de 15 minutos (`Jwt:ExpirationMinutes`) y la cookie HttpOnly que renueva la sesión (SameSite=Strict, solo para `/api/auth`, nunca en el cuerpo). `rememberMe` (por defecto `true`): 30 días sin usarla (`Jwt:RefreshDays`); con `false`, la cookie se borra al cerrar el navegador y la sesión acaba tras `Jwt:SessionHours` sin usarse. El alta y el cambio de contraseña dejan también la cookie |
+| POST | `/api/auth/refresh` | Sin cuerpo ni token, con la cookie: token de acceso nuevo, la cuenta al día y otra cookie (rotación). La anterior se acepta `Jwt:RefreshGraceSeconds` más (dos pestañas a la vez); usarla después cierra la sesión entera (copia robada). Sin sesión que renovar (caducada, cerrada, otra contraseña), 204 y la cookie fuera, nunca 401. Ninguna sesión pasa de `Jwt:RefreshMaxDays`; como mucho `Jwt:MaxSessionsPerUser` abiertas por cuenta (se cierra la que lleva más sin usarse). El administrador no renueva |
+| POST | `/api/auth/logout` | Cierra en el servidor la sesión de la cookie (o la del token de acceso si no llega) y borra la cookie; también con el token caducado. Siempre 204 |
+| GET / PUT | `/api/auth/password` | Cuándo se cambió y si ya se puede / cambiarla (como mucho una vez cada 24 horas): la actual, la nueva y la nueva otra vez (`confirmNewPassword`); cierra todas las sesiones de la cuenta (también las que se renovaban solas en otros dispositivos) y abre una nueva para esta |
 | GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos. Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga responde 204, nunca 401 |
 | POST | `/api/admin/teams/{id}/crest` | Administrador: importar desde una URL (`{ "url": ... }`) el escudo de un equipo, pensado para los que no lo tienen (nunca de asturfutbol.es; png, jpg, gif, webp o svg, hasta 2 MB) |
 | GET | `/api/clubs/catalog?search=` | Catálogo de clubes del proveedor (equipos agrupados, si ya tienen cuenta); de aquí sale el nombre del alta. Público |
@@ -299,7 +301,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | PUT | `/api/squads/{id}/call-up-size` | A cuántos se convoca siempre (7-30) o `null` para preguntarlo en cada convocatoria |
 | POST | `/api/squads/{id}/players/{squadPlayerId}/invite-code` | Técnico vigente: generar o renovar el código personal de esa ficha (el club no da códigos) |
 | GET | `/api/squads/{id}/matches` | Partidos del equipo con el número de líneas registradas en cada acta |
-| GET / PUT | `/api/squads/{id}/matches/{matchId}/sheet` | Consultar / registrar el acta interna de un partido (idempotente; `played = false` borra la línea) |
+| GET / PUT | `/api/squads/{id}/matches/{matchId}/sheet` | Consultar / registrar el acta interna de un partido (idempotente; `played = false` borra la línea). Para quien la escribe y con el acta oficial cerrada, cada jugador trae `official` (titular, minutos, goles con los de penalti, amarillas y roja, la de la doble amarilla incluida) para precargarla, y `officialUnmatched` las líneas de la oficial que jugaron sin ficha; sin cerrar, a otra cuenta o sin acta, `null` |
 | PUT / GET | `/api/squads/{id}/matches/{matchId}/team-stats`, `/api/squads/{id}/team-stats` | **Datos del equipo** en un partido (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado, a favor y en contra) / en la temporada |
 | GET / POST | `/api/squads/{id}/matches/{matchId}/video-analysis` | **Del vídeo**: estado del análisis de cada vídeo de la plantilla en el partido, su calidad y la propuesta (los dos equipos detectados y los jugadores seguidos) / analizar o volver a analizar. Lo leen el cuerpo técnico, el club y el administrador; lo pide el cuerpo técnico. `…/video-analysis/stamp` es su huella ligera, para seguirlo en directo |
 | POST | `/api/squads/{id}/matches/{matchId}/video-analysis/apply` | Volcar al acta interna lo aceptado de la propuesta (datos de equipo marcados y jugadores seguidos asignados a fichas); 409 `video_analysis.overwrite` si pisa datos sin `overwrite = true` |
@@ -309,6 +311,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/squads/{id}/season-table`, `/api/squads/{id}/discipline` | Temporada de cada jugador (por partido, el acta interna o, si no hay, la oficial) y apercibidos y sancionados para el próximo partido, también del cuerpo técnico |
 | GET | `/api/squads/{id}/stats` | Estadísticas de temporada de cada jugador y su impacto en los resultados |
 | GET | `/api/squads/{id}/players/{squadPlayerId}/profile` | Ficha para gráficos: serie partido a partido con el desglose de la nota, perfil por 90' y media/máximo de la plantilla |
+| GET | `/api/squads/{id}/players/{squadPlayerId}/league?as=` | **En la liga**: el jugador frente a los de su puesto (o el de `as`) con 90' o más de su plantilla y de las abiertas a solicitudes: las cifras del puesto por 90', el acierto en el pase, los goles encajados del portero, la nota y los minutos, cada una con media, mejor, percentil y puesto. `peers`: con quién compararlo uno a uno, sus compañeros del puesto y, de las plantillas abiertas, quien ha hecho público su perfil (del resto solo cuentan las medias). Misma visibilidad que la ficha |
 | GET | `/api/squads/{id}/timeline` | Evolución del equipo: resultado, puntos acumulados, nota media y mejor nota de cada partido |
 | GET / POST / PUT / DELETE | `/api/squads/{id}/injuries[/{injuryId}]`, `…/{injuryId}/close`, `…/reopen`, `…/relapse`, `…/{injuryId}/documents[/{documentId}]` | **Lesiones**: registrar (también desde una posible lesión), corregir, dar el alta con su día, deshacerla, recaída enlazada, borrar, y adjuntar, abrir o quitar pruebas e informes (PDF o imagen, hasta 15 MB y 10 por lesión). Escribe el cuerpo técnico |
 | GET | `/api/squads/injury-types`, `/api/squads/body-sites`, `/api/squads/{id}/injury-occasions`, `/api/squads/{id}/players/{squadPlayerId}/injuries`, `/api/squads/{id}/matches/{matchId}/injuries` | Catálogos de tipos de lesión y de sitios del cuerpo, partidos y entrenamientos en que se pudo lesionar, historial de un jugador en el club y lesiones de un partido |
@@ -1047,7 +1050,13 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   `appsettings.Development.json` y `appsettings.FakeDatos.json`; en otros entornos, user-secrets o la variable `ConnectionStrings__Default`
   (p. ej. `Server=mi-servidor;Database=TercerTiempo;User Id=tercertiempo;Password=...;Encrypt=True`). La conexión
   reintenta ante errores transitorios y usa consultas divididas para las colecciones.
-- `Cors:AllowedOrigins` incluye el frontend de Vite (`http://localhost:5173`).
+- `Jwt:*`: `ExpirationMinutes` (15, el token de acceso de las cuentas), `AdminExpirationMinutes` (720, el del
+  administrador, que no renueva), `RefreshDays` (30, «Mantener la sesión iniciada»), `SessionHours` (12, sin marcarlo),
+  `RefreshMaxDays` (90, tope de cualquier sesión), `RefreshGraceSeconds` (30, margen del token de renovación anterior)
+  y `MaxSessionsPerUser` (10). Las sesiones están en la tabla `AuthSessions` con la huella (SHA-256) del token, nunca
+  el token; lo cerrado o caducado hace más de una semana se borra al abrir otra.
+- `Cors:AllowedOrigins` incluye el frontend de Vite (`http://localhost:5173`); admite credenciales para que la cookie
+  de la sesión llegue a `/api/auth` desde otro puerto.
 - `Registration:ClubInviteRequired` (true: beta cerrada, un club solo se da de alta con una invitación del
   administrador), `Crests:*` (carpetas de escudos y fotos; `ClubUploadsOnly`) e `InjuryDocuments:Directory` (pruebas e
   informes de las lesiones).
@@ -1150,8 +1159,12 @@ Es por proceso: con varias instancias haría falta compartir los contadores (Red
   simulada); una pasarela real para el cobro de los pases y los cobros de los clubes, en lugar de `FakePaymentGateway`
   y `SimulatedPayoutProvider`; los vídeos fuera del disco del servidor (hoy `FileSystemVideoStorage`) y la
   retransmisión en directo.
-- **Estadísticas**: comparativa por posición e importar las estadísticas oficiales por jugador que publica SportsPress
-  en los eventos jugados para precargar el acta. Los pesos de la nota están en `PerformanceRating` y se pueden afinar
+- **Estadísticas**: importar las estadísticas oficiales por jugador que publica SportsPress en los eventos jugados.
+  La comparativa en la liga (`GetLeagueComparisonQuery`) usa las mismas plantillas que las medias del panel del
+  jugador: la suya y las abiertas a solicitudes, y de esas solo nombra a quien ha hecho público su perfil. Los pesos de la nota están en `PerformanceRating` y se pueden afinar
   con datos reales (por ejemplo, contrastándolos con las puntuaciones que publica la web en las convocatorias).
-- **Infra**: refresh tokens, eventos de dominio con outbox (ya hay punto de extensión en
-  `AppDbContext.SaveChangesAsync`) y, con varias instancias, contadores del límite de llamadas compartidos (Redis).
+- **Sesiones**: token de acceso corto y renovación con una cookie HttpOnly de un solo uso (rotación con margen y
+  detección de reutilización, `AuthSessions` en Infrastructure/Identity); la huella de la contraseña (`sst`) sigue
+  cortando al momento los tokens de antes de cambiarla. Queda recuperar la contraseña por correo.
+- **Infra**: eventos de dominio con outbox (ya hay punto de extensión en `AppDbContext.SaveChangesAsync`) y, con varias
+  instancias, contadores del límite de llamadas compartidos (Redis).

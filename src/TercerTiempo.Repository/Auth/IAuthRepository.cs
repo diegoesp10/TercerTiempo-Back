@@ -17,4 +17,6 @@ public interface IAuthRepository
     Task<ClubInvitationLookupDto> GetClubInvitationAsync(string code, CancellationToken cancellationToken = default);
     Task<PasswordStatusDto> GetPasswordStatusAsync(CancellationToken cancellationToken = default);
     Task<AuthResponse> ChangePasswordAsync(ChangePasswordCommand command, CancellationToken cancellationToken = default);
+    Task<AuthResponse> RefreshAsync(string? refreshToken, CancellationToken cancellationToken = default);
+    Task<bool> LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default);
 }

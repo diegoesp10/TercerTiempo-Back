@@ -7134,7 +7134,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Duration = "Hasta cerrar sesión",
                             Name = "tt.token",
                             Provider = "Tercer Tiempo",
-                            Purpose = "Mantiene la sesión iniciada (token de acceso).",
+                            Purpose = "Token de acceso de tu sesión: caduca a los 15 minutos y se renueva solo mientras usas la web.",
                             SortOrder = 10,
                             Storage = "LocalStorage"
                         },
@@ -7313,6 +7313,17 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Purpose = "Si quieres cada lista de jugadores agrupada por posición.",
                             SortOrder = 80,
                             Storage = "LocalStorage"
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000118"),
+                            Category = "Necessary",
+                            Duration = "30 días sin entrar con «Mantener la sesión iniciada»; si no, al cerrar el navegador",
+                            Name = "tt.refresh",
+                            Provider = "Tercer Tiempo",
+                            Purpose = "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Tercer Tiempo: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.",
+                            SortOrder = 15,
+                            Storage = "Cookie"
                         });
                 });
 
@@ -9146,6 +9157,69 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Infrastructure.Identity.AuthSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AbsoluteExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastUsedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Persistent")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PreviousTokenHash")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTimeOffset?>("RotatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SessionStamp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousTokenHash");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "ExpiresAt");
+
+                    b.ToTable("AuthSessions", (string)null);
                 });
 
             modelBuilder.Entity("TercerTiempo.Infrastructure.Jobs.JobRun", b =>
@@ -10982,6 +11056,15 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasOne("TercerTiempo.Domain.Squads.Squad", null)
                         .WithMany()
                         .HasForeignKey("SquadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Infrastructure.Identity.AuthSession", b =>
+                {
+                    b.HasOne("TercerTiempo.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

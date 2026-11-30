@@ -10,7 +10,9 @@ public sealed record LoginCommand(
     [property: Description("Email con el que te diste de alta.")]
     string Email,
     [property: Description("Contraseña.")]
-    string Password) : ICommand<AuthResponse>;
+    string Password,
+    [property: Description("Mantener la sesión iniciada en este navegador (Jwt:RefreshDays sin usarla); false: se cierra al cerrar el navegador o tras Jwt:SessionHours sin usarla.")]
+    bool RememberMe = true) : ICommand<AuthResponse>;
 
 internal sealed class LoginValidator : AbstractValidator<LoginCommand>
 {
@@ -24,7 +26,8 @@ internal sealed class LoginValidator : AbstractValidator<LoginCommand>
 internal sealed class LoginHandler(
     IIdentityService identity,
     AccountStores stores,
-    ITokenService tokens) : ICommandHandler<LoginCommand, AuthResponse>
+    ITokenService tokens,
+    IAuthSessions sessions) : ICommandHandler<LoginCommand, AuthResponse>
 {
     public async Task<AuthResponse> Handle(LoginCommand command, CancellationToken cancellationToken)
     {
@@ -34,9 +37,11 @@ internal sealed class LoginHandler(
             ?? throw new InvalidCredentialsException();
 
         var (type, profileId) = await AccountResolver.IdentifyAsync(userId, stores.Players, stores.Coaches, stores.Clubs, cancellationToken);
-        var token = tokens.CreateToken(userId, email, type, profileId, await identity.GetSessionStampAsync(userId, cancellationToken));
+        var stamp = await identity.GetSessionStampAsync(userId, cancellationToken);
+        var session = await sessions.OpenAsync(userId, command.RememberMe, cancellationToken);
+        var token = tokens.CreateToken(userId, email, type, profileId, stamp, session.SessionId);
         var account = await AccountResolver.ForUserAsync(userId, stores, cancellationToken);
 
-        return new AuthResponse(token.AccessToken, token.ExpiresAt, account);
+        return new AuthResponse(token.AccessToken, token.ExpiresAt, account, session.Refresh);
     }
 }

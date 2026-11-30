@@ -113,7 +113,9 @@ public static class WebHostExtensions
             ? configured
             : ["http://localhost:5173"];
 
+        // AllowCredentials: la web de otro puerto (Vite en desarrollo) envía la cookie de la sesión a /api/auth/refresh y
+        // /logout. Solo los orígenes configurados, nunca cualquiera.
         services.AddCors(options => options.AddDefaultPolicy(policy =>
-            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
+            policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
     }
 }

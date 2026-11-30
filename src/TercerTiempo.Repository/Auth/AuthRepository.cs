@@ -5,6 +5,7 @@ using TercerTiempo.Application.Auth.GetMyAccount;
 using TercerTiempo.Application.Auth.Invite;
 using TercerTiempo.Application.Auth.Login;
 using TercerTiempo.Application.Auth.Register;
+using TercerTiempo.Application.Auth.Sessions;
 using TercerTiempo.Application.Clubs.Invitations;
 using TercerTiempo.Application.Squads;
 
@@ -18,8 +19,16 @@ internal sealed class AuthRepository(
     IQueryHandler<GetRegistrationOptionsQuery, RegistrationOptionsDto> registrationOptions,
     IQueryHandler<GetClubInvitationQuery, ClubInvitationLookupDto> clubInvitation,
     IQueryHandler<GetPasswordStatusQuery, PasswordStatusDto> passwordStatus,
-    ICommandHandler<ChangePasswordCommand, AuthResponse> changePassword) : IAuthRepository
+    ICommandHandler<ChangePasswordCommand, AuthResponse> changePassword,
+    ICommandHandler<RefreshSessionCommand, AuthResponse> refresh,
+    ICommandHandler<LogoutCommand, bool> logout) : IAuthRepository
 {
+    public Task<AuthResponse> RefreshAsync(string? refreshToken, CancellationToken cancellationToken = default) =>
+        refresh.Handle(new RefreshSessionCommand(refreshToken), cancellationToken);
+
+    public Task<bool> LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default) =>
+        logout.Handle(new LogoutCommand(refreshToken), cancellationToken);
+
     public Task<PasswordStatusDto> GetPasswordStatusAsync(CancellationToken cancellationToken = default) =>
         passwordStatus.Handle(new GetPasswordStatusQuery(), cancellationToken);
 

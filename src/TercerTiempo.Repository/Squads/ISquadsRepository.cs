@@ -36,6 +36,7 @@ public interface ISquadsRepository
     Task<Application.Squads.Suspensions.SquadDisciplineDto> GetDisciplineAsync(Guid squadId, CancellationToken cancellationToken = default);
 
     Task<SquadPlayerProfileDto> GetPlayerProfileAsync(Guid squadId, Guid squadPlayerId, CancellationToken cancellationToken = default);
+    Task<Application.Stats.League.LeagueComparisonDto> GetLeagueComparisonAsync(Guid squadId, Guid squadPlayerId, Domain.Players.Position? comparedAs, CancellationToken cancellationToken = default);
     Task<SquadTimelineDto> GetTimelineAsync(Guid squadId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<InjuryTypeDto>> ListInjuryTypesAsync(CancellationToken cancellationToken = default);

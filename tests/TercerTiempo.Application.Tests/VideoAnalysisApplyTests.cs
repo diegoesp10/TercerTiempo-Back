@@ -3,6 +3,7 @@ using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Performances;
+using TercerTiempo.Application.Squads;
 using TercerTiempo.Application.Squads.MatchSheet;
 using TercerTiempo.Application.Squads.Suspensions;
 using TercerTiempo.Application.Videos.Analysis;
@@ -419,6 +420,48 @@ public class VideoAnalysisApplyTests
         Assert.Equal((14, 14), (pelayo.OfficialShirtNumber, pelayo.Performance!.MatchShirtNumber));
     }
 
+    [Fact]
+    public async Task Whoever_writes_the_sheet_gets_the_closed_official_sheet_to_preload_it()
+    {
+        var f = new Fixture();
+        var nel = f.Squad.ActivePlayers.Single(p => p.Id != f.Pelayo.Id);
+
+        // Sin acta oficial no hay nada que precargar.
+        var empty = await f.GetSheet(f.StaffUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
+        Assert.All(empty.Entries, e => Assert.Null(e.Official));
+        Assert.Null(empty.OfficialUnmatched);
+
+        // Pelayo vio dos amarillas (la roja va con ellas) y marcó de penalti; Manu entró en el 88 y no tiene ficha; el
+        // suplente que no salió no tiene línea y lo del rival no es nuestro.
+        f.Sheet = OfficialMatchSheet.Create(f.Played.Id, "test", "1", null, Now);
+        f.Sheet.Apply(new OfficialSheetData(null, "CD Vallobín", "Real Titánico", 2, 1,
+        [
+            new(MatchSide.Home, 9, "FERNANDEZ, PELAYO", true, 0, 70, 70, 0, 1, 0, 2, false),
+            new(MatchSide.Home, 1, "SUAREZ, NEL", true, 0, null, 90, 0, 0, 0, 0, false),
+            new(MatchSide.Home, 15, "GONZALEZ, MANU", false, 88, null, 0, 1, 0, 0, 0, false),
+            new(MatchSide.Home, 12, "LOPEZ, XUAN", false, null, null, 0, 0, 0, 0, 0, false),
+            new(MatchSide.Away, 9, "GARCIA, JUAN", true, 0, null, 90, 1, 0, 0, 0, false),
+        ], [new(MatchSide.Away, OfficialEventType.Goal, 80, null, "GARCIA, JUAN", null)]), Now, true);
+
+        var sheet = await f.GetSheet(f.StaffUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
+
+        Assert.Equal(new MatchSheetOfficialLineDto(true, 70, 1, 2, true), sheet.Entries.Single(e => e.Player.Id == f.Pelayo.Id).Official);
+        Assert.Equal(new MatchSheetOfficialLineDto(true, 90, 0, 0, false), sheet.Entries.Single(e => e.Player.Id == nel.Id).Official);
+        var manu = Assert.Single(sheet.OfficialUnmatched!);
+        Assert.Equal(new OfficialUnmatchedPlayerDto("GONZALEZ, MANU", 15, false, 1, 1), manu);
+
+        // El club la lee, pero no la escribe: no se le da para precargar.
+        var club = await f.GetSheet(f.ClubUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
+        Assert.All(club.Entries, e => Assert.Null(e.Official));
+        Assert.Null(club.OfficialUnmatched);
+
+        // Un acta sin cerrar no vale: le pueden faltar los cambios, los goles y las tarjetas.
+        f.Sheet = ClosedSheet(f, closed: false);
+        var provisional = await f.GetSheet(f.StaffUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
+        Assert.All(provisional.Entries, e => Assert.Null(e.Official));
+        Assert.Null(provisional.OfficialUnmatched);
+    }
+
     private static MatchSheetEntryInput PlayedLine(Guid squadPlayerId) =>
         new(squadPlayerId, Played: true, Started: true, MinutesPlayed: 90, Goals: 0, Assists: 0, Shots: 0, ShotsOnTarget: 0,
             KeyPasses: 0, Tackles: 0, Interceptions: 0, Saves: 0, YellowCards: 0, RedCard: false, Notes: null);
@@ -691,6 +734,9 @@ public class VideoAnalysisApplyTests
         public GetVideoAnalysisCropHandler Crop(ICurrentUser user) => new(Reader(user), Analyses);
 
         public CancelVideoAnalysisHandler Cancel(ICurrentUser user) => new(Reader(user), Unit, TimeProvider.System);
+
+        public GetMatchSheetHandler GetSheet(ICurrentUser user) =>
+            new(user, SquadStore, Matches, Teams, Competitions, Players, PerformanceStore, TeamStatsStore, Clubs, NoCallUps, Suspensions, Sheets, TimeProvider.System);
 
         public RecordMatchSheetHandler Record(ICurrentUser user) =>
             new(user, Coaches, Clubs, SquadStore, Matches, Teams, Competitions, Players, PerformanceStore, TeamStatsStore,

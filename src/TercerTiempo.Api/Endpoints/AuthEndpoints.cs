@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.Login;
 using TercerTiempo.Application.Auth.Register;
+using TercerTiempo.Application.Common;
 using TercerTiempo.Repository.Auth;
 using TercerTiempo.Repository.Presence;
 
@@ -30,20 +32,53 @@ internal static class AuthEndpoints
             .WithDescription("Sin sesión. Si la invitación a la beta vale, devuelve para qué club es (clubName): en el alta ese club va fijado y no se puede cambiar. 404 si no existe, ha caducado, se ha usado o se ha anulado.")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapPost("/register", (RegisterCommand command, IAuthRepository auth, CancellationToken ct) => auth.RegisterAsync(command, ct))
+        group.MapPost("/register", async (RegisterCommand command, HttpContext http, IAuthRepository auth, CancellationToken ct) =>
+                RefreshCookie.Issue(http, await auth.RegisterAsync(command, ct)))
             .WithName("Register")
             .WithSummary("Alta en la plataforma")
-            .WithDescription("Crea el usuario y su perfil según accountType y devuelve el JWT ya iniciado. Player: solo necesita el accessCode personal que le ha entregado su club o entrenador; el nombre es el de la ficha y la cuenta queda vinculada a ella al crearse (posición y fecha de nacimiento opcionales). Coach: necesita el accessCode que le ha entregado su club; al crear la cuenta se canjea y entra en el cuerpo técnico de la plantilla del equipo. Club: el nombre del club tal y como figura en GET /api/clubs/catalog; solo puede haber una cuenta por club y al crearla quedan vinculados sus equipos. Jugador o entrenador sin club (independent = true): sin código; el jugador da su nombre y su posición, el entrenador su nombre; empieza con un mes de prueba de la licencia individual y puede entrar en un club más adelante con el código que le den.")
+            .WithDescription("Crea el usuario y su perfil según accountType y devuelve el JWT ya iniciado (y la cookie que renueva la sesión, como en /login). Player: solo necesita el accessCode personal que le ha entregado su club o entrenador; el nombre es el de la ficha y la cuenta queda vinculada a ella al crearse (posición y fecha de nacimiento opcionales). Coach: necesita el accessCode que le ha entregado su club; al crear la cuenta se canjea y entra en el cuerpo técnico de la plantilla del equipo. Club: el nombre del club tal y como figura en GET /api/clubs/catalog; solo puede haber una cuenta por club y al crearla quedan vinculados sus equipos. Jugador o entrenador sin club (independent = true): sin código; el jugador da su nombre y su posición, el entrenador su nombre; empieza con un mes de prueba de la licencia individual y puede entrar en un club más adelante con el código que le den.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapPost("/login", (LoginCommand command, IAuthRepository auth, CancellationToken ct) => auth.LoginAsync(command, ct))
+        group.MapPost("/login", async (LoginCommand command, HttpContext http, IAuthRepository auth, CancellationToken ct) =>
+                RefreshCookie.Issue(http, await auth.LoginAsync(command, ct)))
             .WithName("Login")
             .WithSummary("Inicio de sesión")
-            .WithDescription("Devuelve un JWT (caduca según Jwt:ExpirationMinutes) y la cuenta: perfil de jugador con su plantilla, o perfil de técnico con sus plantillas.")
+            .WithDescription("Devuelve un JWT de acceso corto (Jwt:ExpirationMinutes, 15 minutos) y la cuenta: perfil de jugador con su plantilla, o perfil de técnico con sus plantillas. La sesión se renueva con POST /api/auth/refresh gracias a una cookie HttpOnly, SameSite=Strict y limitada a /api/auth que nunca sale en el cuerpo. rememberMe (por defecto true): la cookie dura Jwt:RefreshDays sin usarla; con false se borra al cerrar el navegador y la sesión acaba tras Jwt:SessionHours sin usarse. Ninguna sesión pasa de Jwt:RefreshMaxDays.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status401Unauthorized);
+
+        group.MapPost("/refresh", async Task<Results<Ok<AuthResponse>, NoContent>> (HttpContext http, IAuthRepository auth, CancellationToken ct) =>
+            {
+                try
+                {
+                    return TypedResults.Ok(RefreshCookie.Issue(http, await auth.RefreshAsync(RefreshCookie.Read(http), ct)));
+                }
+                catch (InvalidCredentialsException)
+                {
+                    // Sin sesión que renovar no es un error de la web: 204, como /me, y la cookie fuera.
+                    RefreshCookie.Clear(http);
+                    return TypedResults.NoContent();
+                }
+            })
+            .AllowAnonymous()
+            .WithName("RefreshSession")
+            .WithSummary("Renovar la sesión")
+            .WithDescription("Sin cuerpo ni token: con la cookie de la sesión (la envía el navegador con credentials: 'include'). Devuelve un JWT de acceso nuevo y la cuenta al día, y cambia la cookie por otra (rotación). La anterior se acepta Jwt:RefreshGraceSeconds más, por si dos pestañas renuevan a la vez; usarla después cierra la sesión entera (alguien la ha copiado). 204 sin contenido (nunca 401) si no hay sesión que renovar: sin cookie, caducada, cerrada o de antes de cambiar la contraseña; hay que volver a entrar. El administrador no renueva.");
+
+        group.MapPost("/logout", async (HttpContext http, IAuthRepository auth, IPresenceRepository presence, CancellationToken ct) =>
+            {
+                await auth.LogoutAsync(RefreshCookie.Read(http), ct);
+                await presence.EndAsync(ct);
+                RefreshCookie.Clear(http);
+                return Results.NoContent();
+            })
+            .AllowAnonymous()
+            .WithName("Logout")
+            .WithSummary("Cerrar la sesión")
+            .WithDescription("Cierra en el servidor la sesión de la cookie (o la del token de acceso si no llega la cookie) y la borra: aunque alguien la hubiera copiado, deja de valer. Funciona también con el token de acceso caducado. Siempre 204.")
+            .Produces(StatusCodes.Status204NoContent);
 
         group.MapGet("/me", async (IAuthRepository auth, CancellationToken ct) =>
                 await auth.GetMyAccountAsync(ct) is { } account ? Results.Ok(account) : Results.NoContent())
@@ -59,17 +94,17 @@ internal static class AuthEndpoints
             .WithSummary("Estado de la contraseña")
             .WithDescription("Cuándo se cambió la contraseña por última vez y si ya se puede volver a cambiar: como mucho un cambio cada 24 horas.");
 
-        group.MapPut("/password", async (ChangePasswordCommand command, IAuthRepository auth, IPresenceRepository presence, CancellationToken ct) =>
+        group.MapPut("/password", async (ChangePasswordCommand command, HttpContext http, IAuthRepository auth, IPresenceRepository presence, CancellationToken ct) =>
             {
                 var session = await auth.ChangePasswordAsync(command, ct);
                 // El token de antes ya no vale: su sesión sale de la lista de gente en sesión y la nueva entra con su latido.
                 await presence.EndAsync(ct);
-                return session;
+                return RefreshCookie.Issue(http, session);
             })
             .RequireAuthorization()
             .WithName("ChangePassword")
             .WithSummary("Cambiar la contraseña")
-            .WithDescription("Cualquier cuenta (club, cuerpo técnico o jugador), con su contraseña actual. La nueva: al menos 10 caracteres con mayúscula, minúscula, número y símbolo, 5 caracteres distintos, sin el email, sin palabras o series fáciles de adivinar y distinta de la actual. Como mucho un cambio cada 24 horas (409 si no). Cinco intentos fallidos bloquean la cuenta 15 minutos. Cierra las demás sesiones y devuelve un token nuevo para esta.")
+            .WithDescription("Cualquier cuenta (club, cuerpo técnico o jugador), con su contraseña actual. La nueva: al menos 10 caracteres con mayúscula, minúscula, número y símbolo, 5 caracteres distintos, sin el email, sin palabras o series fáciles de adivinar y distinta de la actual. Como mucho un cambio cada 24 horas (409 si no). Cinco intentos fallidos bloquean la cuenta 15 minutos. Cierra todas las sesiones de la cuenta (también las que se renovaban solas en otros dispositivos) y abre una nueva para esta, con su token y su cookie, que se mantiene o no como la de antes.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
 

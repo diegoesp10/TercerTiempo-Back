@@ -401,6 +401,16 @@ internal static class SquadEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/{squadId:guid}/players/{squadPlayerId:guid}/league",
+                (Guid squadId, Guid squadPlayerId, [FromQuery(Name = "as")] TercerTiempo.Domain.Players.Position? comparedAs, ISquadsRepository squads, CancellationToken ct) =>
+                    squads.GetLeagueComparisonAsync(squadId, squadPlayerId, comparedAs, ct))
+            .AllowAnonymous()
+            .WithName("GetSquadPlayerLeagueComparison")
+            .WithSummary("El jugador frente a los de su puesto en la liga")
+            .WithDescription("Las cifras de su puesto por 90' (además del acierto en el pase, los goles encajados del portero, la nota media y los minutos) con la media, el mejor, su percentil y su puesto entre los jugadores de ese puesto con 90' o más de su plantilla y de las plantillas de la liga abiertas a solicitudes; de esas otras plantillas solo cuentan sus cifras agregadas. as: compararlo con otro puesto (Goalkeeper, Defender, Midfielder, Forward). Peers: con quién compararlo uno a uno, sus compañeros del puesto y, de las plantillas abiertas a solicitudes, los que han hecho público su perfil. Misma visibilidad que la ficha del jugador en la plantilla.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapGet("/{squadId:guid}/timeline", (Guid squadId, ISquadsRepository squads, CancellationToken ct) => squads.GetTimelineAsync(squadId, ct))
             .AllowAnonymous()
             .WithName("GetSquadTimeline")

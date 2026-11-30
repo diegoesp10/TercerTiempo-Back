@@ -491,7 +491,8 @@ public class IndependentAccountTests
                 Fake<IClubInvitationStore>(),
                 Options.Create(new RegistrationOptions()),
                 Fake<IUnitOfWork>((nameof(IUnitOfWork.SaveChangesAsync), _ => Task.FromResult(++Saves))),
-                Fake<ITokenService>((nameof(ITokenService.CreateToken), _ => new AuthToken("token", Now.AddHours(1)))));
+                Fake<ITokenService>((nameof(ITokenService.CreateToken), _ => new AuthToken("token", Now.AddHours(1)))),
+                new TestAuthSessions());
         }
     }
 

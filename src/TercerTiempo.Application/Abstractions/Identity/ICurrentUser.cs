@@ -18,6 +18,7 @@ public interface ICurrentUser
 
     string? Email => null;
 
-    // Un inicio de sesión: el identificador de su token (jti). La misma cuenta en dos dispositivos son dos sesiones.
+    // Un inicio de sesión: la sesión renovable del token (sid), que no cambia al renovarlo; en los tokens sin ella (el del
+    // administrador), el identificador del propio token (jti). La misma cuenta en dos dispositivos son dos sesiones.
     string? SessionId => null;
 }
