@@ -24,6 +24,7 @@ public static class EndpointExtensions
         app.MapSearchEndpoints();
         app.MapPresenceEndpoints();
         app.MapTrainingEndpoints();
+        app.MapPersonalEndpoints();
 
         return app;
     }

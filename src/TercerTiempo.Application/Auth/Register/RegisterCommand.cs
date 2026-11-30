@@ -15,6 +15,7 @@ using TercerTiempo.Application.Players.Invites;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Common;
+using TercerTiempo.Domain.Licensing;
 using TercerTiempo.Domain.Players;
 using TercerTiempo.Domain.Squads;
 using TercerTiempo.Domain.Common.Errors;
@@ -28,16 +29,18 @@ public sealed record RegisterCommand(
     string Password,
     [property: Description("La misma contraseña otra vez: tienen que coincidir.")]
     string ConfirmPassword,
-    [property: Description("Cuerpo técnico: nombre y apellidos. Club: nombre tal y como figura en GET /api/clubs/catalog. Jugadores: se ignora, el nombre es el de la ficha del código.")]
+    [property: Description("Cuerpo técnico: nombre y apellidos. Club: nombre tal y como figura en GET /api/clubs/catalog. Jugadores: se ignora, el nombre es el de la ficha del código; sin club (independent), nombre y apellidos.")]
     string? DisplayName,
     [property: Description("Player (jugador), Coach (cuerpo técnico) o Club.")]
     AccountType AccountType,
-    [property: Description("Solo jugadores, opcional: Goalkeeper, Defender, Midfielder o Forward. Si falta se toma la posición de la ficha.")]
+    [property: Description("Solo jugadores: Goalkeeper, Defender, Midfielder o Forward. Con código, opcional (si falta se toma la de la ficha); sin club (independent), obligatoria.")]
     Position? Position,
     [property: Description("Opcional, formato yyyy-MM-dd. Jugadores: mínimo 14 años.")]
     DateOnly? BirthDate,
     [property: Description("Cuerpo técnico: código de acceso que te ha entregado tu club. Jugadores: código personal de tu ficha, generado por tu club o entrenador; al crear la cuenta quedas vinculado a ella. Club: código de invitación a la beta (obligatorio si GET /api/auth/registration-options lo indica).")]
-    string? AccessCode) : ICommand<AuthResponse>;
+    string? AccessCode,
+    [property: Description("Solo jugadores y cuerpo técnico: true para darse de alta sin club. No lleva código; empieza con un mes de prueba de la licencia individual y después necesita la licencia. Puede entrar en un club más adelante con el código que le den (POST /api/players/me/squad o /api/coaches/me/appointments/redeem).")]
+    bool Independent = false) : ICommand<AuthResponse>;
 
 internal sealed class RegisterValidator : AbstractValidator<RegisterCommand>
 {
@@ -48,13 +51,18 @@ internal sealed class RegisterValidator : AbstractValidator<RegisterCommand>
             .MinimumLength(PasswordPolicy.MinLength).WithCatalogMessage(ErrorCode.AuthPasswordTooShort, PasswordPolicy.MinLength)
             .MaximumLength(PasswordPolicy.MaxLength).WithCatalogMessage(ErrorCode.AuthPasswordTooLong, PasswordPolicy.MaxLength);
         RuleFor(x => x.ConfirmPassword).Equal(x => x.Password).WithCatalogMessage(ErrorCode.AuthPasswordMismatch);
-        RuleFor(x => x.DisplayName).NotEmpty().When(x => x.AccountType != AccountType.Player);
+        RuleFor(x => x.Independent).Equal(false).When(x => x.AccountType == AccountType.Club)
+            .WithCatalogMessage(ErrorCode.AuthIndependentNotForClubs);
+        RuleFor(x => x.DisplayName).NotEmpty().When(x => x.AccountType != AccountType.Player || x.Independent);
         RuleFor(x => x.DisplayName).MaximumLength(120);
+        RuleFor(x => x.DisplayName).MaximumLength(100).When(x => x.AccountType == AccountType.Player);
         RuleFor(x => x.AccountType).IsInEnum();
         RuleFor(x => x.Position).IsInEnum().When(x => x.Position.HasValue);
-        RuleFor(x => x.AccessCode).NotEmpty().When(x => x.AccountType == AccountType.Coach)
+        RuleFor(x => x.Position).NotNull().When(x => x.AccountType == AccountType.Player && x.Independent)
+            .WithCatalogMessage(ErrorCode.AuthPositionRequired);
+        RuleFor(x => x.AccessCode).NotEmpty().When(x => x.AccountType == AccountType.Coach && !x.Independent)
             .WithCatalogMessage(ErrorCode.AuthAccessCodeRequired);
-        RuleFor(x => x.AccessCode).NotEmpty().When(x => x.AccountType == AccountType.Player)
+        RuleFor(x => x.AccessCode).NotEmpty().When(x => x.AccountType == AccountType.Player && !x.Independent)
             .WithCatalogMessage(ErrorCode.AuthInviteCodeRequired);
         RuleFor(x => x.AccessCode).MaximumLength(20);
     }
@@ -75,12 +83,13 @@ internal sealed class RegisterHandler(
         var now = stores.Clock.GetUtcNow();
 
         // El código y el club se comprueban antes de crear el usuario para no dejar cuentas huérfanas si no valen.
+        // Sin club (independent) no hay código que comprobar: si llega alguno, se ignora.
         CoachAppointment? appointment = null;
-        if (command.AccountType == AccountType.Coach)
+        if (command.AccountType == AccountType.Coach && !command.Independent)
             appointment = await redemption.FindRedeemableAsync(command.AccessCode!, cancellationToken);
 
         InviteMatch? invite = null;
-        if (command.AccountType == AccountType.Player)
+        if (command.AccountType == AccountType.Player && !command.Independent)
         {
             invite = await InviteLookup.FindAsync(command.AccessCode!, stores.Squads, cancellationToken);
             await stores.Licenses.EnsureTeamLicensedAsync(invite.Squad.TeamId, cancellationToken);
@@ -107,6 +116,21 @@ internal sealed class RegisterHandler(
         {
             switch (command.AccountType)
             {
+                // Sin club: su nombre, su posición y la prueba de su licencia individual, que empieza hoy.
+                case AccountType.Player when command.Independent:
+                    var ownPlayer = Player.Register(userId, command.DisplayName!.Trim(), command.Position!.Value, command.BirthDate, now);
+                    stores.Players.Add(ownPlayer);
+                    await stores.Licenses.StartIndividualTrialAsync(LicenseHolder.Player, ownPlayer.Id, cancellationToken);
+                    profileId = ownPlayer.Id;
+                    break;
+
+                case AccountType.Coach when command.Independent:
+                    var ownCoach = Coach.Register(userId, command.DisplayName!.Trim(), now);
+                    stores.Coaches.Add(ownCoach);
+                    await stores.Licenses.StartIndividualTrialAsync(LicenseHolder.Coach, ownCoach.Id, cancellationToken);
+                    profileId = ownCoach.Id;
+                    break;
+
                 case AccountType.Player:
                     var (squad, entry) = invite!;
                     var player = Player.Register(userId, entry.FullName, command.Position ?? entry.Position ?? Position.Midfielder, command.BirthDate, now);

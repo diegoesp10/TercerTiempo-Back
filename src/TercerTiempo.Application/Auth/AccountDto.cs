@@ -14,7 +14,13 @@ using TercerTiempo.Domain.Common.Errors;
 
 namespace TercerTiempo.Application.Auth;
 
-public sealed record AccountDto(AccountType Type, PlayerDto? Player, CoachDto? Coach, ClubDto? Club);
+public sealed record AccountDto(
+    AccountType Type,
+    PlayerDto? Player,
+    CoachDto? Coach,
+    ClubDto? Club,
+    [property: System.ComponentModel.Description("Jugador sin plantilla o entrenador sin ninguna plantilla vigente: trabaja por su cuenta, sin club (seguimiento y, el entrenador, biblioteca, planificación y previas), con la licencia individual.")]
+    bool Independent = false);
 
 internal sealed record AccountStores(
     IPlayerStore Players,
@@ -49,10 +55,16 @@ internal static class AccountResolver
     public static async Task<AccountDto> ForUserAsync(Guid userId, AccountStores stores, CancellationToken cancellationToken)
     {
         if (await stores.Players.GetByUserIdAsync(userId, cancellationToken) is { } player)
-            return new AccountDto(AccountType.Player, await PlayerMapper.ToDtoAsync(player, stores.Squads, stores.Teams, stores.Competitions, cancellationToken), null, null);
+        {
+            var dto = await PlayerMapper.ToDtoAsync(player, stores.Squads, stores.Teams, stores.Competitions, cancellationToken);
+            return new AccountDto(AccountType.Player, dto, null, null, Independent: dto.Squad is null);
+        }
 
         if (await stores.Coaches.GetByUserIdAsync(userId, cancellationToken) is { } coach)
-            return new AccountDto(AccountType.Coach, null, await CoachMapper.ToDtoAsync(coach, stores, cancellationToken), null);
+        {
+            var dto = await CoachMapper.ToDtoAsync(coach, stores, cancellationToken);
+            return new AccountDto(AccountType.Coach, null, dto, null, Independent: dto.Squads.Count == 0);
+        }
 
         var club = await stores.Clubs.GetByUserIdAsync(userId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.AccountNotFound, userId);

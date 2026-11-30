@@ -52,13 +52,22 @@ internal sealed class LicenseGate(
         if (existing is not null) return existing;
 
         // Quien ya era de la app y se queda sin club estrena su prueba el primer día que la necesita (una sola vez).
+        var license = await StartIndividualTrialAsync(holder, holderId, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return license;
+    }
+
+    public async Task<AccountLicense> StartIndividualTrialAsync(LicenseHolder holder, Guid holderId, CancellationToken cancellationToken)
+    {
         var trialDays = (await catalog.GetAsync(cancellationToken)).TrialDays;
         var today = SquadAccess.Today(clock);
-        var license = holder == LicenseHolder.Player
-            ? AccountLicense.StartForPlayer(holderId, today, trialDays, clock.GetUtcNow())
-            : AccountLicense.StartForCoach(holderId, today, trialDays, clock.GetUtcNow());
+        var license = holder switch
+        {
+            LicenseHolder.Player => AccountLicense.StartForPlayer(holderId, today, trialDays, clock.GetUtcNow()),
+            LicenseHolder.Coach => AccountLicense.StartForCoach(holderId, today, trialDays, clock.GetUtcNow()),
+            _ => throw new ForbiddenException(ErrorCode.LicenseIndividualOnly),
+        };
         licenses.Add(license);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
         return license;
     }
 

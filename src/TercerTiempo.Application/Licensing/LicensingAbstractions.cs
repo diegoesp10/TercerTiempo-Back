@@ -138,6 +138,10 @@ public interface ILicenseGate
     // La licencia individual de un jugador o un entrenador; la primera vez se crea con su prueba, que empieza ese día.
     Task<AccountLicense> EnsureIndividualAsync(LicenseHolder holder, Guid holderId, CancellationToken cancellationToken);
 
+    // La prueba de la licencia individual, desde hoy. Solo la añade: la guarda quien la pide, con lo suyo (el alta de una
+    // cuenta sin club va en un solo guardado).
+    Task<AccountLicense> StartIndividualTrialAsync(LicenseHolder holder, Guid holderId, CancellationToken cancellationToken);
+
     // true si la cuenta puede usar sus herramientas propias (biblioteca, planificación, seguimiento y, el entrenador, la
     // previa): con la licencia de su club o con la individual. La individual nunca abre los datos de ningún equipo.
     Task<bool> HasAccountLicenseAsync(ICurrentUser user, CancellationToken cancellationToken);

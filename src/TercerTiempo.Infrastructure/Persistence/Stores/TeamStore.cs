@@ -55,6 +55,12 @@ internal sealed class TeamStore(AppDbContext db) : ITeamStore
     public Task<RosterEntry?> GetRosterEntryAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.RosterEntries.FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<RosterEntry>> GetRosterEntriesAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var list = ids.Distinct().ToList();
+        return list.Count == 0 ? [] : await db.RosterEntries.Where(r => list.Contains(r.Id)).ToListAsync(cancellationToken);
+    }
+
     public void RemoveRosterEntry(RosterEntry entry) => db.RosterEntries.Remove(entry);
 
     public async Task<IReadOnlyList<RosterEntry>> GetSeasonRosterAsync(Guid seasonId, CancellationToken cancellationToken = default) =>

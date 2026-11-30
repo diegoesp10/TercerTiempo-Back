@@ -126,12 +126,18 @@ internal sealed class GetMatchPreviewHandler(
     {
         if (!currentUser.IsAuthenticated)
             throw new UnauthenticatedException();
-        // La previa es para quien prepara el partido: el cuerpo técnico y el club (sus dirigentes), siempre. El
+        // La previa es para quien prepara el partido: el cuerpo técnico y el club (sus dirigentes), nunca los jugadores. El
         // administrador también la ve.
         if (currentUser.AccountType is not (AccountType.Coach or AccountType.Club) && !currentUser.IsAdmin)
             throw new ForbiddenException(ErrorCode.MatchPreviewStaffOnly);
-        // Y solo con un equipo con licencia vigente.
-        if (!await licenses.IsViewerLicensedAsync(currentUser, cancellationToken))
+        // El club, con su licencia vigente. El entrenador, con la de su club o con la individual: la previa es de
+        // cualquier partido y solo usa lo público de la liga (resultados, clasificación y actas oficiales).
+        if (currentUser.AccountType == AccountType.Coach && !currentUser.IsAdmin)
+        {
+            if (!await licenses.HasAccountLicenseAsync(currentUser, cancellationToken))
+                throw new ForbiddenException(ErrorCode.LicenseAccountRequired);
+        }
+        else if (!await licenses.IsViewerLicensedAsync(currentUser, cancellationToken))
             throw new ForbiddenException(ErrorCode.LicenseViewerRequired);
 
         var match = await matches.GetByIdAsync(query.MatchId, cancellationToken)
