@@ -1,6 +1,10 @@
 @baseUrl = http://localhost:5080
+@mediaUrl = http://localhost:5081
 @token = PEGA_AQUI_EL_ACCESS_TOKEN
 @adminToken = PEGA_AQUI_EL_TOKEN_DE_ADMINISTRADOR
+# Al menos 10 caracteres con mayúscula, minúscula, número y símbolo, sin el email ni palabras o series comunes.
+@password = PEGA_AQUI_UNA_CONTRASEÑA_QUE_CUMPLA_LA_POLITICA
+@betaCode = PEGA_AQUI_LA_INVITACION_DE_CLUB_DE_LA_BETA
 @competitionId = PEGA_AQUI_UN_ID_DE_GET_COMPETITIONS
 @teamId = PEGA_AQUI_UN_ID_DE_GET_TEAMS
 @squadId = PEGA_AQUI_EL_ID_DE_LA_PLANTILLA
@@ -10,24 +14,26 @@
 @accessCode = PEGA_AQUI_EL_CODIGO_DE_ACCESO_DEL_CLUB
 @appointmentId = PEGA_AQUI_EL_ID_DE_UN_NOMBRAMIENTO
 @videoId = PEGA_AQUI_EL_ID_DE_UN_VIDEO
+@passCode = PEGA_AQUI_EL_CODIGO_DE_UN_PASE
 
-### Alta como club
+### Alta como club (nombre tal y como sale en GET /api/clubs/catalog; con la beta cerrada, el código es la invitación de club)
 POST {{baseUrl}}/api/auth/register
 Content-Type: application/json
 
 {
   "email": "club@example.com",
-  "password": "Password123",
+  "password": "{{password}}",
+  "confirmPassword": "{{password}}",
   "displayName": "C.D. Vallobín",
   "accountType": "Club",
   "position": null,
   "birthDate": null,
-  "accessCode": null
+  "accessCode": "{{betaCode}}"
 }
 
-### Importar el escudo de un equipo desde una URL (equipos sin escudo guardado)
+### Administrador: importar el escudo de un equipo desde una URL (equipos sin escudo guardado)
 POST {{baseUrl}}/api/admin/teams/{{teamId}}/crest
-Authorization: Bearer {{token}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -49,18 +55,17 @@ Content-Type: image/png
 < ./escudo.png
 --escudo--
 
-### Club: plantilla del proveedor editable (añadir / corregir / retirar fichas)
+### Club: plantilla del proveedor editable (añadir / corregir / retirar fichas; sin dorsal: no es fijo)
 POST {{baseUrl}}/api/clubs/me/teams/{{teamId}}/roster
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "fullName": "Jugador Nuevo",
-  "position": "Forward",
-  "shirtNumber": 23
+  "position": "Forward"
 }
 
-### Previa del partido (cuerpo técnico)
+### Previa del partido (cuerpo técnico y club)
 GET {{baseUrl}}/api/matches/{{matchId}}/preview
 Authorization: Bearer {{token}}
 
@@ -71,7 +76,7 @@ Accept-Language: es-ES,es;q=0.9
 ### Catálogo de clubes (público): de aquí sale el nombre con el que se da de alta un club
 GET {{baseUrl}}/api/clubs/catalog?search=lealtad
 
-### Club: vincular otro equipo (los del catálogo ya quedan vinculados al darse de alta)
+### Club: añadir un filial que aparece después (el primer equipo y los filiales ya quedan vinculados al darse de alta)
 POST {{baseUrl}}/api/clubs/me/teams
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -116,7 +121,8 @@ Content-Type: application/json
 
 {
   "email": "mister@example.com",
-  "password": "Password123",
+  "password": "{{password}}",
+  "confirmPassword": "{{password}}",
   "displayName": "Óscar Cano",
   "accountType": "Coach",
   "position": null,
@@ -133,18 +139,32 @@ Content-Type: application/json
   "accessCode": "{{accessCode}}"
 }
 
-### Alta como jugador (solo con el código personal de su ficha; el nombre es el de la ficha y queda vinculado al crearse)
+### Alta como jugador con el código personal de su ficha (nombre y posición salen de la ficha y queda vinculado al crearse)
 POST {{baseUrl}}/api/auth/register
 Content-Type: application/json
 
 {
   "email": "pelayo@example.com",
-  "password": "Password123",
+  "password": "{{password}}",
+  "confirmPassword": "{{password}}",
   "displayName": null,
   "accountType": "Player",
-  "position": "Forward",
-  "birthDate": "1998-04-12",
+  "position": null,
+  "birthDate": null,
   "accessCode": "{{inviteCode}}"
+}
+
+### Alta sin club (jugador o entrenador): sin código, con un mes de prueba de la licencia individual (el jugador da su posición)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "entrenador@example.com",
+  "password": "{{password}}",
+  "confirmPassword": "{{password}}",
+  "displayName": "Xana Fernández",
+  "accountType": "Coach",
+  "independent": true
 }
 
 ### Login
@@ -153,7 +173,7 @@ Content-Type: application/json
 
 {
   "email": "mister@example.com",
-  "password": "Password123"
+  "password": "{{password}}"
 }
 
 ### Mi cuenta (jugador con su plantilla / técnico con sus plantillas)
@@ -179,19 +199,18 @@ GET {{baseUrl}}/api/teams/{{teamId}}
 GET {{baseUrl}}/api/squads/mine
 Authorization: Bearer {{token}}
 
-### Detalle de la plantilla (staff, fichas y, para el cuerpo técnico, el código de invitación)
+### Detalle de la plantilla (staff, fichas y bajas; al cuerpo técnico, con el código personal de cada ficha)
 GET {{baseUrl}}/api/squads/{{squadId}}
 Authorization: Bearer {{token}}
 
-### Cuerpo técnico: añadir una ficha a mano
+### Cuerpo técnico: añadir una ficha a mano (la posición es obligatoria)
 POST {{baseUrl}}/api/squads/{{squadId}}/players
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "fullName": "Nel Suárez",
-  "position": "Defender",
-  "shirtNumber": 4
+  "position": "Defender"
 }
 
 ### Cuerpo técnico: importar las fichas publicadas por el proveedor que falten
@@ -228,27 +247,25 @@ Content-Type: application/json
       "saves": 0,
       "yellowCards": 0,
       "redCard": false,
-      "notes": "Gol de cabeza en el 70'."
+      "notes": "Gol de cabeza en el 70'.",
+      "fouls": 1
     }
   ]
 }
 
-### Comparador: acta interna frente al acta oficial de la federación (refresh=true la vuelve a descargar)
+### Comparador: acta interna frente al acta oficial guardada (si falta, encola su descarga; refresh ya no fuerza nada)
 GET {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/sheet/comparison
 Authorization: Bearer {{token}}
 
 ### Acta oficial de un partido (pública)
 GET {{baseUrl}}/api/matches/{{matchId}}/official-sheet
 
-### Cuerpo técnico: subir el vídeo del partido (multipart)
-POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/video
+### Servicio de vídeo: subir el vídeo del partido de una vez (multipart, campo file; parte Full por defecto). La app sube
+### por trozos: POST …/video/uploads, PUT /media/squads/{id}/video-uploads/{uploadId}/chunks/{n} y POST …/complete
+POST {{mediaUrl}}/media/squads/{{squadId}}/matches/{{matchId}}/video
 Authorization: Bearer {{token}}
 Content-Type: multipart/form-data; boundary=tt
 
---tt
-Content-Disposition: form-data; name="title"
-
-Partido completo
 --tt
 Content-Disposition: form-data; name="file"; filename="partido.mp4"
 Content-Type: video/mp4
@@ -260,19 +277,36 @@ Content-Type: video/mp4
 GET {{baseUrl}}/api/matches/{{matchId}}/videos
 Authorization: Bearer {{token}}
 
-### Técnico de otra plantilla: comprar el acceso a un vídeo
-POST {{baseUrl}}/api/videos/{{videoId}}/purchase
+### Servicio de vídeo: ticket de reproducción (después: GET {{mediaUrl}}/media/videos/{{videoId}}/stream?ticket=...)
+POST {{mediaUrl}}/media/videos/{{videoId}}/ticket
 Authorization: Bearer {{token}}
 
-### Ticket de reproducción (después: GET /api/videos/{{videoId}}/stream?ticket=...)
-POST {{baseUrl}}/api/videos/{{videoId}}/ticket
+### Club o cuerpo técnico: generar un pase del partido (acta interna y/o vídeo; sin precio, el del club; 0 = gratis)
+POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/passes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "includesSheet": true,
+  "includesVideo": true,
+  "allowsDownload": false,
+  "priceCents": 0,
+  "recipient": "Cuerpo técnico del rival"
+}
+
+### Cualquier cuenta: ver qué abre un pase antes de canjearlo
+GET {{baseUrl}}/api/passes/{{passCode}}
+Authorization: Bearer {{token}}
+
+### Cualquier cuenta: canjear un pase (queda ligado a esta cuenta; un solo canje)
+POST {{baseUrl}}/api/passes/{{passCode}}/redeem
 Authorization: Bearer {{token}}
 
 ### Estadísticas de la plantilla
 GET {{baseUrl}}/api/squads/{{squadId}}/stats
 Authorization: Bearer {{token}}
 
-### Cuerpo técnico: hacer pública (o privada) la plantilla
+### Club o cuerpo técnico: abrir la plantilla a solicitudes de pases (Public) o cerrarla (Private); por sí sola no enseña nada interno
 PUT {{baseUrl}}/api/squads/{{squadId}}/visibility
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -281,7 +315,7 @@ Content-Type: application/json
   "visibility": "Public"
 }
 
-### Club propietario o cuerpo técnico: generar un código personal para este jugador
+### Cuerpo técnico: generar el código personal de esta ficha (el club no da códigos)
 POST {{baseUrl}}/api/squads/{{squadId}}/players/{{squadPlayerId}}/invite-code
 Authorization: Bearer {{token}}
 
@@ -315,7 +349,8 @@ GET {{baseUrl}}/api/matches/{{matchId}}
 ### Clasificación de una liga (sin competitionId, la de mi plantilla)
 GET {{baseUrl}}/api/league/table?competitionId={{competitionId}}
 
-### Administrador: iniciar sesión (Admin:UserName / Admin:Password de user-secrets)
+### Administrador: iniciar sesión (Admin:UserName / Admin:Password de user-secrets). Con Admin:RequireMfa (publicación)
+### no da el token sino el reto: POST /api/admin/login/mfa con el ticket y el código de la app de autenticación
 POST {{baseUrl}}/api/admin/login
 Content-Type: application/json
 
@@ -328,6 +363,6 @@ Content-Type: application/json
 GET {{baseUrl}}/api/admin/jobs?requests=50
 Authorization: Bearer {{adminToken}}
 
-### Administrador: lanzar ya la sincronización con futbolasturiano.es (football-data u official-sheets)
+### Administrador: lanzar ya un trabajo (football-data, official-sheets…; los nombres, en GET /api/admin/jobs)
 POST {{baseUrl}}/api/admin/jobs/football-data/run
 Authorization: Bearer {{adminToken}}

@@ -5,13 +5,15 @@ técnicos de sus equipos temporada a temporada mediante **nombramientos** con un
 nombrado gestiona la plantilla de su equipo (fichas importadas de futbolasturiano.es o añadidas a mano) y, tras cada
 partido, registra el **acta interna**: minutos, goles, asistencias, tiros, tarjetas... de cada jugador; la **nota** no
 la pone nadie: se calcula con esos datos. Esa acta se **compara con el acta oficial** que publica la federación
-(asturfutbol.es) y, si el equipo graba el partido, el club o el cuerpo técnico puede **subir el vídeo** (lo atiende el
-**servicio de vídeo**, un segundo proceso que lo sirve y lo comprime sin bajar de 1080p), que su plantilla ve gratis y
-quien tenga un pase del partido. Cada **jugador** se da de alta con el código personal de su ficha y ve
-cuánto aporta: a nivel individual, a su equipo y frente al resto de la liga. Jugadores y entrenadores también pueden
-darse de alta **sin club**, con una licencia individual para sus herramientas propias (seguimiento de equipos y
-jugadores y, el entrenador, su biblioteca, su planificación y la previa de cualquier partido). Los datos de cada
-plantilla son **privados** salvo que su cuerpo técnico la haga pública.
+(asturfutbol.es) y, si el equipo graba el partido, el cuerpo técnico puede **subir el vídeo** (lo atiende el
+**servicio de vídeo**, un segundo proceso que lo sirve y lo comprime sin bajar de 1080p; el analizador **Ojeador**
+propone con él el acta interna), que su plantilla ve gratis y quien tenga un pase del partido. El club consulta todo
+lo de sus plantillas, pero no lo escribe: lleva el club (nombramientos, licencia, pases y su saldo, taquilla). Cada
+**jugador** se da de alta con el código personal de su ficha y ve cuánto aporta: a nivel individual, a su equipo y
+frente al resto de la liga. Jugadores y entrenadores también pueden darse de alta **sin club**, con una licencia
+individual para sus herramientas propias (seguimiento de equipos y jugadores y, el entrenador, su biblioteca, su
+planificación y la previa de cualquier partido). Lo interno de cada plantilla es **privado**: de fuera solo se ve con
+un pase del partido.
 
 El frontend vive en su propio repositorio: [TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front).
 
@@ -32,15 +34,21 @@ PATH (`winget install Gyan.FFmpeg`; sin él los vídeos se quedan en cola, tal c
 ```bash
 dotnet run --project src/TercerTiempo.Videos --launch-profile http
 ```
-Al arrancar crea la base de datos si no existe, aplica las migraciones pendientes y sincroniza las ligas con el
-proveedor configurado: una base de datos vacía queda lista para usar con los datos reales en unos minutos. La cadena
-de conexión de desarrollo (`appsettings.Development.json`) apunta a la instancia local por defecto con autenticación de
-Windows: `Server=localhost;Database=TercerTiempo;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=True`.
-Para otra instancia (`localhost\SQLEXPRESS`, `(localdb)\MSSQLLocalDB`) o con usuario y contraseña, cámbiala ahí o en
-`ConnectionStrings__Default` (ver *Configuración y secretos*). Por defecto usa **futbolasturiano.es** (datos reales de las ligas asturianas,
-ver más abajo); sin red se puede cambiar a `FootballData:Provider = "fake"`, que genera tres ligas ficticias.
+Al arrancar crea las dos bases de datos si no existen (la del entorno y la de datos reales que comparten todos,
+`tercertiempo_DatosReales`), aplica sus migraciones pendientes y, si este proceso es el que descarga (ver *Datos reales
+compartidos*), sincroniza las ligas con el proveedor configurado y lo copia a la base del entorno: una base de datos
+vacía queda lista para usar con los datos reales en unos minutos. Las cadenas de conexión de desarrollo
+(`appsettings.Development.json`) apuntan a la instancia local por defecto con autenticación de Windows:
+`Server=localhost;Database=TercerTiempo;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=True` y, para los
+datos reales (`ConnectionStrings:RealData`), la misma con `Database=tercertiempo_DatosReales`. Para otra instancia
+(`localhost\SQLEXPRESS`, `(localdb)\MSSQLLocalDB`) o con usuario y contraseña, cámbialas ahí o en
+`ConnectionStrings__Default` y `ConnectionStrings__RealData` (ver *Configuración y secretos*). Por defecto usa
+**futbolasturiano.es** (datos reales de las ligas asturianas, ver más abajo); sin red se puede cambiar a
+`FootballData:Provider = "fake"`, que genera tres ligas ficticias.
 
-En `src/TercerTiempo.Api/TercerTiempo.Api.http` hay peticiones de ejemplo para todo el flujo.
+En `src/TercerTiempo.Api/TercerTiempo.Api.http` hay peticiones de ejemplo del flujo principal (altas, también sin
+club; club y nombramientos; plantilla, acta y comparador; subida del vídeo al servicio de vídeo; pases; jugador;
+administración); el resto de rutas está en la referencia de `/docs`.
 
 ## Documentación OpenAPI
 
@@ -55,8 +63,9 @@ endpoints y sus metadatos, sin Swashbuckle. Al arrancar, la raíz (`/`) redirige
 Cada operación lleva `operationId`, resumen, descripción con las reglas de negocio que aplica y los códigos de
 error documentados; solo los endpoints protegidos muestran candado. Los campos de los cuerpos (`RegisterCommand`,
 `CreateAppointmentRequest`, `RedeemAppointmentCommand`, `SquadPlayerRequest`, `MatchSheetRequest`, `JoinSquadAsPlayerCommand`...)
-están descritos uno a uno con `[Description]`. El documento se enriquece con transformadores (`Api/Infrastructure`):
-título y descripción con el flujo de uso, esquema Bearer y candado/401 solo en operaciones con `RequireAuthorization()`.
+están descritos uno a uno con `[Description]`. El documento se enriquece con transformadores (`Hosting/OpenApiDocs.cs`):
+título y descripción con el flujo de uso (los de cada proceso, en `Api/Infrastructure/ApiDocs.cs` y
+`Videos/Infrastructure/MediaDocs.cs`), esquema Bearer y candado/401 solo en operaciones con `RequireAuthorization()`.
 
 Disponibilidad por entorno (sección `OpenApi` de la configuración):
 
@@ -75,14 +84,14 @@ OpenApi__Enabled=true OpenApi__BasicAuth__Username=docs OpenApi__BasicAuth__Pass
 
 | Proyecto | Responsabilidad | Depende de |
 |---|---|---|
-| `TercerTiempo.Domain` | Entidades, value objects, reglas de negocio, eventos de dominio y contratos de persistencia (`ISquadStore`, `IClubStore`, `ICoachAppointmentStore`, `IOfficialSheetStore`, `IMatchVideoStore`...). Sin frameworks. | — |
-| `TercerTiempo.Application` | Casos de uso (commands/queries con handlers), DTOs, validación (FluentValidation), cálculo de estadísticas, reglas de acceso a cada plantilla, comparador de actas, el orquestador de la compresión de vídeos (`VideoProcessor`) y abstracciones que implementa la infraestructura (`IIdentityService`, `ITokenService`, `ICurrentUser`, `IFootballDataProvider`, `IOfficialSheetProvider`, `IVideoStorage`, `IVideoTranscoder`, `IPaymentGateway`, `IVideoTickets`). | Domain |
-| `TercerTiempo.Repository` | Fachada entre la API y la aplicación: una interfaz por recurso (`IAuthRepository`, `IClubsRepository`, `ICoachesRepository`, `ISquadsRepository`, `IPlayersRepository`, `ICompetitionsRepository`, `ITeamsRepository`, `IMatchesRepository`, `IVideosRepository`, `IStatsRepository`, `IAdminRepository`) que despacha el command/query correspondiente. Cada endpoint la llama en una línea. | Application |
-| `TercerTiempo.Infrastructure` | EF Core + SQL Server (stores), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol y los workers de sincronización, lector de actas de asturfutbol.es, almacenamiento de vídeos en disco, ffmpeg (`FfmpegTranscoder`), tickets de reproducción y pasarela de pago simulada. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
-| `TercerTiempo.Hosting` | Lo común de los dos procesos web: autenticación JWT y políticas, usuario de la petición (`ICurrentUser`), errores como `ProblemDetails`, límite de llamadas, puerta de licencias (`RequireLicense`), salud y documento OpenAPI nativo + referencia Scalar (cada proceso pone su título y su flujo). | Application, Infrastructure |
-| `TercerTiempo.Api` | Minimal APIs agrupadas por recurso y composición de dependencias; aplica las migraciones y lanza los trabajos en segundo plano. | Repository, Hosting |
-| `TercerTiempo.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado) y el worker que comprime con ffmpeg. Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
-| `TercerTiempo.Analisis` | **Analizador de vídeo** (Python, GPU; rama `lectorVideos`): detecta y sigue jugadores y balón, separa equipos, calibra el campo y saca posesión, mapas, eventos candidatos y un acta propuesta (`acta-propuesta.json`) a partir del vídeo del partido; opcionalmente un modelo de lenguaje (Claude u Ollama) confirma eventos y redacta. Programa aparte, sin enganche con la API todavía: ver su [README](src/TercerTiempo.Analisis/README.md) y [docs/lector-videos.md](docs/lector-videos.md). | — |
+| `TercerTiempo.Domain` | Entidades, value objects, reglas de negocio, eventos de dominio y contratos de persistencia (`ISquadStore`, `IClubStore`, `ICoachAppointmentStore`, `IOfficialSheetStore`, `IMatchVideoStore`, `ILicenseStore`, `IMatchPassStore`...). Sin frameworks. | — |
+| `TercerTiempo.Application` | Casos de uso (commands/queries con handlers), DTOs, validación (FluentValidation), cálculo de estadísticas, reglas de acceso a cada plantilla (`SquadAccess`) y puerta de licencias (`LicenseGate`), comparador de actas, los orquestadores de la compresión (`VideoProcessor`) y del análisis de vídeos (`VideoAnalysisProcessor`) y abstracciones que implementa la infraestructura (`IIdentityService`, `ITokenService`, `ICurrentUser`, `IFootballDataProvider`, `IOfficialSheetProvider`, `IRealData`, `IVideoStorage`, `IVideoTranscoder`, `IVideoAnalyzer`, `IVideoTickets`, `ILicensePaymentGateway`, `IPaymentGateway`, `IClubPayoutProvider`...). | Domain |
+| `TercerTiempo.Repository` | Fachada entre la API y la aplicación: una interfaz por recurso (`IAuthRepository`, `IClubsRepository`, `ICoachesRepository`, `ISquadsRepository`, `IPlayersRepository`, `ITrainingsRepository`, `ICompetitionsRepository`, `ITeamsRepository`, `IMatchesRepository`, `IVideosRepository`, `IVideoAnalysisRepository`, `IStatsRepository`, `IRefereesRepository`, `IPassesRepository`, `ILicensingRepository`, `IAttendanceRepository`, `IPersonalRepository`, `IAlertsRepository`, `ISearchRepository`, `IPresenceRepository`, `IPrivacyRepository`, `IModerationRepository`, `IAdminRepository`) que despacha el command/query correspondiente. Cada endpoint la llama en una línea. | Application |
+| `TercerTiempo.Infrastructure` | EF Core + SQL Server con dos contextos (`AppDbContext`, la base del entorno; `RealDataDbContext`, la de datos reales, con su bloqueo y su copia), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol, lector de actas y sanciones de asturfutbol.es, OpenStreetMap (Nominatim) para los campos, el planificador de trabajos (`JobScheduler`) y sus workers, almacenamiento de vídeos en disco, ffmpeg (`FfmpegTranscoder`), el analizador como proceso externo (`UvVideoAnalyzer`), tickets de reproducción y las pasarelas: licencias con Stripe o simulada; pagos de los pases y cobros de los clubes, simulados. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
+| `TercerTiempo.Hosting` | Lo común de los dos procesos web: autenticación JWT (con la huella de la sesión) y políticas, usuario de la petición (`ICurrentUser`), errores como `ProblemDetails` (también los del propio framework: `FrameworkProblems`), cabeceras de seguridad, límite de llamadas, puerta de licencias (`RequireLicense`), salud y documento OpenAPI nativo + referencia Scalar (cada proceso pone su título y su flujo). | Application, Infrastructure |
+| `TercerTiempo.Api` | Minimal APIs agrupadas por recurso y composición de dependencias; aplica las migraciones de las dos bases y lanza los trabajos en segundo plano. | Repository, Hosting |
+| `TercerTiempo.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado), el worker que comprime con ffmpeg y el que lanza el analizador (`VideoAnalysisWorker`). Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
+| `TercerTiempo.Analisis` | **Analizador de vídeo «Ojeador»** (Python, GPU; su versión es la de `pyproject.toml` y `uv.lock`): detecta y sigue jugadores y balón, separa equipos, calibra el campo, lee los dorsales y saca posesión, eventos y un acta propuesta (`acta-propuesta.json`) a partir del vídeo del partido; con `--llm` (apagado por defecto: la app no lo pide) un modelo de lenguaje (Claude u Ollama) confirma eventos y redacta. La app lo lanza desde el servicio de vídeo (`VideoAnalysisWorker` → `UvVideoAnalyzer`, configuración `Analysis:*`; ver *Análisis del vídeo*) y tiene un visor aparte (`Start-Visor.ps1`). Ver su [README](src/TercerTiempo.Analisis/README.md) y [docs/lector-videos.md](docs/lector-videos.md). | — |
 
 Flujo de una petición:
 
@@ -94,9 +103,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 
 ## Dominio
 
-- **Cuentas**: una cuenta es de **jugador** (`Player`, con posición y fecha de nacimiento), de **cuerpo técnico**
-  (`Coach`) o de **club** (`Club`). Identity guarda las credenciales; el JWT lleva el tipo de cuenta y el id del perfil
-  (`account_type`, `player_id` / `coach_id` / `club_id`).
+- **Cuentas**: una cuenta es de **jugador** (`Player`, con posición y fecha de nacimiento; solo mayores de edad, porque
+  la app es de categoría absoluta), de **cuerpo técnico** (`Coach`) o de **club** (`Club`). Identity guarda las
+  credenciales; el JWT lleva el tipo de cuenta y el id del perfil (`account_type`, `player_id` / `coach_id` / `club_id`)
+  y la huella de la sesión (`sst`): al cambiar la contraseña, los tokens anteriores dejan de valer.
 - **Cuentas sin club**: un jugador o un entrenador puede darse de alta sin código (`independent = true` en el alta; el
   jugador da su nombre y su posición, el entrenador su nombre) y trabajar sin pertenecer a ningún club. El jugador no
   tiene ficha hasta que entra en uno, con el código personal o el de acceso que le den, como cualquier cuenta; lo
@@ -113,35 +123,48 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   "{id}-{versión}.{ext}" de `Crests:Directory` que la API sirve en `GET /api/teams/{id}/crest?v=` (la versión cambia
   con cada escudo nuevo e invalida la caché). La sincronización de datos descarga el escudo que publica el proveedor al
   crear el equipo; el club puede sustituir el de sus equipos; y para el resto está la importación por URL de
-  administración (nunca desde asturfutbol.es). Un equipo sin escudo muestra sus iniciales en el frontal.
+  administración (nunca desde asturfutbol.es). Con `Crests:ClubUploadsOnly` (beta cerrada) solo valen los que suben
+  los clubes: los demás ni se descargan ni se enseñan. Con `size` el escudo sale en miniatura PNG (64, 128 o 192 px) y,
+  con la versión en la URL, se puede guardar un año en caché. Un equipo sin escudo muestra sus iniciales en el frontal.
 - **Ficha del equipo** (`Team.Profile`): nombre oficial, sede, web, equipación y campo. Se conservan las que se
-  descargaron de asturfutbol.es hasta el 22-10-2026; ya no se piden a la federación, de la que solo se leen actas.
+  descargaron de asturfutbol.es hasta el 22-10-2026; ya no se piden a la federación, de la que solo se leen las actas
+  y las sanciones del comité.
   `ITeamProfileProvider` solo da el enlace a la ficha del equipo en la federación. Las **medidas del terreno de
   juego** (`PitchLengthM` × `PitchWidthM`, en metros) no vienen de ninguna web: las apunta el club del equipo
   (`PUT /api/clubs/me/teams/{teamId}/pitch`) y las usa el analizador de vídeo en los partidos que se juegan en ese campo.
-- **Club**: solo puede haber una cuenta por club (`NormalizedName` único). Al darse de alta elige su nombre del
+- **Club**: solo puede haber una cuenta por club (`NormalizedName` único) y, en la beta cerrada
+  (`Registration:ClubInviteRequired`), solo se da de alta con una invitación del administrador (`ClubInvitation`), que
+  fija para qué club es. Al darse de alta elige su nombre del
   **catálogo de clubes** (`GET /api/clubs/catalog`, `ClubCatalog`: los equipos del proveedor agrupados por las palabras
   significativas del nombre, primer equipo + filiales) y quedan vinculados todos sus equipos (`ClubTeam`; un equipo solo
-  puede pertenecer a un club). Puede vincular a mano otro equipo si su nombre se corresponde con el del club. Emite
+  puede pertenecer a un club), que cubre su licencia. Puede añadir un filial que aparezca después, solo del mismo club
+  del catálogo (si no, `club.team_not_filial`). Emite
   **CoachAppointment** (nombramientos): para un equipo y una temporada, con rol, nombre del técnico, un **código de
-  acceso** de un solo uso y un periodo de validez que nunca pasa del final de la temporada. Un técnico solo puede darse
-  de alta con un código (`RegisterCommand.AccessCode`) o canjearlo desde su cuenta; al hacerlo entra en el cuerpo
-  técnico de la plantilla del equipo (que se crea si no existe) hasta la fecha de validez. El club puede acortar,
-  prorrogar (dentro de la temporada) o revocar el nombramiento; al revocarlo el técnico sale del staff.
+  acceso** de un solo uso y un periodo de validez que nunca pasa del final de la temporada. Un técnico se da de alta
+  con un código (`RegisterCommand.AccessCode`) o sin club, y desde su cuenta canjea los que le den; al canjearlo entra
+  en el cuerpo técnico de la plantilla del equipo (que se crea si no existe) hasta la fecha de validez. El club puede
+  acortar, prorrogar (dentro de la temporada) o revocar el nombramiento; al revocarlo el técnico sale del staff. **El
+  club gestiona el club, no las plantillas**: ve todo lo de ellas, como su cuerpo técnico, pero escribir en una
+  plantilla (fichas, códigos, agenda, convocatorias, actas, lesiones, vídeos y su análisis) es solo del cuerpo técnico
+  vigente (`Resolvers.SquadForStaffAsync`; al club se le responde 403 `squad.club_read_only`). Lleva los nombramientos,
+  la licencia, la visibilidad de sus plantillas, los pases y su saldo, la taquilla y las notas a los árbitros.
 - **Squad** (plantilla): el agregado central y el **límite de privacidad**. Es la plantilla de un equipo en una
   temporada (una por equipo y temporada) y agrega:
   - `SquadStaff`: miembros del cuerpo técnico con su rol (`HeadCoach`, `AssistantCoach`, `Delegate`, `Physio`,
     `Analyst`, `Other`), el nombramiento que los trajo y su `ValidUntil`: todas las comprobaciones de "es staff"
     (`Squad.IsStaff(coachId, today)`, `SquadAccess`) descartan a quien ha causado baja **o ha caducado**.
   - `SquadPlayer`: fichas de los jugadores, importadas de la plantilla publicada por el proveedor (`RosterEntryId`)
-    o añadidas a mano; sin nombres repetidos; una baja conserva sus actas. Cada ficha puede estar **vinculada** a una
-    cuenta de jugador (`PlayerId`); un jugador solo está vinculado a una plantilla a la vez.
-  - `Visibility`: nace **Private** (solo el cuerpo técnico y los jugadores vinculados ven actas y estadísticas);
-    el cuerpo técnico puede hacerla **Public**.
-  - Cada `SquadPlayer` tiene un `InviteCode` personal de 12 caracteres, inicialmente vacío. Lo genera el club propietario
-    o un técnico vigente para esa ficha. El jugador se da de alta solo con ese código (no escribe su nombre: la cuenta se
-    llama como la ficha), se consume al vincular y se invalida al regenerarlo, dar de baja o cambiar el nombre de la ficha.
-    No hay código compartido de plantilla.
+    o añadidas a mano; sin nombres repetidos. Una baja pasa a «De baja» (`SquadPlayerStatus.Left`, `leftPlayers` del
+    detalle): conserva todo lo que hizo, no entra en nada nuevo y se puede reincorporar. Cada ficha puede estar
+    **vinculada** a una cuenta de jugador (`PlayerId`); un jugador solo está vinculado a una plantilla a la vez.
+  - `Visibility`: lo interno (actas internas, estadísticas, agenda, lesiones, vídeos) solo lo ven su club, su cuerpo
+    técnico vigente y sus jugadores vinculados (`Squad.CanBeViewedBy`, `SquadAccess`), además del administrador. Nace
+    **Private** (nadie de fuera puede pedir nada; el club sigue pudiendo dar pases) y el club o el cuerpo técnico puede
+    hacerla **Public**, que no enseña nada a nadie: solo deja que otras cuentas pidan al club un pase de cada partido.
+  - Cada `SquadPlayer` tiene un `InviteCode` personal de 12 caracteres, inicialmente vacío. Lo genera un técnico vigente
+    para esa ficha (el club no da códigos). El jugador se da de alta solo con ese código (no escribe su nombre: la
+    cuenta se llama como la ficha), se consume al vincular y se invalida al regenerarlo, dar de baja o cambiar el nombre
+    de la ficha. No hay código compartido de plantilla.
 - **Competition** (liga = categoría + grupo, con `Level`, `Tier`, `Group` y `SortOrder`) → **Season**;
   **Team**, **RosterEntry** (plantilla scrapeada), **Standing**.
   - **Una persona, varias fichas.** La web publica a algunos jugadores dos veces, con distinto identificador y nombre
@@ -162,15 +185,18 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
     enseña; el perfil interno (`SquadPlayerProfileDto.ShirtNumbers`) usa el del acta interna de cada partido y, si
     no se apuntó, el del acta oficial. `SquadPlayer.ShirtNumber` sigue siendo el habitual que pone el cuerpo técnico
     (ya no se importa de la plantilla publicada).
-- **Match**: partido sincronizado del proveedor, con resultado y estado. Sabe calcular resultado y
+- **Match**: partido sincronizado del proveedor, con resultado y estado (mientras la liga no publica el resultado,
+  el del acta oficial cerrada: ver *Acta pública*). Sabe calcular resultado y
   puntos desde el punto de vista de cada equipo. `OfficialRef` guarda su acta en la federación una vez localizada
   (también `Season.OfficialRef` y `Team.OfficialRef` con los códigos de asturfutbol.es).
 - **OfficialMatchSheet**: copia del **acta oficial** de un partido (asturfutbol.es): árbitro, marcador, una línea por
   convocado de cada equipo (dorsal, titular, minuto de entrada y salida, minutos jugados, goles, goles de penalti y en
   propia puerta, amarillas, roja) y los sucesos en orden (goles, tarjetas, cambios). `Pending` mientras la federación
-  no publique las alineaciones; `Available` después.
-- **MatchVideo** y **VideoPurchase**: vídeo de un partido subido por el cuerpo técnico de una plantilla (archivo en el
-  almacenamiento, precio) y los accesos comprados por técnicos de otras plantillas.
+  no publique las alineaciones; `Provisional` con las alineaciones pero sin cerrar el árbitro el acta (sin goles,
+  cambios ni tarjetas); `Available` una vez cerrada.
+- **MatchVideo**: vídeo de un partido subido por el cuerpo técnico de una plantilla (archivo en el almacenamiento,
+  parte del partido, estado de la compresión) y su análisis (`MatchVideoAnalysis`). No se vende: de fuera se ve con un
+  pase del partido (ver *Licencias, pases y cobros*).
 - **PlayerMatchPerformance**: una línea del acta por ficha y partido, registrada por un miembro del cuerpo técnico
   (`RecordedByCoachId`). `PerformancePolicy` decide quién puede registrarla (staff de la plantilla, partido de su
   temporada en el que juega su equipo, ya disputado) y `PerformanceStats.EnsureValid()` las reglas de los datos
@@ -202,9 +228,9 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   `TrialPlayerId` en vez de `SquadPlayerId`) y, si les **hace ficha** (`Promote`), pasan a la plantilla como
   `SquadPlayer` y sus líneas de prueba se quedan a nombre de la ficha. La **convocatoria** de un partido
   (`MatchCallUp`, una por plantilla y partido, solo mientras el partido no ha empezado) lleva una línea por jugador
-  (`CallUpEntry`: convocado o no y su firma); en borrador solo la ve quien la prepara y al **publicarla** se avisa a
-  toda la plantilla por la campanita: el convocado la firma, el que no va se da por enterado. No hay «no puedo» para
-  los partidos: la convocatoria la emite el cuerpo técnico y lo que cambie se habla con él. Si después cambia, solo
+  (`CallUpEntry`: convocado o no y su firma); en borrador solo la ven el cuerpo técnico y el club y al **publicarla** se
+  avisa a toda la plantilla por la campanita: el convocado la firma, el que no va se da por enterado. No hay «no puedo»
+  para los partidos: la convocatoria la emite el cuerpo técnico y lo que cambie se habla con él. Si después cambia, solo
   se avisa a quien entra o sale, y su firma anterior se borra. Los avisos (`Alert`) son ya de cualquier cuenta (club,
   técnico o jugador): un «falto al entrenamiento» llega al cuerpo técnico vigente y al club del equipo.
   Entrenamiento y partido nunca se mezclan: `SquadEventKind` (`Training`/`Match`) dice qué es cada cosa en la agenda
@@ -222,47 +248,76 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 - **Árbitros: «No votado».** `RefereeRating.Score` es opcional (migración `RefereeNoVote`): null es «No votado», la
   decisión del equipo de no puntuar, sin comentario pero con quién la tomó (club o técnico). Cuenta como contestado
   (sale de pendientes) y no entra en medias ni recuentos de notas (`noVotes` aparte). `PUT …/officials/{refereeId}/rating`
-  admite `noVote: true`, y `POST /api/matches/{matchId}/officials/no-vote` lo aplica a todos los que falten.
+  admite `noVote: true`, y `POST /api/matches/{matchId}/officials/no-vote` lo aplica a todos los que falten. Los
+  comentarios pasan por la lista de palabras prohibidas (`ForbiddenWord`, `ProfanityFilter`), que mantiene el
+  administrador, y él puede retirar uno sin quitar la nota.
+- **Datos del equipo y sugerencias**: `TeamMatchStats` guarda lo colectivo de un partido que no trae el acta pública
+  (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado; a favor y en contra) y
+  `PerformanceSuggestion`, lo que un jugador propone corregir de su línea del acta, que decide su cuerpo técnico.
+- **Lesiones** (`PlayerInjury`, en `Domain/Squads`): como mucho una abierta por jugador, con su tipo y, según el tipo,
+  sitio del cuerpo, lado, grado y cómo se produjo (catálogos `InjuryTypeDefinition` y `BodySite`, que mantiene el
+  administrador: lo que ya se usa se retira, no se borra), dónde se lesionó (partido o entrenamiento), el alta con su
+  día, las recaídas enlazadas y pruebas e informes privados (`InjuryDocument`, en `InjuryDocuments:Directory`). Las ven
+  el club, el cuerpo técnico y el administrador; cada jugador, solo las suyas (los documentos, nunca el administrador).
+  Las abiertas pasan a la plantilla de la temporada nueva y las crónicas de futbolasturiano.es dejan posibles lesiones
+  (`InjuryProposal`) que no cuentan hasta que el cuerpo técnico las registra.
+- **Sanciones**: los partidos de suspensión de jugadores y cuerpo técnico (5.ª amarilla, doble amarilla, roja) se
+  calculan al leer con las actas de cada partido (`SuspensionCalendar`) y, para quien nombra, manda lo que publica el
+  comité de competición (`CommitteeResolution`). Un sancionado no se puede convocar ni apuntar en el acta interna
+  (`callup.player_suspended`, `sheet.player_suspended`).
+- **Licencias, pases y taquilla** (`AccountLicense`, `MatchPass`, `ClubPayout`, `PassTransaction`, `MatchAttendance`):
+  ver *Licencias, pases y cobros*.
 
 ## Casos de uso (endpoints)
 
 | Método | Ruta | Caso de uso |
 |---|---|---|
 | GET | `/api/auth/invite/{code}` | Sin sesión: la ficha y la plantilla que hay detrás de un código personal vigente |
-| POST | `/api/auth/register` | Alta como jugador (solo con su código personal: queda vinculado a su ficha), cuerpo técnico (con el código de acceso del club: lo canjea y entra en su plantilla) o club; jugador o entrenador **sin club** con `independent = true` (sin código; empieza el mes de prueba de su licencia individual). La contraseña va dos veces (`password` y `confirmPassword`) y tienen que coincidir |
+| GET | `/api/auth/registration-options`, `/api/auth/club-invitation/{code}` | Sin sesión: si el alta de un club exige invitación (beta cerrada) y para qué club es una invitación vigente |
+| POST | `/api/auth/register` | Alta como jugador (con su código personal: queda vinculado a su ficha), cuerpo técnico (con el código de acceso del club: lo canjea y entra en su plantilla), club (con la invitación del administrador mientras dure la beta) o, jugador o entrenador, **sin club** (`independent = true`: sin código y con la prueba de la licencia individual). La contraseña va dos veces (`password` y `confirmPassword`) y tienen que coincidir |
 | POST | `/api/auth/login` | Login |
-| PUT | `/api/auth/password` | Cambiar la contraseña (como mucho una vez al día): la actual, la nueva y la nueva otra vez (`confirmNewPassword`) |
-| GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos |
-| POST | `/api/admin/teams/{id}/crest` | Importar el escudo de un equipo desde una URL (`{ "url": ... }`) |
+| GET / PUT | `/api/auth/password` | Cuándo se cambió y si ya se puede / cambiarla (como mucho una vez cada 24 horas): la actual, la nueva y la nueva otra vez (`confirmNewPassword`); los tokens anteriores dejan de valer |
+| GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos. Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga responde 204, nunca 401 |
+| POST | `/api/admin/teams/{id}/crest` | Administrador: importar desde una URL (`{ "url": ... }`) el escudo de un equipo, pensado para los que no lo tienen (nunca de asturfutbol.es; png, jpg, gif, webp o svg, hasta 2 MB) |
 | GET | `/api/clubs/catalog?search=` | Catálogo de clubes del proveedor (equipos agrupados, si ya tienen cuenta); de aquí sale el nombre del alta. Público |
-| GET | `/api/clubs/me` | El club: equipos vinculados y nombramientos (el código solo mientras está pendiente) |
-| POST / DELETE | `/api/clubs/me/teams[/{teamId}]` | Vincular otro equipo del proveedor (nombre acorde al club) / desvincular |
+| GET | `/api/clubs/me` | El club: equipos vinculados (y los filiales que puede añadir) y nombramientos (el código solo mientras está pendiente) |
+| POST / DELETE | `/api/clubs/me/teams[/{teamId}]` | Añadir a la licencia del club un filial que aparece después (solo del mismo club del catálogo: si no, 422 `club.team_not_filial`) / quitarlo |
+| POST | `/api/clubs/me/teams/{teamId}/squad` | El club abre la plantilla de su equipo en una temporada (la crea con las fichas publicadas si no existe), para consultarla |
 | PUT | `/api/clubs/me/teams/{teamId}/crest` | El club cambia el escudo de uno de sus equipos (multipart `file`, hasta 2 MB) |
 | PUT | `/api/clubs/me/teams/{teamId}/pitch` | El club apunta las medidas del terreno de juego de su equipo (`lengthM` 60-130, `widthM` 35-90; los dos a `null` para quitarlas): con ellas el analizador de vídeo calibra el campo |
-| POST / PUT / DELETE | `/api/clubs/me/teams/{teamId}/roster[/{entryId}]` | El club añade, corrige o retira fichas de la plantilla publicada (lo que toca el club no lo sobrescribe el proveedor; las del proveedor retiradas se ocultan) |
+| GET / POST / PUT / DELETE | `/api/clubs/me/teams/{teamId}/roster[/{entryId}]`, `…/roster/{entryId}/photo` | El club consulta una ficha de la plantilla publicada con sus actas, añade, corrige o retira fichas (lo que toca el club no lo sobrescribe el proveedor; las del proveedor retiradas se ocultan) y les pone foto |
 | GET | `/api/matches/{id}/preview` | Previa de cualquier partido para el club (con su licencia) y el entrenador (con la de su club o la individual); nunca para jugadores. Probabilidades (Poisson sobre goles a favor/en contra, fuerza de cada equipo y ventaja local) con razones, forma, balance local/visitante, jugadores en forma y disciplina del rival según las actas oficiales |
 | POST | `/api/clubs/me/appointments` | Nombrar a un técnico para un equipo y la temporada en curso → código de acceso |
 | PUT / DELETE | `/api/clubs/me/appointments/{id}` | Acortar o prorrogar la validez / revocar (el técnico sale del staff) |
-| POST | `/api/coaches/me/appointments/redeem` | Técnico con cuenta: canjear otro código (nueva temporada, otro equipo) |
+| POST | `/api/coaches/me/appointments/redeem` | Técnico con cuenta (también uno sin club): canjear otro código (nueva temporada, otro equipo) |
+| GET | `/api/coaches/{id}`, `/api/coaches/{id}/photo` | Perfil de un técnico (historial de equipos y temporadas por sus nombramientos) y su foto; el propio técnico la sube o la quita con `PUT / DELETE /api/coaches/me/photo` |
 | GET | `/api/squads/mine` | Plantillas con nombramiento vigente del técnico autenticado |
-| GET | `/api/squads/{id}` | Detalle: staff y fichas; `canInvitePlayers` y códigos personales solo para club propietario y técnicos vigentes |
-| POST / PUT / DELETE | `/api/squads/{id}/players[/{squadPlayerId}]` | Añadir, modificar y dar de baja fichas |
-| POST | `/api/squads/{id}/players/import` | Importar las fichas publicadas por el proveedor que falten |
-| PUT | `/api/squads/{id}/visibility` | Hacer la plantilla pública o privada |
-| POST | `/api/squads/{id}/players/{squadPlayerId}/invite-code` | Club propietario o técnico vigente: generar o renovar el código personal de esa ficha |
+| GET | `/api/squads/{id}` | Detalle: staff, fichas y bajas (`leftPlayers`). Solo para su club, su cuerpo técnico, sus jugadores vinculados y el administrador, aunque sea pública; `canManage` (cambiarla: el cuerpo técnico vigente), `canSupervise` (verlo todo: también el club) y los códigos personales solo para el cuerpo técnico |
+| POST / PUT / DELETE | `/api/squads/{id}/players[/{squadPlayerId}]` | Añadir, modificar y dar de baja fichas («De baja»); `POST …/players/{squadPlayerId}/reinstate` la reincorpora con su historial |
+| POST | `/api/squads/{id}/players/import` | Importar las fichas publicadas por el proveedor que falten (las que causaron baja no vuelven) |
+| PUT | `/api/squads/{id}/visibility` | El club o el cuerpo técnico abre la plantilla a solicitudes de pases (`Public`) o la cierra (`Private`) |
+| PUT | `/api/squads/{id}/call-up-size` | A cuántos se convoca siempre (7-30) o `null` para preguntarlo en cada convocatoria |
+| POST | `/api/squads/{id}/players/{squadPlayerId}/invite-code` | Técnico vigente: generar o renovar el código personal de esa ficha (el club no da códigos) |
 | GET | `/api/squads/{id}/matches` | Partidos del equipo con el número de líneas registradas en cada acta |
 | GET / PUT | `/api/squads/{id}/matches/{matchId}/sheet` | Consultar / registrar el acta interna de un partido (idempotente; `played = false` borra la línea) |
-| GET / POST | `/api/squads/{id}/matches/{matchId}/video-analysis` | **Del vídeo**: estado del análisis de cada vídeo de la plantilla en el partido, su calidad y la propuesta (los dos equipos detectados y los jugadores seguidos) / analizar o volver a analizar. Club, cuerpo técnico y, solo lectura, el administrador |
+| PUT / GET | `/api/squads/{id}/matches/{matchId}/team-stats`, `/api/squads/{id}/team-stats` | **Datos del equipo** en un partido (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado, a favor y en contra) / en la temporada |
+| GET / POST | `/api/squads/{id}/matches/{matchId}/video-analysis` | **Del vídeo**: estado del análisis de cada vídeo de la plantilla en el partido, su calidad y la propuesta (los dos equipos detectados y los jugadores seguidos) / analizar o volver a analizar. Lo leen el cuerpo técnico, el club y el administrador; lo pide el cuerpo técnico. `…/video-analysis/stamp` es su huella ligera, para seguirlo en directo |
 | POST | `/api/squads/{id}/matches/{matchId}/video-analysis/apply` | Volcar al acta interna lo aceptado de la propuesta (datos de equipo marcados y jugadores seguidos asignados a fichas); 409 `video_analysis.overwrite` si pisa datos sin `overwrite = true` |
 | GET | `/api/squads/{id}/matches/{matchId}/video-analysis/crops/{tracklet}` | Recorte (JPEG) de un jugador seguido (o, identificado por el dorsal, en el que mejor se le leyó), para reconocerlo |
-| POST | `/api/squads/{id}/matches/{matchId}/video-analysis/cancel` | Cancelar lo que está en cola o analizándose (`videoId` opcional: sin él, todos los vídeos del partido); 409 `video_analysis.not_active` si no hay nada que cancelar. Club y cuerpo técnico |
+| POST | `/api/squads/{id}/matches/{matchId}/video-analysis/cancel`, `…/pause`, `…/resume` | Cancelar lo que está en cola, analizándose o en pausa (`videoId` opcional: sin él, todos los vídeos del partido; 409 `video_analysis.not_active` si no hay nada), pausarlo (el analizador espera donde va, sin perder nada) o reanudarlo. Cuerpo técnico |
 | GET | `/api/squads/{id}/matches/{matchId}/sheet/comparison` | **Comparador**: acta interna frente a la oficial guardada en SQL, jugador a jugador, con las discrepancias. `refresh` no fuerza descargas |
+| GET | `/api/squads/{id}/season-table`, `/api/squads/{id}/discipline` | Temporada de cada jugador (por partido, el acta interna o, si no hay, la oficial) y apercibidos y sancionados para el próximo partido, también del cuerpo técnico |
 | GET | `/api/squads/{id}/stats` | Estadísticas de temporada de cada jugador y su impacto en los resultados |
 | GET | `/api/squads/{id}/players/{squadPlayerId}/profile` | Ficha para gráficos: serie partido a partido con el desglose de la nota, perfil por 90' y media/máximo de la plantilla |
 | GET | `/api/squads/{id}/timeline` | Evolución del equipo: resultado, puntos acumulados, nota media y mejor nota de cada partido |
+| GET / POST / PUT / DELETE | `/api/squads/{id}/injuries[/{injuryId}]`, `…/{injuryId}/close`, `…/reopen`, `…/relapse`, `…/{injuryId}/documents[/{documentId}]` | **Lesiones**: registrar (también desde una posible lesión), corregir, dar el alta con su día, deshacerla, recaída enlazada, borrar, y adjuntar, abrir o quitar pruebas e informes (PDF o imagen, hasta 15 MB y 10 por lesión). Escribe el cuerpo técnico |
+| GET | `/api/squads/injury-types`, `/api/squads/body-sites`, `/api/squads/{id}/injury-occasions`, `/api/squads/{id}/players/{squadPlayerId}/injuries`, `/api/squads/{id}/matches/{matchId}/injuries` | Catálogos de tipos de lesión y de sitios del cuerpo, partidos y entrenamientos en que se pudo lesionar, historial de un jugador en el club y lesiones de un partido |
+| GET / POST | `/api/squads/{id}/injury-proposals[/{proposalId}/dismiss]` | Posibles lesiones sacadas de las crónicas de los partidos / descartar una; ninguna es una lesión hasta que se registra |
+| GET / POST | `/api/squads/{id}/suggestions[/{suggestionId}/resolve]` | Sugerencias de los jugadores sobre su línea del acta / aprobar (se escribe en el acta) o rechazar. Decide el cuerpo técnico |
 | GET | `/api/trainings/catalog` | Tipos de entrenamiento y de ejercicio con sus etiquetas y los límites (duración, ejercicios por sesión, sesiones por serie) |
 | GET / POST / PUT / DELETE | `/api/squads/{id}/exercises[/{exerciseId}]` | **Biblioteca de ejercicios** de la plantilla (nombre, tipo, minutos, descripción, material); borrar uno no toca las sesiones que ya lo tenían |
 | GET | `/api/squads/{id}/trainings?from=&to=` | **Entrenamientos** entre dos días: tipo, hora, duración, ejercicios, recuento de asistencia y la línea de quien mira |
+| GET | `/api/squads/{id}/trainings/attendance?from=&to=` | Entrenamientos hechos por cada jugador: a cuántos le tocaba ir, a cuántos vino y a cuántos faltó (y en cuántos avisó), su porcentaje y los minutos entrenados |
 | POST | `/api/squads/{id}/trainings` | Preparar un entrenamiento con sus ejercicios; con `repeatWeekdays` y `repeatUntil` crea una sesión por cada día (serie semanal, `seriesId`) |
 | GET / PUT / DELETE | `/api/squads/{id}/trainings/{sessionId}[?series=true]` | Detalle, cambiar datos y borrar (con `series`, también las posteriores de la serie) |
 | PUT | `/api/squads/{id}/trainings/{sessionId}/items` | Los ejercicios de la sesión, en orden (copias de la biblioteca o sueltos) |
@@ -271,26 +326,22 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET / POST / PUT / DELETE | `/api/squads/{id}/trial-players[/{trialPlayerId}]` | Los jugadores a prueba de la plantilla (nombre, notas, en cuántas sesiones están y a cuántas vinieron); el que ya tiene ficha no se borra |
 | POST | `/api/squads/{id}/trial-players/{trialPlayerId}/promote` | **Hacerle ficha**: alta en la plantilla con su nombre (posición y dorsal opcionales); sus asistencias de prueba pasan a la ficha |
 | GET | `/api/squads/{id}/agenda?from=&to=` | **Agenda** para el calendario: entrenamientos (`Training`) y partidos (`Match`, con su convocatoria), cada uno con `done` si ya se ha realizado |
-| GET | `/api/squads/{id}/callups` | **Convocatorias** de la plantilla con sus recuentos (los borradores solo para quien las prepara) |
-| GET / PUT | `/api/squads/{id}/matches/{matchId}/callup` | La convocatoria de un partido: quién va, cita y notas; `publish` la publica y avisa a toda la plantilla (al que va y al que no); después solo se avisa a quien le cambia |
+| GET | `/api/squads/{id}/grounds` | Campos de los partidos de la liga de la plantilla, con su dirección y su punto en el mapa si se han encontrado en OpenStreetMap |
+| GET | `/api/squads/{id}/callups` | **Convocatorias** de la plantilla con sus recuentos (los borradores, solo para el cuerpo técnico y el club) |
+| GET / PUT | `/api/squads/{id}/matches/{matchId}/callup` | La convocatoria de un partido: quién va, cita y notas; `publish` la publica y avisa a toda la plantilla (al que va y al que no); después solo se avisa a quien le cambia. `…/callup/stamp` es su huella ligera, para seguirla en directo |
 | POST | `/api/squads/{id}/matches/{matchId}/callup/resend` | Reenvía la convocatoria enviada a los jugadores con cuenta que aún no la han abierto |
-| GET | `/api/players/me/trainings` | Jugador: sus próximos entrenamientos con su estado de asistencia |
+| GET | `/api/players/me/trainings`, `/api/players/me/trainings/attendance` | Jugador: sus próximos entrenamientos con su estado de asistencia / los que ha hecho, de una temporada o de todas |
 | PUT | `/api/players/me/trainings/{sessionId}/absence` | Jugador: avisa de que no va (`willMiss`, motivo) o de que al final sí, antes de que empiece; el cuerpo técnico y el club reciben el aviso |
 | GET | `/api/players/me/callups` | Jugador: las convocatorias publicadas que le tocan (las de los partidos que quedan y la última semana) |
 | PUT | `/api/players/me/callups/{callUpId}/response` | Jugador: firma la convocatoria (`Confirmed` si va convocado; `Acknowledged` si no). Sin «no puedo» ni notas: eso se habla con el cuerpo técnico, que es quien la emite |
 | PUT | `/api/players/me/callups/{callUpId}/seen` | Jugador: la ha abierto (doble check para el cuerpo técnico); solo cuenta la primera vez |
-| GET | `/api/alerts` | Avisos de la campanita de la cuenta (club, técnico o jugador); `PUT /api/alerts/{id}/read` y `/api/alerts/read-all` los marcan leídos |
+| GET | `/api/alerts` | Avisos de la campanita de la cuenta (club, técnico o jugador); `POST /api/alerts/{alertId}/read` y `POST /api/alerts/read` los marcan leídos, y `POST /api/alerts/seen` deja de contar como nuevos los que ya se han enseñado |
 | GET | `/api/players/me/invite/{code}` | Cuenta de jugador sin plantilla: solo la ficha asociada al código personal; nunca la plantilla completa |
-| POST / DELETE | `/api/players/me/squad` | Cuenta ya existente: vincularse con `{ "inviteCode": "..." }` (un solo uso, sin elegir ficha; la cuenta toma el nombre de la ficha) / desvincularse |
+| POST / DELETE | `/api/players/me/squad` | Cuenta ya existente (también una sin club): vincularse con `{ "inviteCode": "..." }` (un solo uso, sin elegir ficha; la cuenta toma el nombre de la ficha) / desvincularse |
 | GET | `/api/players/me/dashboard` | Panel del jugador: individual, impacto en el equipo, comparativa con la liga |
 | GET | `/api/players/me/performances` | Actas en las que aparece el jugador |
-| GET | `/api/licensing/plans` | Precios de las licencias (club, técnico e individuales de jugador y de entrenador), la prueba y la pasarela en uso. Público |
-| GET | `/api/licensing/status` | Licencia de la cuenta: la de los clubes de sus equipos, si puede usar sus herramientas propias (`accountLicensed`) y, jugador o entrenador, su licencia individual (`individual`, con `coveredByClub`) |
-| GET | `/api/licensing/me` | Jugador o entrenador: su **licencia individual** (la primera vez estrena la prueba) |
-| POST | `/api/licensing/me/checkout` | Contratarla por meses o por años (409 si ya le cubre un club): devuelve la URL de la pasarela; con prueba o periodo pagado, hoy no se cobra nada |
-| POST | `/api/licensing/me/checkout/{sessionId}/confirm` | Confirmar el pago de la licencia individual (409 si aún no está pagado; repetirlo no cambia nada) |
-| PUT | `/api/licensing/me/renewal` | Pasar a mensual o anual desde la próxima renovación (durante la prueba, ya) |
-| POST | `/api/licensing/me/renewal/cancel`, `/api/licensing/me/renewal/resume` | Cancelar la renovación (vale hasta el final de lo pagado o de la prueba) / reanudarla mientras sigue vigente |
+| GET / POST | `/api/players/me/suggestions` | Jugador: sus sugerencias / proponer corregir (o crear) su línea del acta de un partido, con un mensaje; una pendiente por partido |
+| PUT / DELETE | `/api/players/me/photo`, `PUT /api/players/me/public-profile` | Jugador: su foto (manda sobre la que ponga el club) y si su perfil completo lo ve cualquier cuenta con sesión o solo su club y su plantilla; `GET /api/players/{id}/photo` la sirve a quien puede verla |
 | GET / POST | `/api/follows` | **Seguimiento** (jugador o entrenador con licencia, con club o sin él): equipos y jugadores que sigue, con sus próximos partidos, sus números de las actas oficiales y su nota / seguir uno (hasta 100: 409 `follow.limit`) |
 | GET | `/api/follows/targets` | Qué sigue la cuenta y si puede seguir (para los botones «Seguir»; `canFollow = false` a club, administrador o sin licencia) |
 | PUT | `/api/follows/{followId}/note` | Cambiar su nota (hasta 2.000 caracteres; solo la ve quien sigue) |
@@ -299,38 +350,134 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/coaches/me/exercises/copy-to-squad`, `/api/coaches/me/exercises/copy-from-squad` | Copiar ejercicios a la biblioteca de una plantilla de cuyo cuerpo técnico vigente forma parte o traerlos de ella (los que ya están, mismo nombre y tipo, no se repiten) |
 | GET / POST | `/api/coaches/me/planner` | **Planificación propia**: sus sesiones entre `from` y `to` (como mucho 120 días) / planificar una (con ejercicios, dura lo que suman) |
 | GET / PUT / DELETE | `/api/coaches/me/planner/{sessionId}` | Una sesión planificada: detalle, cambios (también después de la fecha) y borrado; `PUT …/items` cambia sus ejercicios |
-| GET | `/api/competitions` | Ligas disponibles por nivel, categoría y grupo, con su temporada |
+| GET | `/api/seasons` | Temporadas de la app, con la actual marcada (la elegida viaja en `X-Season`) |
+| GET | `/api/competitions` | Ligas disponibles por ámbito, nivel, categoría y grupo, con su temporada |
 | GET | `/api/competitions/{id}/matchdays/current`, `/api/competitions/{id}/matchdays/{n}` | Partidos de la jornada en curso (o la próxima) o de cualquier otra, con la lista de jornadas y sus fechas |
 | GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario |
-| GET | `/api/teams/{id}/crest` | Escudo guardado (descargado de la federación); `crestUrl` apunta aquí cuando existe. Público |
-| GET | `/api/matches/{id}` | Detalle con las actas de ambas plantillas (cada una solo si es visible para el usuario) |
-| GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Unavailable`); público |
-| GET | `/api/matches/{id}/videos` | Vídeos del partido con el acceso del usuario a cada uno y su estado de compresión (`status`, `progress`, tamaño original) |
+| GET | `/api/teams/{id}/roster/{entryId}`, `…/roster/{entryId}/photo` | Ficha de un jugador de la plantilla publicada con sus partidos según las actas oficiales (el perfil completo, solo para su club y su plantilla o si es público) y la foto que le puso el club |
+| GET | `/api/teams/{id}/crest` | Escudo guardado; `crestUrl` apunta aquí cuando existe y, con `size`, da una miniatura PNG de 64, 128 o 192 px. Público |
+| GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
+| GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Provisional` / `Fetching` / `Unavailable`); público |
+| GET | `/api/matches/{id}/videos`, `/api/matches/{id}/videos/progress?id=` | Vídeos del partido con el acceso del usuario a cada uno y su estado de compresión (`status`, `progress`, tamaño original) / solo el estado y el avance de unos vídeos, en una consulta |
 | — | `/media/squads/{id}/matches/{matchId}/video/uploads`, `/media/squads/{id}/video-uploads/{uploadId}/…`, `/media/videos/{id}/ticket`, `/media/videos/{id}/stream?ticket=`, `/media/videos/{id}/download-ticket`, `/media/videos/{id}/download?ticket=`, `DELETE /media/videos/{id}` | **Servicio de vídeo** (otro proceso, mismo token): subida por trozos, tickets, reproducción y descarga por rangos (206) y borrado. Ver *Vídeos de partido* |
 | GET | `/api/league/table?competitionId=` | Clasificación de una liga (sin parámetro, la de la plantilla del usuario) |
+| GET | `/api/league/predictions`, `/api/league/predictions/evolution` | Previsor de resultados de una liga (campeón, ascenso, promoción, descenso y cada puesto, por simulación) y su evolución jornada a jornada. Público |
+| GET | `/api/referees/categories[/{category}]`, `/api/referees/{refereeId}`, `/api/referees/pending` | Árbitros por categoría, ficha de un árbitro con sus notas y equipos arbitrales que la cuenta tiene por puntuar |
+| GET / PUT / POST | `/api/matches/{id}/officials`, `…/officials/{refereeId}/rating`, `…/officials/no-vote` | Equipo arbitral de un partido / puntuar a uno (0-10, comentario opcional) o «No votado», en nombre del club o del cuerpo técnico; `POST /api/referees/comments/check` comprueba antes el comentario |
+| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver |
+| GET / POST | `/api/cookies`, `/api/cookies/consent`, `/api/analytics/events` | Cookies y analítica propia (ver *Cookies y analítica propia*) |
+| GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga), ver los generados y revocar. Ver *Licencias, pases y cobros* |
+| GET / POST / DELETE | `/api/passes/mine`, `/api/passes/requests[/{requestId}]`, `/api/passes/{code}[/redeem]` | Mis pases y solicitudes; pedir al club el acceso a un partido jugado de una plantilla pública / retirar la petición; ver un pase y canjearlo (si tiene precio, se cobra) |
+| GET / POST / PUT | `/api/clubs/me/passes/requests[/{requestId}/approve, /{requestId}/reject]`, `/api/clubs/me/passes/prices[/squads/{squadId}/matches/{matchId}]`, `/api/clubs/me/passes/earnings` | Club: solicitudes recibidas (aprobar genera el pase para quien lo pidió), precios por defecto del acta y del vídeo y el propio de un partido, y ventas |
+| GET / POST | `/api/clubs/me/payouts`, `/api/clubs/me/payouts/account` | Club: saldo, cobros y movimientos; alta de la cuenta de cobro en la pasarela; «Cobrar» (`POST`) todo el saldo |
+| GET / PUT / DELETE | `/api/clubs/me/attendance[/matches/{matchId}]`, `/api/clubs/me/attendance/export` | **Taquilla** (solo la cuenta de club, con su licencia vigente): asistentes, entradas por tipo y precio, recaudación y notas de cada partido; exportar a CSV |
+| GET | `/api/licensing/plans` | Precios de las licencias (club, técnico e individuales de jugador y de entrenador), la prueba y la pasarela en uso. Público |
+| GET | `/api/licensing/status` | Licencia de la cuenta: la de los clubes de sus equipos, si puede usar sus herramientas propias (`accountLicensed`) y, jugador o entrenador, su licencia individual (`individual`, con `coveredByClub`) |
+| GET / POST / PUT | `/api/licensing/club[/checkout, /renewal, /staff-seats, /renewal/cancel, /renewal/resume]` | **Licencia del club**: contratarla, facturación mensual o anual, licencias de técnico, cancelar o reactivar la renovación |
+| GET | `/api/licensing/me` | Jugador o entrenador: su **licencia individual** (la primera vez estrena la prueba) |
+| POST | `/api/licensing/me/checkout` | Contratarla por meses o por años (409 si ya le cubre un club): devuelve la URL de la pasarela; con prueba o periodo pagado, hoy no se cobra nada |
+| POST | `/api/licensing/me/checkout/{sessionId}/confirm` | Confirmar el pago de la licencia individual (409 si aún no está pagado; repetirlo no cambia nada) |
+| PUT | `/api/licensing/me/renewal` | Pasar a mensual o anual desde la próxima renovación (durante la prueba, ya) |
+| POST | `/api/licensing/me/renewal/cancel`, `/api/licensing/me/renewal/resume` | Cancelar la renovación (vale hasta el final de lo pagado o de la prueba) / reanudarla mientras sigue vigente |
+| GET / POST | `/api/licensing/checkout/{sessionId}[/confirm, /simulate]`, `/api/licensing/stripe/webhook` | Un pago: detalle, confirmación al volver de la pasarela, pago en la pasarela simulada (`Licensing:Provider = mock`) y avisos de Stripe |
 | POST | `/api/admin/login` | Sesión del administrador (rol `Admin`); su token abre todo `/api/admin/*`. En publicación devuelve el reto MFA en vez del token |
 | POST | `/api/admin/login/mfa` | Segundo paso del administrador en publicación: billete + código de Microsoft Authenticator → token |
 | GET | `/api/admin/jobs` | Trabajos en segundo plano, historial de ejecuciones, contadores de cada web y últimas llamadas |
-| POST | `/api/admin/jobs/{job}/run` | Lanzar ya un trabajo; con la federación en pausa, las actas quedan pedidas para cuando acabe (`pause` en la respuesta) |
+| POST | `/api/admin/jobs/{job}/run` | Lanzar ya un trabajo con horario (409 si está en marcha, desactivado o es externo, o si es de los que descargan y el bloqueo de los datos reales lo tiene otro entorno); con la federación en pausa, las actas quedan pedidas para cuando acabe (`pause` en la respuesta) |
 | PUT | `/api/admin/jobs/runs/review` | Errores de unas ejecuciones (hasta 200) vistos (`seen`), solucionados (`solved`) u otra vez pendientes (`null`); dejan de salir en ámbar en /jobs |
 | DELETE | `/api/admin/jobs/runs/{runId}` | Borrar una ejecución del historial (409 si sigue en marcha); sus llamadas siguen en el registro |
 | GET | `/api/admin/live-downloads` | En directo: todos los trabajos con su avance y lo último que han tocado, la sincronización de las ligas y la cola de actas |
 | GET | `/api/admin/presence?q=` | Gente en sesión: las cuentas con la web abierta en los últimos 30 minutos (nombre, email, equipos, página, dispositivo, en línea o inactivo), con búsqueda |
-| POST/DELETE | `/api/presence` | Latido de la sesión (la web lo manda cada minuto con la página en la que está) y fin de la sesión al salir; vive en memoria, no se guarda |
+| POST/DELETE | `/api/presence` | Latido de la sesión (la web lo manda cada minuto con la página en la que está; devuelve la huella de los avisos para que la campanita solo los pida si cambian) y fin de la sesión al salir; vive en memoria, no se guarda. Sin una sesión de cuenta que valga, 204 |
 | GET/PUT | `/api/admin/football-sync` | Qué descarga la sincronización automática de las ligas (jornada en curso o temporada) |
 | POST | `/api/admin/football-sync/run` | Sincronizar ya la jornada en curso, unas fechas o la temporada, de todas o algunas ligas |
+| POST | `/api/admin/sheet-downloads/cancel` | Vaciar la cola de actas pendientes (o, con `onlyFinished=true`, solo quitar de la lista las terminadas) |
+| PUT | `/api/admin/seasons/{seasonYearId}/current` | Cambiar la temporada actual |
+| GET / POST / PUT / DELETE | `/api/admin/injury-types[/{code}]`, `/api/admin/body-sites[/{code}]` | Catálogos de tipos de lesión y de sitios del cuerpo; lo que ya usa alguna lesión no se borra (409), se retira (`active = false`) |
+| GET / POST | `/api/admin/club-invitations[/clubs, /{id}/revoke]` | Invitaciones de un solo uso para que un club se dé de alta en la beta cerrada (`Registration:ClubInviteRequired`): buscar el club, crearla y anularla |
+| GET / PUT / POST | `/api/admin/licenses`, `/api/admin/licensing-settings`, `/api/admin/licenses/{licenseId}/simulate` | Licencias y cobros de todos los clubes con su resumen; precios y prueba de las licencias; simular un aviso de la pasarela (solo con la simulada) |
+| GET / POST | `/api/admin/payment-events`, `/api/admin/payment-events/{id}/retry` | Cola de avisos de la pasarela (pendiente, procesado, ignorado o fallido) y reintentar uno |
+| GET | `/api/admin/pass-history`, `/api/admin/pass-transactions`, `/api/admin/pass-earnings` | Histórico de pases, libro de movimientos del dinero de los pases (ventas, cobros y devoluciones con el saldo de cada club) y ventas por club |
+| GET / PUT / POST / DELETE | `/api/admin/moderation/referee-comments[/{ratingId}/hidden]`, `/api/admin/moderation/forbidden-words[/{term}]`, `/api/admin/moderation/check` | Comentarios de las notas a los árbitros (retirar uno o volver a publicarlo) y lista de palabras prohibidas |
+| GET / POST / PUT / DELETE | `/api/admin/analytics`, `/api/admin/cookies[/{id}]`, `/api/admin/cookies/policy` | Uso de la web, catálogo de cookies con sus nombres y publicar una versión nueva de la política |
 
-Las lecturas de una plantilla (`GET /api/squads/{id}`, sus partidos, actas, comparador y estadísticas) son públicas
-si la plantilla es pública y, si es privada, solo para su cuerpo técnico vigente y sus jugadores vinculados (403 en
-otro caso). Las escrituras son siempre del cuerpo técnico vigente: un nombramiento caducado o revocado deja de poder
-editar y, si la plantilla es privada, de ver. La comparativa "frente a la liga" de un jugador solo usa actas que
-él puede ver: las de plantillas públicas de su liga y la suya.
+Lo interno de una plantilla (`GET /api/squads/{id}`, sus partidos, actas, convocatorias, lesiones y estadísticas) lo
+ven su cuerpo técnico vigente, sus jugadores vinculados y el club que gestiona el equipo (`SquadAccess`; 403
+`squad.private` en otro caso). Que la plantilla sea pública no lo enseña a nadie: solo deja que otras cuentas pidan un
+pase para el acta interna o el vídeo de un partido. Escribir es solo del cuerpo técnico vigente
+(`Resolvers.SquadForStaffAsync`): el club consulta y recibe 403 `squad.club_read_only`, y un nombramiento caducado o
+revocado deja de poder editar y de ver. Las rutas con `RequireLicense` (`Hosting/LicenseEndpointFilter.cs`) piden
+además que el equipo tenga la licencia vigente (403 `license.required`); quien tiene un pase del vídeo no necesita
+licencia propia. La comparativa "frente a la liga" de un jugador suma las actas de su plantilla y las de las
+plantillas públicas de la liga.
 
 Los endpoints no conocen los handlers: reciben la fachada de la capa Repository por inyección y la
 llaman en una línea, p. ej. `(Guid squadId, ISquadsRepository squads, CancellationToken ct) => squads.GetStatsAsync(squadId, ct)`.
 Los handlers se registran por reflexión (`AddApplication`), las fachadas en `AddRepositoryLayer()`, y
 los commands pasan por un decorador que ejecuta sus validadores. Las excepciones de dominio/aplicación se
 traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404, 409, 422 regla de negocio).
+
+## Licencias, pases y cobros
+
+### Licencias
+
+- `AccountLicense` (`Domain/Licensing`) es de un **club** (cubre sus equipos vinculados, con su cuerpo técnico y sus
+  jugadores) o de una **persona**, jugador o entrenador: la **individual**, para sus herramientas propias cuando no le
+  cubre la de un club; nunca abre lo privado de ningún equipo. Se cobra por partidas (`LicenseItem`): la de club, cada
+  licencia de técnico (`StaffSeat`, una bolsa del club que reparte entre sus equipos) y las individuales.
+- Empieza con una prueba, una sola vez por cuenta (la del club cuenta desde que vinculó su primer equipo); después es
+  una suscripción mensual o anual que se renueva sola hasta cancelarla, con 3 días de cortesía mientras se cobra la
+  renovación (`RenewalGraceDays`). Sin licencia vigente se pierde el acceso a lo privado (que se conserva), no a lo
+  público: lo comprueban `RequireLicense(LicenseScope.Squad | Video | Player | Team)` en las rutas e `ILicenseGate`.
+- Moneda, días de prueba (30), técnicos de la prueba (2), tope de técnicos por club (30), días de los avisos de
+  caducidad (15 y 5) y los precios mensual y anual con IVA de cada partida son valores de partida de la tabla
+  `LicensingSettings` (con `LicensePrices`), que cambia el administrador; valen para las altas y renovaciones nuevas.
+- Pasarela: `Licensing:Provider`. Con `mock` (`MockPaymentGateway`, el de todos los `appsettings`, también Pilot y
+  Production) se hace de Stripe sin cobrar: las sesiones de pago (`MockCheckoutSessions`) se completan en la página de
+  pago con las tarjetas de prueba de Stripe, la pasarela deja en la cola los mismos avisos que mandaría Stripe y el
+  trabajo `license-renewals` cobra (sin cobro real) las renovaciones. Con `stripe` (`StripeLicensePaymentGateway`) se
+  paga en Stripe Checkout y los avisos llegan por `POST /api/licensing/stripe/webhook`. Los pagos quedan en
+  `LicensePayments`.
+- Los avisos de la pasarela van a una cola (`PaymentEvents`) y `PaymentEventWorker` los aplica en orden de llegada;
+  si uno falla se reintenta a 1, 5 y 15 minutos, 1 y 6 horas y después queda fallido, para reintentarlo desde `/jobs`.
+
+### Pases
+
+- `MatchPass` abre a una cuenta lo interno que una plantilla tiene de un partido ya jugado: el acta interna entera
+  con los datos del equipo pero sin las notas del cuerpo técnico, los vídeos o las dos cosas y, si se permite, la
+  descarga. Lo genera el club o el cuerpo técnico vigente: un código de 12 caracteres (enlace `{frontal}/pase/{código}`)
+  de un solo canje que caduca si no se canjea en `Passes:RedeemDays` días (30); canjeado, queda ligado a esa cuenta
+  para siempre. Uno gratuito se puede revocar aunque se haya canjeado; uno pagado y canjeado, no.
+- **Solicitudes** (`MatchPassRequest`): sobre una plantilla pública, una cuenta de fuera pide el acceso a un partido
+  jugado; al club le llega un aviso y, si la aprueba, se genera el pase que solo puede canjear quien lo pidió. Una
+  plantilla privada no acepta solicitudes (`pass_request.squad_private`).
+- **Precios** (`MatchPassPrice`): el club fija uno por defecto para el acta y otro para el vídeo y, si quiere, uno
+  propio por partido. Solo cobra pases el club con la cuenta de cobro activa (`PassSelling`): sin ella, sus pases solo
+  pueden ser gratis (409 `pass.price_needs_payout_account` y parecidos).
+- **Venta** (`PassSale`): un pase con precio se cobra al canjearlo con `IPaymentGateway`, que de momento es
+  `FakePaymentGateway` (simulado, sin cobro real), y se guarda el reparto: `Passes:ClubSharePercent` (60) para el
+  club y el resto para la plataforma; el porcentaje queda en cada venta y cambiarlo no reescribe el pasado.
+
+### Saldo y cobros del club
+
+- `ClubPayoutAccount`: la cuenta de cobro del club en la pasarela. El CIF, la cuenta bancaria y la verificación los
+  guarda la pasarela; la app, solo su referencia, su estado y los últimos dígitos.
+- `PassTransaction`: el libro de movimientos del dinero de los pases (cada venta, cada cobro y cada cobro devuelto).
+  Solo se añaden filas, con los nombres de entonces; el saldo de un club es la suma de su columna `ClubCents`.
+- `ClubPayout`: «Cobrar» manda todo el saldo a la cuenta bancaria del club, desde `Passes:MinPayoutCents` (20 €). Se
+  apunta antes de pedírselo a la pasarela y, si la pasarela lo rechaza o el banco lo devuelve, el importe vuelve al
+  saldo. El trabajo `pass-payouts` (cada 5 minutos) da por recibidos los que ya han llegado, devuelve los rechazados,
+  reintenta los que se quedaron sin pedir y manda solo el saldo que lleva `Passes:AutoPayoutDays` días (80) sin cobrar.
+- La pasarela de cobros es `SimulatedPayoutProvider`: hace de Stripe Connect sin mover dinero (el alta de la cuenta
+  sale bien al momento con una cuenta bancaria de prueba y cada cobro «llega» a los `Passes:SimulatedPayoutMinutes`).
+
+### Taquilla
+
+`MatchAttendance` (`MatchAttendances`, con sus entradas en `MatchTicketSales`): asistentes, tipos de entrada con su
+precio y las vendidas, recaudación y notas de cada partido ya empezado de los equipos del club. Es solo de la cuenta de
+club y con su licencia vigente (403 `attendance.license_required`; lo apuntado se conserva). Se exporta a CSV para
+Excel (punto y coma, coma decimal, UTF-8 con BOM; una fila por tipo de entrada y una de totales; `homeOnly=true`, solo
+los partidos en casa).
 
 ## Ligas, grupos y proveedor de datos
 
@@ -343,8 +490,12 @@ Cada **competición** es una liga concreta (categoría + grupo) con su nivel y s
 | `Professional` | Primera y Segunda División (desactivadas por defecto) |
 | `Cup` / `Youth` | Copa AsturFútbol, División de Honor juvenil (desactivadas por defecto) |
 
-El cuerpo técnico elige nivel → liga/grupo → equipo (`GET /api/competitions`, `GET /api/teams?competitionId=`) y
-crea su plantilla; la comparativa "frente a la liga" se hace siempre contra la competición del equipo.
+Cada liga tiene además su **ámbito** (`Territory`, `Competitions.TerritoryId`): Nacional (profesionales, RFEF y sus
+copas) o el de su comunidad. Nacional y Asturias vienen de serie y una comunidad nueva se crea sola la primera vez que
+se sincroniza una liga suya. Se elige ámbito → liga/grupo → equipo (`GET /api/competitions`,
+`GET /api/teams?competitionId=`). La plantilla de un equipo no se crea a mano: nace, con las fichas publicadas, cuando
+un técnico canjea su nombramiento o cuando el club la abre (`POST /api/clubs/me/teams/{teamId}/squad`). La comparativa
+"frente a la liga" se hace siempre contra la competición del equipo.
 
 `IFootballDataProvider` devuelve instantáneas (ligas con su temporada, equipos, partidos, clasificación y
 plantillas); `SyncSeasonCommand` las vuelca al dominio de forma idempotente, liga a liga (un fallo en una
@@ -377,6 +528,10 @@ no impide sincronizar las demás). Se elige en `appsettings.json` → `FootballD
     y, para afinar, `IncludeLeagueIds` / `ExcludeLeagueIds` (ids de `sp_league`).
   - Una sincronización completa (10 ligas) son ~110 peticiones a la API más las páginas de partidos ocultos: la
     primera, con la base de datos vacía, tarda varios minutos; las siguientes, uno o dos.
+  - A veces la web lleva a otra página (publicidad, una noticia u otro partido) con un 200 en vez de lo pedido: los
+    datos tienen que quedarse en `/wp-json/` y empezar como JSON, y cada página tiene que ser la de su entrada. Si no lo
+    son, se vuelve a pedir como cualquier fallo de la web (3 intentos, con 2 y 4 segundos de espera) y de la otra
+    página no se lee nada; si sigue igual, la pasada falla diciendo adónde la mandó.
 - `fake`: tres ligas ficticias generadas en memoria (sin red), con plantillas solo en dos de ellas.
 - `jsonfiles`: lee `competitions.json`, `competitions/{id}/{teams,matches,standings}.json` y
   `rosters/{teamId}.json` de `FootballData:JsonFiles:Directory`. Ideal para enchufar un scraper externo.
@@ -398,8 +553,9 @@ Qué descarga cada pasada está en la tabla `FootballSyncSettings` (editable en 
 ## Temporadas
 
 La temporada de la app (`SeasonYears`, p. ej. 2026/2027) es el dato padre: cada liga tiene su temporada (`Seasons.SeasonYearId`)
-y de ella cuelgan partidos, clasificaciones, plantillas y actas. La temporada elegida viaja en la cabecera `X-Season` (id o
-nombre, `2025-2026`); sin ella, la actual. Las pasadas solo se consultan (`season.closed` al editar). La sincronización crea
+y de ella cuelgan partidos, clasificaciones, plantillas y actas. `GET /api/seasons` las lista con la actual marcada y la
+elegida viaja en la cabecera `X-Season` (id o nombre, `2025-2026`); sin ella, la actual. Las pasadas solo se consultan
+(`season.closed` al editar). La sincronización crea
 la temporada nueva y la hace actual; el administrador puede cambiarla con `PUT /api/admin/seasons/{id}/current`.
 
 ## Cookies y analítica propia
@@ -414,13 +570,33 @@ la temporada nueva y la hace actual; el administrador puede cambiarla con `PUT /
 
 ## Trabajos en segundo plano y página /jobs
 
-Los dos scrapeos periódicos son trabajos (`Infrastructure/Jobs/JobScheduler.cs`): `football-data` (datos de las ligas)
-y `official-sheets` (pasada de actas públicas); `video-transcode` y `video-analysis` son trabajos **externos**: los
-ejecuta el servicio de vídeo, una ejecución por vídeo comprimido y otra por vídeo analizado, y aquí solo se enseña su
-historial (sin horario ni lanzamiento a mano). Cada ejecución queda en la tabla `JobRuns` (automática o a mano, estado,
-resumen, errores y llamadas hechas) y cada llamada real a una web externa en `ScrapeRequests` (proveedor, URL, código,
-duración y ejecución). Al arrancar se lee la última ejecución de cada trabajo y se espera a que pase su intervalo; las
-que quedaron a medias se marcan como interrumpidas. Se guardan 30 días de llamadas y 180 de ejecuciones.
+Todo lo que se hace solo son trabajos (`Infrastructure/Jobs/JobScheduler.cs`):
+
+| Trabajo | Cada | Qué hace |
+|---|---|---|
+| `football-data` | `FootballData:SyncIntervalMinutes` (60 min) | Datos de las ligas (ver *Ligas, grupos y proveedor de datos*) |
+| `official-sheets` | `OfficialSheets:BackgroundScanMinutes` (60 min) | Actas públicas que faltan o toca refrescar, hasta `BackgroundBatch` (60) por pasada |
+| `weekly-sheets` | Semanal (`WeeklyQueueDay` y `WeeklyQueueAt`: lunes a las 07:00, hora de la federación) | Pone en cola las actas de los últimos `WeeklyQueueDays` (7) días de las ligas de la federación asturiana |
+| `match-officials` | Como `football-data`, nunca menos de 60 min | Equipo arbitral y cuerpo técnico de cada partido con sus tarjetas: de las actas ya descargadas y, si falta, de la página del partido en futbolasturiano.es (hasta 60 por pasada) |
+| `league-zones` | 1 día | Puestos de ascenso, promoción y descenso de cada liga (los colores de la clasificación de futbolasturiano.es) |
+| `grounds` | 1 día | Campos nuevos al catálogo y su dirección en OpenStreetMap (una petición por segundo) |
+| `committee-sanctions` | 3 horas | Sanciones del comité de competición en asturfutbol.es: una petición por grupo, solo si tiene una jornada jugada sin publicar (o una vez por semana) |
+| `match-reports` | 1 hora | Crónicas de futbolasturiano.es de los partidos con el acta cerrada, para encontrar lesionados; solo se guardan esas frases |
+| `suspension-alerts`, `injury-proposals`, `callup-reminders`, `injury-carry-over` | 1 hora | Avisos de sanciones, posibles lesiones, convocatoria sin enviar el día antes y lesiones abiertas a la temporada nueva; solo leen la base del entorno |
+| `license-alerts` | 6 horas | Aviso al club cuando su licencia va a acabar sin renovarse |
+| `license-renewals` | 1 día | Solo con la pasarela simulada: cobra (sin cobro real) las renovaciones que tocan |
+| `pass-payouts` | 5 min | Cobros de los clubes (ver *Licencias, pases y cobros*) |
+| `real-data` | `RealData:CopyMinutes` (5 min) | Trae a la base del entorno lo nuevo de la base de datos reales |
+| `video-transcode`, `video-analysis` | Externos | Los ejecuta el servicio de vídeo, una ejecución por vídeo comprimido o analizado; aquí solo se enseña su historial (sin horario ni lanzamiento a mano) |
+
+Los que descargan de webs (`football-data`, `official-sheets`, `weekly-sheets`, `match-officials`, `league-zones`,
+`grounds`, `committee-sanctions` y `match-reports`) escriben en la base de datos reales y solo los ejecuta el entorno
+que tiene su bloqueo (ver *Datos reales compartidos*); su historial vive en esa base. Cada ejecución queda en la tabla
+`JobRuns` (automática o a mano, estado, resumen, errores y llamadas hechas) y cada llamada real a una web externa en
+`ScrapeRequests` (proveedor, URL, código, duración y ejecución). Al arrancar se lee la última ejecución de cada trabajo
+y se espera a que pase su intervalo; las que quedaron a medias se marcan como interrumpidas. Se guardan 30 días de
+llamadas y 180 de ejecuciones. Los errores de una ejecución se marcan como vistos o solucionados (dejan de salir en
+ámbar) y una ejecución terminada se puede borrar del historial.
 
 La página oculta `/jobs` del frontal (sin enlace en el menú) muestra todo eso y permite lanzar cada trabajo a mano.
 Lanzar un trabajo abre «Descargas en directo» (`GET /api/admin/live-downloads`) en su apartado: ahí están todos los
@@ -469,30 +645,48 @@ Si alguna vez se guardaron actas de una web que ya no está en `OfficialSheets:S
 **ocultas**: el almacén solo devuelve las de las webs configuradas, y la descarga las sustituye por la de la federación
 en los partidos de equipos con plantilla.
 
-El proceso en segundo plano (`OfficialSheetSyncWorker`, cada `BackgroundScanMinutes` desde la última pasada guardada,
-lotes de `BackgroundBatch`) solo planifica los partidos de equipos con plantilla en la app y los que alguien abre. El
-frontal consulta nuestra API y su botón «Consultar datos guardados» no fuerza el scraper.
+El proceso en segundo plano (`OfficialSheetSyncWorker`, trabajo `official-sheets`) atiende primero las actas que piden
+los usuarios al abrir un partido, después las pedidas desde `/jobs` o puestas en cola por `weekly-sheets` (tabla
+`SheetDownloads` de la base de datos reales, que sobrevive a los reinicios y por la que los demás entornos piden las
+suyas) y, cada `BackgroundScanMinutes` desde la última pasada guardada, planifica en lotes de `BackgroundBatch` los
+partidos jugados de equipos con plantilla en la app que siguen sin acta o toca refrescar. El frontal consulta nuestra
+API y su botón «Consultar datos guardados» no fuerza el scraper.
+
+Mientras futbolasturiano.es no publica el resultado, el partido lleva el del acta que ha cerrado el árbitro
+(`SyncOfficialSheetCommand`), salvo si la liga lo da por aplazado o cancelado; la descarga de la liga lo sustituye por
+el suyo en cuanto lo trae (puede ser de despacho) y nunca lo borra.
 
 ### asturfutbol.es
 
 La web de la RFFPA ([asturfutbol.es](https://www.asturfutbol.es)) no tiene API: `AsturfutbolOfficialSheetProvider` lee
-sus páginas (`Infrastructure/OfficialSheets/Asturfutbol`, AngleSharp). **De esta web solo se descargan actas**: ni
-fichas de equipo, ni campos, ni escudos, porque bloquea la IP tras unas pocas peticiones. Particularidades:
+sus páginas (`Infrastructure/OfficialSheets/Asturfutbol`, AngleSharp). **De esta web solo se descargan las actas (con
+el calendario y las jornadas para localizarlas) y la página de sanciones del comité de competición** (trabajo
+`committee-sanctions`, `CommitteeSanctionsWorker`): ni fichas de equipo, ni campos, ni escudos, porque bloquea la IP si
+se le pide deprisa. Particularidades:
 
 - Las páginas son públicas pero exigen una cookie de sesión: la primera petición redirige a `/pnfg/NLogin`, que la fija
   y devuelve a la página pedida (`AsturfutbolClient` conserva las cookies y controla cada redirección). Sin cookie
   responde una página vacía ("No se ha aceptado el cookie"). Las páginas no declaran charset (ISO-8859-1).
-- Todas las lecturas de la federación (calendario, jornadas y actas) pasan por el mismo control. `FederationHttpCache` guarda páginas y respuestas 404 durante 24 horas y los fallos durante 60 minutos;
-  también reserva la URL para impedir descargas simultáneas entre procesos. `FederationRequestStates` guarda los
-  contadores y la pausa global. Sobreviven a reinicios y se comparten entre instancias conectadas a la misma SQL.
-- Valores iniciales en `OfficialSheets:Asturfutbol`: `RequestDelayMs=30000`, `MaxRequestsPerHour=20`,
-  `MaxRequestsPerDay=60`, `CacheHours=24`, `FailureRetryMinutes=60`, `BlockedPauseHours=24`. Los contadores usan
-  horas y días UTC. Cada redirección cuenta como una petición. No hay reintentos HTTP inmediatos. Una respuesta
-  403/429 o una página vacía/de bloqueo pausa todo al menos 24 horas; un error 5xx pausa al menos 60 minutos.
-  Se respeta un `Retry-After` superior. Estos límites son configurables, no un umbral garantizado por la federación.
-  `OfficialSheets:Enabled=false` desactiva las descargas y permite seguir consultando los datos guardados.
-- Los marcadores llevan dígitos ofuscados (clases `fa-N` y `<span>` ocultos con cifras señuelo): no se usan; el
-  resultado del partido viene de futbolasturiano.es y los goles se cuentan por goleador.
+- Todas las lecturas de la federación (calendario, jornadas, actas y sanciones) pasan por el mismo control.
+  `FederationHttpCache` guarda páginas y respuestas 404 durante `CacheHours` (24) y los fallos durante
+  `FailureRetryMinutes` (60); también reserva la URL para impedir descargas simultáneas entre procesos.
+  `FederationRequestStates` guarda los contadores, la tanda en curso y la pausa global. Sobreviven a reinicios y se
+  comparten entre instancias conectadas a la misma SQL.
+- La web corta la sesión en la petición 14 de una tanda seguida e ir deprisa bloquea la IP unas horas. Valores de
+  `appsettings.json` (`OfficialSheets:Asturfutbol`): una petición cada 20 s (`RequestDelayMs`), como mucho 24 por hora
+  (`MaxRequestsPerHour`; los contadores usan horas UTC) y sin tope diario (`MaxRequestsPerDay = 0`), en tandas de 12
+  (`MaxRequestsPerBurst`) con 30 minutos de descanso (`BurstRestMinutes`) y una sesión nueva en cada tanda. Cada
+  redirección cuenta como una petición.
+- Una página vacía (sesión perdida) se repite una vez con sesión nueva al cabo de 60 s (`RejectionRetries`,
+  `RejectionRetrySeconds`); si sigue vacía, la web queda en pausa 30 minutos (`RetryPauseMinutes`), el doble con cada
+  rechazo seguido, hasta 6 horas (`MaxRetryPauseHours`). Solo un 403/429 o una página de bloqueo explícita cuentan
+  como bloqueo y pausan todo `BlockedPauseHours` (24); un 5xx o un `Retry-After` pausan al menos `FailureRetryMinutes`
+  (60) y se respeta un `Retry-After` mayor. Fuera de eso no hay reintentos HTTP inmediatos. Estos límites son
+  configurables, no un umbral garantizado por la federación. `OfficialSheets:Enabled=false` desactiva las descargas y
+  permite seguir consultando los datos guardados.
+- Los marcadores llevan dígitos ofuscados (clases `fa-N` y `<span>` ocultos con cifras señuelo): no se usan; los
+  goles se cuentan por goleador y el resultado del partido es el de futbolasturiano.es (o, mientras no lo publica, el
+  de esos goles del acta cerrada).
 - Localización de un acta (`OfficialSheetLocator`): la competición se busca por nombre en los desplegables del
   calendario (`NFG_CmpJornada`, con alias para "Tercera Federación" = 3ª RFEF) y se guarda en `Season.OfficialRef`
   como `competición/grupo/temporada`; la jornada (`NFG_CmpJornada?...&CodJornada=`) lista los partidos con el botón
@@ -513,11 +707,14 @@ fichas de equipo, ni campos, ni escudos, porque bloquea la IP tras unas pocas pe
   titular desde el 0, suplente desde su entrada, hasta la sustitución, la expulsión o el final
   (`OfficialSheets:Asturfutbol:MatchLength`). Los nombres vienen como "APELLIDOS, NOMBRE" y, en menores, a veces solo
   el nombre de pila.
-- Cuándo se consulta (`SyncOfficialSheetCommand`): solo si faltan datos de un partido jugado; las actas pendientes
-  se comprueban como máximo una vez al día. Una vez completa, se conserva sin volver a buscar correcciones externas.
-  `refresh` y `force` se aceptan por compatibilidad, pero no saltan SQL ni los límites. El worker planifica leyendo
-  SQL cada 60 minutos, con lotes de hasta 60 partidos, y descarga progresivamente dentro del presupuesto de cada web.
-  `Unavailable` indica que no se localiza el partido (liga sin correspondencia, nombres muy distintos).
+- Cuándo se consulta (`SyncOfficialSheetCommand`, `OfficialSheetRefresh`): solo si faltan datos de un partido jugado.
+  Las actas pendientes se comprueban como mucho una vez al día y las **provisionales** (alineaciones sin goles,
+  cambios ni tarjetas porque el árbitro aún no ha cerrado el acta) cada 6 horas; a los 7 días del partido se dan por
+  buenas tal como estén (un 0-0 sin cambios ni tarjetas existe). Una vez cerrada, se conserva sin volver a buscar
+  correcciones externas. `refresh` y `force` se aceptan por compatibilidad, pero no saltan SQL ni los límites. El
+  worker planifica leyendo SQL cada 60 minutos, con lotes de hasta 60 partidos, y descarga progresivamente dentro del
+  presupuesto de cada web. `Unavailable` indica que no se localiza el partido (liga sin correspondencia, nombres muy
+  distintos).
 - Comparador (`CompareMatchSheetCommand`, `SheetMatcher`): cada línea oficial del equipo de la plantilla se empareja
   con una ficha por las palabras del nombre (sin orden ni tildes) y, en caso de duda, por el dorsal; se comparan
   presencia, titularidad, minutos, goles y tarjetas (el acta oficial no recoge asistencias, tiros ni paradas) y se
@@ -530,17 +727,22 @@ solución con las mismas capas, la misma base de datos y las mismas reglas de ac
 comprimir vídeos de varios GB no cargue a la API. Sus rutas van bajo `/media` y acepta el mismo JWT (misma `Jwt:Key`,
 emisor y audiencia; en local, los dos proyectos comparten los user-secrets). En Docker es el contenedor `videos`, con
 ffmpeg en la imagen; en Visual Studio se arranca junto a la API (puerto 5081). La API conserva la lista de vídeos de un
-partido (`GET /api/matches/{id}/videos`), que ahora lleva el estado de la compresión.
+partido (`GET /api/matches/{id}/videos`), que lleva el estado de la compresión, y
+`GET /api/matches/{id}/videos/progress` da solo el estado y el avance de los que ya se ven (una consulta, hasta 20),
+para seguir la compresión sin pedir la lista.
 
-**Subida.** El club o el cuerpo técnico sube el vídeo del partido entero o en dos partes (`VideoPart`: `Full`,
-`FirstHalf`, `SecondHalf`; nunca mezcladas y cada parte una sola vez por plantilla), solo de un partido ya jugado y solo
-mp4 o webm (los demás formatos no se reproducen en el navegador) hasta `Videos:MaxSizeMb` (20 GB). La subida va **por
+**Subida.** El cuerpo técnico vigente sube el vídeo del partido entero o en dos partes (`VideoPart`: `Full`,
+`FirstHalf`, `SecondHalf`; nunca mezcladas y cada parte una sola vez por plantilla); el club no sube ni borra vídeos
+(403 `squad.club_read_only`). Solo de un partido ya jugado y solo mp4 o webm (los demás formatos no se reproducen en
+el navegador) hasta `Videos:MaxSizeMb` (20 GB). El vídeo se llama como el partido («Local vs Visitante dd-mm-aaaa», con
+la parte si va en dos), no como el archivo. La subida va **por
 trozos y es reanudable**: `POST /media/squads/{id}/matches/{matchId}/video/uploads` abre una sesión
 (`VideoUploadSession`, tabla `VideoUploads`, caduca a las `Videos:UploadExpiryHours` sin recibir trozos), los trozos de
 `Videos:ChunkSizeMb` (16 MB, lo que admite el Nginx del frontal) se envían en orden a `PUT
 /media/squads/{id}/video-uploads/{uploadId}/chunks/{index}` (cuerpo binario; cada trozo se escribe desde el offset ya
 confirmado, así un reintento nunca corrompe el temporal) y `…/complete` publica el vídeo; `GET …/video-uploads/{uploadId}`
-dice por dónde va para reanudar. El `POST …/video` multipart de una sola vez sigue existiendo para archivos pequeños.
+dice por dónde va para reanudar y `DELETE …/video-uploads/{uploadId}` cancela la subida y borra el temporal. El
+`POST …/video` multipart de una sola vez sigue existiendo para archivos pequeños.
 Antes de empezar se comprueba que el archivo cabe en el disco con margen (`Videos:MinFreeSpaceMb`). Se guarda en disco
 (`Videos:Directory`, nombre aleatorio; temporales en `uploads/`, compresiones en curso en `processing/`) con
 `IVideoStorage` (`FileSystemVideoStorage`); en Docker es el volumen de datos que comparten la API y el servicio.
@@ -579,8 +781,9 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <Videos:Directory>/analys
 - **`MatchVideoAnalysis`** (tabla `MatchVideoAnalyses`, uno por vídeo): `Pending` → `Running` (con `Progress`, leído de
   las líneas `##progreso N` del analizador y guardado cada pocos segundos) → `Ready`, o `Failed` con el motivo, o
   `Cancelled` si lo cancela el cuerpo técnico (en cola o a medias: el analizador lo nota al guardar el siguiente avance o
-  latido, porque la fila cambió, y se para sin guardar nada). Guarda la
-  carpeta de salida, **quién analizó** (`AnalyzerName` + `AnalyzerVersion`, p. ej. «Ojeador 1.0.0», del bloque
+  latido, porque la fila cambió, y se para sin guardar nada), o `Paused` si lo para el cuerpo técnico (a medias, el
+  analizador lo conserva con su latido y espera sin perder lo hecho; en cola, no empieza hasta que se reanude). Guarda
+  la carpeta de salida, **quién analizó** (`AnalyzerName` + `AnalyzerVersion`, p. ej. «Ojeador 1.0.0», del bloque
   `analizador` de `analisis.json`; los análisis anteriores, sin nombre, son «Ojeador 0.x»), los modelos con su
   entrenamiento, motor y huella (`Weights`, que la API solo da al administrador), `acta-propuesta.json` tal cual
   (compacto) y la
@@ -647,8 +850,9 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <Videos:Directory>/analys
   `Analysis:RunWorker=true`, puerto 5083 en FakeDatos y 5084 en Development), contra la misma base y leyendo los vídeos
   del volumen de Docker Desktop a través de
   `\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\<TT_DATA_VOLUME>\_data\videos`
-  (`-Environment FakeDatos|Development`, `-Segment 20:00-25:00` para probar, `-VideosDirectory` si los vídeos están en
-  otra carpeta). Antes de arrancar comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea
+  (`-Environment FakeDatos|Development`; en Development, `-Database Local|Container`, la base de la API de Docker;
+  `-Segment 20:00-25:00` para probar, `-VideosDirectory` si los vídeos están en otra carpeta y `-Port` para cambiar el
+  puerto). Antes de arrancar comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea
   CUDA, los pesos de `modelos/` y que pueda leer y escribir en la carpeta de los vídeos. Solo uno por entorno a la vez
   (mutex `Local\TercerTiempo.Analizador.<Entorno>`), y su salida queda en
   `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log`. **`Start-Docker.ps1 -Environment FakeDatos|Development` lo
@@ -723,8 +927,9 @@ conviene que la API de Visual Studio lance también los scrapeos de actas.
   `TT_DEV_DATABASE=Local` lo deja por defecto. Las dos API (Visual Studio y Docker) pueden compartir la base: el
   historial de trabajos y los contadores de peticiones a las webs están en SQL. Aun así, con `-Database Local` la API
   del contenedor no lanza scrapeos por horario (se lanzan a mano desde su `/jobs`), para no duplicar los de Visual
-  Studio: el script añade `compose.nojobs.yaml`, que pone a 0 la sincronización de las ligas (y con ella los árbitros
-  y las plazas) y los barridos de actas (y con ellos las del fin de semana). `-WithJobs` los activa.
+  Studio: el script añade `compose.nojobs.yaml`, que pone a 0 la sincronización de las ligas (y con ella los árbitros,
+  las plazas, los campos y las crónicas) y los barridos de actas (y con ellos las del fin de semana y las sanciones del
+  comité). `-WithJobs` los activa.
 - Memoria acotada: API 512 MB, servicio de vídeo 2 GB y dos núcleos para ffmpeg (`TT_VIDEOS_MEMORY`,
   `TT_VIDEOS_CPUS`), SQL Server del contenedor 1 GB de uso interno (1,5 GB de contenedor) y web 64 MB
   (`TT_API_MEMORY`, `TT_SQL_MEMORY_MB`, `TT_SQL_CONTAINER_MEMORY`).
@@ -763,11 +968,12 @@ ninguno lleva secretos: esos van en los user-secrets (Visual Studio) o en los `.
 | `Development` | Visual Studio (perfiles `http`/`https`) o `.\Start-Docker.ps1` | `appsettings.Development.json`: base `TercerTiempo`, `/docs` abierto, sin MFA, sin bloqueo de cuenta por intentos fallidos, clave JWT de desarrollo y todos los trabajos por horario; puede descargar los datos reales | user-secrets; en Docker `compose.development.yaml` y `.env.development` (con `-Database Local` y sin `-WithJobs`, además `compose.nojobs.yaml`: trabajos solo a mano) |
 | `FakeDatos` | Visual Studio (perfil `FakeDatos`) o `.\Start-Docker.ps1 -Environment FakeDatos` | `appsettings.FakeDatos.json`: como desarrollo (sin MFA ni bloqueo de cuenta) con la base `tercertiempo_DatosFake` (clubes, plantillas y actas internas inventados); descarga los datos reales como los demás | user-secrets; en Docker `compose.fakedatos.yaml` y `.env.fakedatos` |
 | `Pilot` | `.\Start-Docker.ps1 -Environment Pilot` | `appsettings.Pilot.json`: como publicación (MFA, sin `/docs`, todos los trabajos; puede descargar los datos reales), pasarela de licencias simulada y el limitador con la IP que manda el túnel | `compose.production.yaml`, `compose.pilot.yaml` y `.env.pilot` |
-| `Production` | `.\Start-Docker.ps1 -Environment Production` | `appsettings.Production.json`: MFA del administrador, pasarela de licencias y puede descargar los datos reales | `compose.production.yaml` y `.env.production` (copia de `.env.example`) |
+| `Production` | `.\Start-Docker.ps1 -Environment Production` | `appsettings.Production.json`: MFA del administrador, pasarela de licencias simulada (`Licensing:Provider = mock`, hasta conectar Stripe) y puede descargar los datos reales | `compose.production.yaml` y `.env.production` (copia de `.env.example`) |
 
-Lo que se cambia desde la administración (qué abarca la pasada automática de las ligas, los ajustes de las licencias) se
-guarda en la base de datos de cada entorno. En el código, `IsLocalDevelopment()` (Development y FakeDatos) es lo que
-.NET solo hace en Development: leer los user-secrets, publicar `/docs` sin contraseña y no redirigir a HTTPS.
+Lo que se cambia desde la administración se guarda en una base de datos: los precios y la prueba de las licencias, el
+catálogo de cookies o las palabras prohibidas, en la de cada entorno; qué abarca la pasada automática de las ligas, en
+la de datos reales (ver abajo). En el código, `IsLocalDevelopment()` (Development y FakeDatos) es lo que .NET solo
+hace en Development: leer los user-secrets, publicar `/docs` sin contraseña y no redirigir a HTTPS.
 
 **En qué entorno está la API que corre.** En Docker, el contenedor lleva el entorno en el nombre
 (`tercer-tiempo-api-development`, `-fakedatos`, `-pilot` o `-production`, y lo mismo `tercer-tiempo-videos-*`; lo pone
@@ -784,9 +990,11 @@ docker ps --filter name=tercer-tiempo-api --format "{{.Names}}"
 ### Datos reales compartidos
 
 Lo público de las webs vive en una base propia, **`tercertiempo_DatosReales`**, que comparten todos los entornos:
-ligas, temporadas, equipos, partidos y resultados, clasificaciones y plazas, la plantilla publicada, los árbitros de
-cada partido y las actas oficiales, más el estado de sus descargas (registro y límites de peticiones, sesión de la
-federación, cola de actas, ajustes de la pasada de las ligas y escudos descargados). Tiene su modelo y sus migraciones
+ámbitos, ligas, temporadas, equipos, partidos y resultados, campos, clasificaciones y plazas, la plantilla publicada,
+los árbitros (designados y de cada partido), las actas oficiales con su cuerpo técnico, las sanciones del comité y las
+lesiones que cuentan las crónicas, más el estado de sus descargas (registro y límites de peticiones, sesión de la
+federación, cola de actas, ajustes de la pasada de las ligas, escudos descargados y lo ya mirado de sanciones y
+crónicas). La lista está en `RealData/RealDataModel.cs`. Tiene su modelo y sus migraciones
 (`RealDataDbContext`, `Persistence/RealDataMigrations`). La base de cada entorno se queda con lo de la app (usuarios,
 clubes, licencias, plantillas y actas internas, lesiones, vídeos, notas a los árbitros…) y una **copia** de los datos
 reales con los mismos Id.
@@ -794,7 +1002,8 @@ reales con los mismos Id.
 - **Quién descarga.** Solo un proceso a la vez: el que tiene el bloqueo de la base real (`sp_getapplock` de sesión en
   `RealDataLease`). Todos los entornos pueden (`RealData:Ingest` en Development, FakeDatos, Pilot y Production), así
   que descarga el que esté en marcha; si hay varios, el primero que arrancó, y si se para, el bloqueo se suelta y lo
-  coge otro en un minuto. Sus trabajos (datos de las ligas, actas, árbitros, plazas, actas del fin de semana) escriben
+  coge otro en un minuto. Sus trabajos (datos de las ligas, actas, actas del fin de semana, árbitros, plazas, campos,
+  sanciones del comité y crónicas) escriben
   directamente en la base real (`RealDataAmbient`), con su historial y sus llamadas; los límites de peticiones a las
   webs también están ahí, así que cambiar de entorno no los reinicia. Lo poco del entorno que una descarga necesita
   (qué equipos tienen plantilla, para pedir sus actas a la federación) lo lee por `IEnvironmentData`, de la base del
@@ -836,6 +1045,13 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   (p. ej. `Server=mi-servidor;Database=TercerTiempo;User Id=tercertiempo;Password=...;Encrypt=True`). La conexión
   reintenta ante errores transitorios y usa consultas divididas para las colecciones.
 - `Cors:AllowedOrigins` incluye el frontend de Vite (`http://localhost:5173`).
+- `Registration:ClubInviteRequired` (true: beta cerrada, un club solo se da de alta con una invitación del
+  administrador), `Crests:*` (carpetas de escudos y fotos; `ClubUploadsOnly`) e `InjuryDocuments:Directory` (pruebas e
+  informes de las lesiones).
+- `Licensing:Provider` (`mock` o `stripe`) y `Licensing:Stripe:*`: la clave secreta y la del webhook son secretos
+  (user-secrets, o `TT_STRIPE_SECRET_KEY` y `TT_STRIPE_WEBHOOK_SECRET` de `.env.production`); las URL de vuelta las
+  pone `compose.yaml` con `TT_PUBLIC_URL`. `Passes:*`: días para canjear, parte del club, moneda y, con sus valores en
+  `PassOptions`, el mínimo para cobrar, el cobro automático y la demora de la pasarela de cobros simulada.
 - `OfficialSheets:*` (asturfutbol.es: URL base, ritmo, códigos de sección, minutos reglamentarios), `Videos:*`
   (carpeta, tamaño máximo, trozo, formatos, vida de los tickets) y, en el servicio de vídeo, `VideoProcessing:*` (CRF,
   preset, alto máximo, audio, umbral para dejar tal cual, intentos, rutas de ffmpeg y ffprobe) y `Analysis:*` (el
@@ -843,20 +1059,32 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
 
 ## Migraciones y tests
 
+Hay dos contextos con sus migraciones: `AppDbContext` (la base de cada entorno) y `RealDataDbContext` (la de datos
+reales). Al arrancar, la API aplica primero las de la base real y después las del entorno.
+
 ```bash
 dotnet ef migrations add NombreDeLaMigracion --project src/TercerTiempo.Infrastructure --startup-project src/TercerTiempo.Api --context AppDbContext --output-dir Persistence/Migrations
+dotnet ef migrations add NombreDeLaMigracion --project src/TercerTiempo.Infrastructure --startup-project src/TercerTiempo.Api --context RealDataDbContext --output-dir Persistence/RealDataMigrations
 ```
 
 ```bash
-dotnet test
+dotnet test                       # tests/TercerTiempo.Domain.Tests y tests/TercerTiempo.Application.Tests
 ```
 
 (`dotnet-ef` está como herramienta local: `dotnet tool restore` si hace falta.) Con la API en ejecución desde Visual
-Studio los DLL de `bin` quedan bloqueados: la configuración `Migrations` del proyecto compila a otra carpeta, por lo
-que se puede generar la migración sin parar el depurador (`--configuration Migrations`).
+Studio los DLL de su `bin` quedan bloqueados: los dos contextos tienen fábrica de diseño (`AppDbContextFactory`,
+`RealDataDbContextFactory`), así que la migración se puede generar con
+`--startup-project src/TercerTiempo.Infrastructure` sin compilar la API ni parar el depurador (la cadena sale de
+`ConnectionStrings__Default` / `ConnectionStrings__RealData` o, sin ellas, de las bases locales de desarrollo).
 
 Las migraciones son de SQL Server (`InitialCreate` recrea todo el esquema desde cero). Para empezar de cero basta con
-borrar la base de datos: al arrancar se vuelve a crear, migrar y sincronizar.
+borrar la base de datos: al arrancar se vuelve a crear, migrar y sincronizar. Los tests del analizador de vídeo van
+aparte, con Python: `uv run pytest` en `src/TercerTiempo.Analisis`.
+
+**Manual de uso en PDF.** `python scripts/manual-pdf/build.py` genera el PDF compacto del manual a partir de su
+exportación HTML de Claude Docs (`scripts/manual-pdf/manual.html`, que hay que volver a exportar al cambiar el
+documento): lo imprime Google Chrome sin ventana y lo deja en la carpeta que contiene el repositorio
+(`Manual de uso de Tercer Tiempo.pdf`). Admite otra entrada, otra salida y `--tamano` (9,5 pt por defecto).
 
 ## Errores: códigos y mensajes en base de datos
 
@@ -872,8 +1100,14 @@ migración que cambie el catálogo lleva las filas y al crear la base de datos d
 tabla, la plantilla embebida. La respuesta ProblemDetails incluye el código en `code`:
 
 ```json
-{ "status": 422, "title": "Regla de negocio incumplida", "detail": "CD Llanes no se corresponde con el nombre del club (CD Lealtad de Villaviciosa).", "code": "club.team_name_mismatch" }
+{ "status": 422, "title": "Regla de negocio incumplida", "detail": "CD Llanes no es un equipo del CD Lealtad: la licencia del club solo cubre su primer equipo y sus filiales.", "code": "club.team_not_filial" }
 ```
+
+Lo que rechaza el propio framework antes de llegar al endpoint sale igual, con título, detalle y código del catálogo
+(`Hosting/FrameworkProblems.cs`): un parámetro que falta o no se puede leer (`request.missing_parameter`, con su
+nombre), un cuerpo que no es JSON válido (`request.invalid_body`), una ruta que no existe (`request.not_found`), un
+token caducado o de antes de cambiar la contraseña (`auth.session_expired`) o una escritura del administrador
+(`auth.admin_read_only`).
 
 Las reglas de FluentValidation usan `WithCatalogMessage(ErrorCode.X, args)` (código + argumentos + texto por defecto)
 y las de contraseña/email de Identity se mapean a `identity.*`; en los errores de validación cada campo lleva el
@@ -883,31 +1117,38 @@ comprueba que todo `ErrorCode` tiene mensaje.
 
 ## Límite de llamadas y bloqueos
 
-`ClientThrottlingMiddleware` (API) con `ClientThrottle` (Infrastructure/Security) cuenta en memoria las llamadas a
-`/api` por IP y por IP + endpoint (método + patrón de ruta) en ventanas de `Throttling:WindowSeconds`. Al superar
+`ClientThrottlingMiddleware` (`TercerTiempo.Hosting`, en la API y en el servicio de vídeo) con `ClientThrottle`
+(Infrastructure/Security) cuenta en memoria las llamadas a `/api` y `/media` por IP y por IP + endpoint (método +
+patrón de ruta) en ventanas de `Throttling:WindowSeconds` (60 s; 300 llamadas por IP y 60 por endpoint). Al superar
 `RequestsPerWindow` o `RequestsPerEndpointPerWindow` la IP queda bloqueada `BanMinutes[n]` minutos según su
 reincidencia reciente (5 min, 30 min, 1 día) y, pasado el último escalón, el doble cada vez hasta `MaxBanMinutes`;
 tras `StrikeMemoryHours` sin incidencias vuelve al primer escalón. Mientras dura el bloqueo responde **429** con
-`Retry-After` y ProblemDetails (`throttle.too_many_requests` / `throttle.banned`). Las rutas de `ExemptRoutes` (los
-escudos) no cuentan para el límite por endpoint. La IP es la que deja `UseForwardedHeaders` con
+`Retry-After` y ProblemDetails (`throttle.too_many_requests` / `throttle.banned`). Las rutas de `ExemptRoutes` no
+cuentan para el límite por endpoint (sí para el de la IP): en la API, escudos, fotos, recortes del análisis y las
+huellas y el avance que la web consulta cada pocos segundos (`…/callup/stamp`, `…/video-analysis/stamp`,
+`…/videos/progress`); en el servicio de vídeo, los trozos de una subida, la reproducción y la descarga. La IP es la que
+deja `UseForwardedHeaders` con
 `ReverseProxy:ForwardLimit` proxies de confianza delante (1 con Nginx solo, 2 con un túnel o un Caddy delante).
 Es por proceso: con varias instancias haría falta compartir los contadores (Redis).
 
 ## Decisiones y siguientes pasos sugeridos
 
 - **Identidad separada del dominio**: Identity gestiona credenciales; `Player`, `Coach` y `Club` son los agregados de negocio.
-- **El acceso del cuerpo técnico lo da el club**: solo con un nombramiento vigente se crea o edita el acta de una
-  plantilla, y nunca más allá de la temporada. Solo hay una cuenta por club, pero queda pendiente verificar que quien
-  se da de alta como club es el club (hoy el primero que elige ese nombre se lo queda): aprobación manual o alta por
-  invitación.
-- **La plantilla es el límite de privacidad**: actas y estadísticas pertenecen a la `Squad`; nada sale de ella
-  salvo que su cuerpo técnico la haga pública. El club propietario y los técnicos vigentes generan las invitaciones personales.
+- **El acceso del cuerpo técnico lo da el club**: solo un técnico con un nombramiento vigente escribe en una plantilla
+  (el club la consulta), y nunca más allá de la temporada. Solo hay una cuenta por club y, mientras dure la beta
+  cerrada, un club solo se da de alta con una invitación del administrador para ese club
+  (`Registration:ClubInviteRequired`); sin ella, el primero que elige ese nombre se lo queda.
+- **La plantilla es el límite de privacidad**: actas internas, estadísticas, lesiones y vídeos pertenecen a la `Squad`;
+  nada sale de ella salvo con un pase de un partido, que dan el club o su cuerpo técnico (hacerla pública solo deja que
+  otros lo pidan). Los códigos personales de las fichas los genera el cuerpo técnico vigente.
 - **Roles del staff**: hoy todos los miembros vigentes del cuerpo técnico pueden registrar actas y gestionar la plantilla;
-  queda por decidir si algunas acciones (visibilidad, precio de los vídeos) se reservan al primer entrenador.
-- **Pagos y vídeo**: pasarela real (Stripe), precio por vídeo o por temporada, reparto con el club que lo sube,
-  almacenamiento en blob/CDN y transcodificación; retransmisión en directo.
+  queda por decidir si algunas acciones (la visibilidad, los pases) se reservan al primer entrenador.
+- **Pagos y vídeo**: activar Stripe en las licencias (el código está, pero todos los entornos usan la pasarela
+  simulada); una pasarela real para el cobro de los pases y los cobros de los clubes, en lugar de `FakePaymentGateway`
+  y `SimulatedPayoutProvider`; los vídeos fuera del disco del servidor (hoy `FileSystemVideoStorage`) y la
+  retransmisión en directo.
 - **Estadísticas**: comparativa por posición e importar las estadísticas oficiales por jugador que publica SportsPress
   en los eventos jugados para precargar el acta. Los pesos de la nota están en `PerformanceRating` y se pueden afinar
   con datos reales (por ejemplo, contrastándolos con las puntuaciones que publica la web en las convocatorias).
-- **Infra**: refresh tokens, despliegue en contenedores, eventos de dominio
-  con outbox (ya hay punto de extensión en `AppDbContext.SaveChangesAsync`).
+- **Infra**: refresh tokens, eventos de dominio con outbox (ya hay punto de extensión en
+  `AppDbContext.SaveChangesAsync`) y, con varias instancias, contadores del límite de llamadas compartidos (Redis).

@@ -5,8 +5,8 @@ Uso:  python build.py [manual.html] [salida.pdf] [--tamano 9.5]
 Sin argumentos toma el `manual.html` que hay junto al script (la última exportación del documento) y deja el PDF en la
 raíz del proyecto (`Manual de uso de Tercer Tiempo.pdf`). El HTML es el que exporta Claude Docs (solo el cuerpo: h1,
 h2, h3, p, listas, tablas, figuras); al cambiar el documento hay que volver a exportarlo aquí. El script lo envuelve
-en una página con estilo compacto (letra de 9,5 pt, márgenes estrechos) y lo imprime con Google Chrome (o Edge) en
-modo sin ventana. No hace falta instalar nada más.
+en una página con estilo compacto (letra de 9,5 pt, márgenes estrechos) y lo imprime con Google Chrome en modo sin
+ventana. Edge solo queda de reserva: el 13-11-2026 terminaba sin escribir el PDF. No hace falta instalar nada más.
 """
 
 from __future__ import annotations
