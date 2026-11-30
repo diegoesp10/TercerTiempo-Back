@@ -1,4 +1,5 @@
 using TercerTiempo.Application.Performances;
+using TercerTiempo.Application.Squads.TeamStats;
 using TercerTiempo.Domain.Matches;
 using TercerTiempo.Domain.Squads;
 using TercerTiempo.Domain.Teams;
@@ -41,9 +42,12 @@ public sealed record MatchSquadSheetDto(
     bool Visible,
     [property: System.ComponentModel.Description("Quien mira es de dentro (club, cuerpo técnico, jugadores o administrador): puede abrir la plantilla y el comparador.")]
     bool Insider,
+    [property: System.ComponentModel.Description("Las líneas del acta interna, con todos sus datos (el dorsal, MatchShirtNumber, es el del acta oficial). Las notas del técnico, solo para el club, su cuerpo técnico y el administrador; cada jugador, la suya.")]
     IReadOnlyList<PerformanceDto> Entries,
     [property: System.ComponentModel.Description("Para los de fuera: lo que le abren sus pases y cómo pedir el acceso; null para los de dentro.")]
-    MatchSheetAccessDto? Access = null);
+    MatchSheetAccessDto? Access = null,
+    [property: System.ComponentModel.Description("Datos del equipo en el partido (posesión, córners, tiros…) para quien ve el acta interna, si el cuerpo técnico los ha apuntado; con un pase, sin sus notas.")]
+    TeamMatchStatsDto? TeamStats = null);
 
 public sealed record MatchSheetAccessDto(
     bool SheetPass,

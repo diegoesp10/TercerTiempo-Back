@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Passes;
 using TercerTiempo.Application.Performances;
+using TercerTiempo.Application.Squads.TeamStats;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Competitions;
 using TercerTiempo.Domain.Licensing;
@@ -34,9 +35,12 @@ internal sealed class GetMatchHandler(
     IMatchPassRequestStore requests,
     IMatchPassPriceStore prices,
     IMatchVideoStore videos,
+    ITeamMatchStatsStore teamStats,
     IOptions<PassOptions> passOptions,
     TimeProvider clock) : IQueryHandler<GetMatchQuery, MatchDetailDto>
 {
+    private static readonly StringComparer SpanishNames = StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("es-ES"), true);
+
     public async Task<MatchDetailDto> Handle(GetMatchQuery query, CancellationToken cancellationToken)
     {
         var match = await matches.GetByIdAsync(query.MatchId, cancellationToken)
@@ -66,6 +70,7 @@ internal sealed class GetMatchHandler(
                 ? await licenses.CanAccessSquadAsync(squad, currentUser, cancellationToken)
                 : pass.Sheet && teamLicensed;
             var entries = new List<PerformanceDto>();
+            TeamMatchStatsDto? teamData = null;
 
             if (visible)
             {
@@ -87,8 +92,13 @@ internal sealed class GetMatchHandler(
                     })
                     .OrderByDescending(p => p.Started)
                     .ThenByDescending(p => p.MinutesPlayed)
-                    .ThenBy(p => p.ShirtNumber ?? int.MaxValue)
+                    .ThenBy(p => p.MatchShirtNumber ?? int.MaxValue)
+                    .ThenBy(p => p.PlayerName, SpanishNames)
                     .ToList();
+
+                // Los datos del equipo se ven con el acta; sus notas son del cuerpo técnico y con un pase no salen.
+                if (await teamStats.GetAsync(squad.Id, match.Id, cancellationToken) is { } stats)
+                    teamData = TeamMatchStatsMapper.ToDto(stats) is var data && insider ? data : data with { Notes = null };
             }
 
             var access = insider
@@ -97,7 +107,7 @@ internal sealed class GetMatchHandler(
 
             sheets.Add(new MatchSquadSheetDto(
                 squad.Id, squad.TeamId, teamMap.GetValueOrDefault(squad.TeamId)?.Name ?? "Equipo",
-                squad.Visibility, visible, insider, entries, access));
+                squad.Visibility, visible, insider, entries, access, teamData));
         }
 
         // Quien gestiona uno de los dos equipos (su club o su cuerpo técnico vigente) lo ve como el cuerpo técnico,
