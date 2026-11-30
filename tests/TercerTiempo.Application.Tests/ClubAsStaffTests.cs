@@ -6,6 +6,7 @@ using TercerTiempo.Application.Clubs.ManageTeams;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Passes;
 using TercerTiempo.Application.Performances;
+using TercerTiempo.Application.Squads.GetSquad;
 using TercerTiempo.Application.Squads.MatchSheet;
 using TercerTiempo.Application.Squads.Suspensions;
 using TercerTiempo.Application.Videos;
@@ -25,7 +26,8 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Application.Tests;
 
-// El club es la entidad de la que depende el cuerpo técnico: hace lo mismo que él en las plantillas de sus equipos.
+// El club y las plantillas de sus equipos. Hasta el 30-11-2026 el club hacía de cuerpo técnico (de ahí el nombre); desde
+// entonces abre y consulta la plantilla entera, pero escribir en ella (acta, vídeos...) es solo del cuerpo técnico vigente.
 public class ClubAsStaffTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -75,9 +77,9 @@ public class ClubAsStaffTests
         var before = Match.Schedule(f.Played.SeasonId, 1, f.Team.Id, f.Rival.Id, Now.AddDays(-9), null, null);
         before.RecordResult(0, 1, Now.AddDays(-9).AddHours(2));
         f.Earlier.Add(before);
-        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, player, before, SquadEditor.Club(f.Club), Stats(redCard: true), Now));
+        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, player, before, SquadEditor.Coach(f.Coach.Id), Stats(redCard: true), Now));
 
-        var error = await Assert.ThrowsAsync<DomainException>(() => f.Record(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default));
+        var error = await Assert.ThrowsAsync<DomainException>(() => f.Record(f.CoachUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default));
 
         Assert.Equal(ErrorCode.SheetPlayerSuspended, error.Code);
         Assert.Equal(["Pelayo Fernández", "roja directa en la jornada 1"], error.Args.OfType<string>());
@@ -91,13 +93,13 @@ public class ClubAsStaffTests
         var f = new Fixture();
         var player = f.Squad.ActivePlayers.Single();
         // Su línea se guardó antes de saberse la sanción (la roja llegó luego con el acta del partido anterior).
-        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, player, f.Played, SquadEditor.Club(f.Club), Stats(), Now));
+        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, player, f.Played, SquadEditor.Coach(f.Coach.Id), Stats(), Now));
         var before = Match.Schedule(f.Played.SeasonId, 1, f.Team.Id, f.Rival.Id, Now.AddDays(-9), null, null);
         before.RecordResult(0, 1, Now.AddDays(-9).AddHours(2));
         f.Earlier.Add(before);
-        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, player, before, SquadEditor.Club(f.Club), Stats(redCard: true), Now));
+        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, player, before, SquadEditor.Coach(f.Coach.Id), Stats(redCard: true), Now));
 
-        var sheet = await f.Record(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default);
+        var sheet = await f.Record(f.CoachUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default);
 
         var entry = sheet.Entries.Single();
         Assert.Equal((true, "Roja directa en la jornada 1"), (entry.Suspended, entry.Suspension?.Reason));
@@ -107,18 +109,53 @@ public class ClubAsStaffTests
     private static PerformanceStats Stats(bool redCard = false) => new(true, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, redCard, null);
 
     [Fact]
-    public async Task The_club_records_the_internal_sheet_of_its_team_in_its_own_name()
+    public async Task The_staff_records_the_internal_sheet_in_its_own_name()
     {
         var f = new Fixture();
         var player = f.Squad.ActivePlayers.Single();
 
-        var sheet = await f.Record(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default);
+        var sheet = await f.Record(f.CoachUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default);
 
         Assert.True(sheet.CanEdit);
         var line = Assert.Single(f.Performances);
-        Assert.Equal(f.Club.Id, line.RecordedByClubId);
-        Assert.Null(line.RecordedByCoachId);
+        Assert.Equal(f.Coach.Id, line.RecordedByCoachId);
+        Assert.Null(line.RecordedByClubId);
         Assert.Equal(1, f.Saves);
+    }
+
+    [Fact]
+    public async Task The_club_reads_the_internal_sheet_of_its_team_but_cannot_record_it()
+    {
+        var f = new Fixture();
+        var player = f.Squad.ActivePlayers.Single();
+
+        var error = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            f.Record(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default));
+
+        Assert.Equal(ErrorCode.SquadClubReadOnly, error.Code);
+        Assert.Empty(f.Performances);
+        Assert.Equal(0, f.Saves);
+
+        // Lo que apunta el cuerpo técnico, el club lo ve entero, pero sin poder tocarlo.
+        await f.Record(f.CoachUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(player.Id)]), default);
+        var seen = await f.Sheet(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default);
+
+        Assert.False(seen.CanEdit);
+        Assert.NotNull(Assert.Single(seen.Entries).Performance);
+    }
+
+    [Fact]
+    public async Task The_club_supervises_the_squad_of_its_team_and_only_the_staff_manages_it()
+    {
+        var f = new Fixture();
+
+        var club = await f.GetSquad(f.ClubUser).Handle(new(f.Squad.Id), default);
+        var staff = await f.GetSquad(f.CoachUser).Handle(new(f.Squad.Id), default);
+
+        Assert.Equal((false, true, false), (club.CanManage, club.CanSupervise, club.CanInvitePlayers));
+        Assert.Equal((true, true, true), (staff.CanManage, staff.CanSupervise, staff.CanInvitePlayers));
+        Assert.Equal(["Pelayo Fernández"], club.Players.Select(p => p.FullName));
+        Assert.Equal([f.Coach.Id], club.Staff.Select(s => s.CoachId));
     }
 
     [Fact]
@@ -126,15 +163,15 @@ public class ClubAsStaffTests
     {
         var withoutCallUp = new Fixture();
         var player = withoutCallUp.Squad.ActivePlayers.Single();
-        var plain = await withoutCallUp.Record(withoutCallUp.ClubUser).Handle(new(withoutCallUp.Squad.Id, withoutCallUp.Played.Id, [Line(player.Id)]), default);
+        var plain = await withoutCallUp.Record(withoutCallUp.CoachUser).Handle(new(withoutCallUp.Squad.Id, withoutCallUp.Played.Id, [Line(player.Id)]), default);
 
         var f = new Fixture();
         var called = f.Squad.ActivePlayers.Single();
         var before = f.Played.KickoffAt.AddDays(-1);
-        var callUp = MatchCallUp.Draft(f.Squad, f.Played, SquadEditor.Club(f.Club), before);
+        var callUp = MatchCallUp.Draft(f.Squad, f.Played, SquadEditor.Coach(f.Coach.Id), before);
         callUp.Arrange(f.Squad, 18, new HashSet<Guid> { called.Id }, null, null, null, null, before);
         f.CallUps.Add(callUp);
-        var sheet = await f.Record(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(called.Id)]), default);
+        var sheet = await f.Record(f.CoachUser).Handle(new(f.Squad.Id, f.Played.Id, [Line(called.Id)]), default);
 
         Assert.False(plain.HasCallUp);
         Assert.False(Assert.Single(plain.Entries).CalledUp);
@@ -153,7 +190,7 @@ public class ClubAsStaffTests
         var error = await Assert.ThrowsAsync<ForbiddenException>(() =>
             f.Record(new User(ClubId: other.Id, UserId: other.UserId)).Handle(new(f.Squad.Id, f.Played.Id, [Line(f.Squad.ActivePlayers.Single().Id)]), default));
 
-        Assert.Equal(ErrorCode.SquadManagersOnly, error.Code);
+        Assert.Equal(ErrorCode.SquadStaffOnly, error.Code);
         Assert.Empty(f.Performances);
     }
 
@@ -163,9 +200,21 @@ public class ClubAsStaffTests
         var f = new Fixture();
 
         var error = await Assert.ThrowsAsync<ConflictException>(() =>
-            f.BeginUpload().Handle(new(f.Squad.Id, f.Upcoming.Id, VideoPart.Full, "partido.mp4", "video/mp4", 1_000_000), default));
+            f.BeginUpload(f.CoachUser).Handle(new(f.Squad.Id, f.Upcoming.Id, VideoPart.Full, "partido.mp4", "video/mp4", 1_000_000), default));
 
         Assert.Equal(ErrorCode.VideoMatchNotPlayed, error.Code);
+        Assert.Equal(0, f.Saves);
+    }
+
+    [Fact]
+    public async Task The_club_cannot_upload_the_video_of_its_team()
+    {
+        var f = new Fixture();
+
+        var error = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            f.BeginUpload(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, VideoPart.Full, "partido.mp4", "video/mp4", 1_000_000), default));
+
+        Assert.Equal(ErrorCode.SquadClubReadOnly, error.Code);
         Assert.Equal(0, f.Saves);
     }
 
@@ -190,7 +239,7 @@ public class ClubAsStaffTests
 
         var error = await Assert.ThrowsAsync<ForbiddenException>(() =>
             f.Record(admin).Handle(new(f.Squad.Id, f.Played.Id, [Line(f.Squad.ActivePlayers.Single().Id)]), default));
-        Assert.Equal(ErrorCode.SquadManagersOnly, error.Code);
+        Assert.Equal(ErrorCode.SquadStaffOnly, error.Code);
         Assert.Empty(f.Performances);
     }
 
@@ -217,6 +266,7 @@ public class ClubAsStaffTests
     private sealed class Fixture
     {
         public Club Club { get; } = Club.Register(Guid.NewGuid(), "CD Vallobín", Now);
+        public Coach Coach { get; } = Coach.Register(Guid.NewGuid(), "Abel Pablo", Now);
         public List<Club> OtherClubs { get; } = [];
         public Team Team { get; } = Team.Create("CD Vallobín", "VAL", null);
         public Team Rival { get; } = Team.Create("Real Titánico", "TIT", null);
@@ -229,6 +279,7 @@ public class ClubAsStaffTests
         public List<MatchCallUp> CallUps { get; } = [];
         public List<Match> Earlier { get; } = [];
         public User ClubUser => new(ClubId: Club.Id, UserId: Club.UserId);
+        public User CoachUser => new(CoachId: Coach.Id, UserId: Coach.UserId);
         public int Saves { get; private set; }
         private readonly Season _season;
         private readonly RosterEntry _rosterEntry;
@@ -251,6 +302,7 @@ public class ClubAsStaffTests
             {
                 var squad = Squad.Open(Team.Id, _season.Id, Now);
                 squad.AddPlayer(_rosterEntry.FullName, _rosterEntry.Position, 9, _rosterEntry.Id, Now);
+                squad.AddStaff(Coach.Id, StaffRole.HeadCoach, Now);
                 Squads.Add(squad);
             }
         }
@@ -264,7 +316,18 @@ public class ClubAsStaffTests
         });
         private IClubStore Clubs => Stub<IClubStore>((_, args) =>
             Task.FromResult(OtherClubs.Append(Club).FirstOrDefault(c => c.Id == (Guid)args![0]! || c.UserId == (Guid)args[0]!)));
-        private ICoachStore Coaches => Stub<ICoachStore>((method, _) => throw new NotSupportedException(method));
+        private ICoachStore Coaches => Stub<ICoachStore>((method, args) => method switch
+        {
+            nameof(ICoachStore.GetByUserIdAsync) => Task.FromResult((Guid)args![0]! == Coach.UserId ? Coach : null),
+            nameof(ICoachStore.GetByIdAsync) => Task.FromResult((Guid)args![0]! == Coach.Id ? Coach : null),
+            nameof(ICoachStore.GetByIdsAsync) => Task.FromResult<IReadOnlyList<Coach>>(((IEnumerable<Guid>)args![0]!).Contains(Coach.Id) ? [Coach] : []),
+            _ => throw new NotSupportedException(method),
+        });
+        private IInjuryStore Injuries => Stub<IInjuryStore>((method, _) => method switch
+        {
+            nameof(IInjuryStore.GetBySquadAsync) => Task.FromResult<IReadOnlyList<PlayerInjury>>([]),
+            _ => throw new NotSupportedException(method),
+        });
         private IMatchStore Matches => Stub<IMatchStore>((method, args) => method switch
         {
             nameof(IMatchStore.GetByIdAsync) => Task.FromResult(new[] { Played, Upcoming }.Concat(Earlier).FirstOrDefault(m => m.Id == (Guid)args![0]!)),
@@ -317,8 +380,14 @@ public class ClubAsStaffTests
                 new MatchSheetWriter(PerformanceStore, TeamStats, new OfficialSheetRatings(SquadStore, Matches, NoSheets, PerformanceStore), Suspensions), Unit, CallUpStore,
                 Suspensions, NoSheets, TimeProvider.System);
 
-        public BeginVideoUploadHandler BeginUpload() =>
-            new(ClubUser, Coaches, Clubs, SquadStore, Matches,
+        public GetMatchSheetHandler Sheet(ICurrentUser user) =>
+            new(user, SquadStore, Matches, Teams, Competitions, Players, PerformanceStore, TeamStats, Clubs, CallUpStore, Suspensions, NoSheets, TimeProvider.System);
+
+        public GetSquadHandler GetSquad(ICurrentUser user) =>
+            new(user, SquadStore, Coaches, Players, Teams, Competitions, Injuries, Clubs, TimeProvider.System);
+
+        public BeginVideoUploadHandler BeginUpload(ICurrentUser user) =>
+            new(user, Coaches, Clubs, SquadStore, Matches,
                 Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoStorage>((method, _) => throw new NotSupportedException(method)),

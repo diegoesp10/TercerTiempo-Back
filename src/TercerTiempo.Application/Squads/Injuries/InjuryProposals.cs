@@ -280,7 +280,7 @@ internal sealed class DismissInjuryProposalHandler(
 {
     public async Task<IReadOnlyList<InjuryProposalDto>> Handle(DismissInjuryProposalCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var proposal = await InjuryProposalAccess.PendingOfAsync(squad, command.ProposalId, proposals, cancellationToken);
 
         var editor = await Resolvers.CurrentEditorAsync(currentUser, coaches, clubs, cancellationToken);

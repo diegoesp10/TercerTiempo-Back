@@ -191,6 +191,7 @@ public static class DependencyInjection
         services.AddScoped<TercerTiempo.Domain.Passes.IClubPayoutAccountStore, ClubPayoutAccountStore>();
         services.AddScoped<TercerTiempo.Domain.Passes.IClubPayoutStore, ClubPayoutStore>();
         services.AddScoped<TercerTiempo.Domain.Passes.IPassTransactionStore, PassTransactionStore>();
+        services.AddScoped<TercerTiempo.Domain.Attendance.IMatchAttendanceStore, MatchAttendanceStore>();
         services.AddScoped<ILicenseStore, LicenseStore>();
         services.AddScoped<TercerTiempo.Domain.Alerts.IAlertStore, TercerTiempo.Infrastructure.Alerts.AlertStore>();
         services.AddScoped<TercerTiempo.Domain.Referees.IRefereeStore, TercerTiempo.Infrastructure.Referees.RefereeStore>();

@@ -85,7 +85,7 @@ internal static class PlayerEndpoints
             .WithName("SuggestPerformance")
             .RequireLicense(LicenseScope.Player)
             .WithSummary("Sugerir mi línea del acta de un partido")
-            .WithDescription("El jugador propone corregir su línea (o crearla si el cuerpo técnico no la registró) con un mensaje. La decide su club o su cuerpo técnico; solo puede haber una pendiente por partido.")
+            .WithDescription("El jugador propone corregir su línea (o crearla si el cuerpo técnico no la registró) con un mensaje. La decide su cuerpo técnico vigente; solo puede haber una pendiente por partido.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)

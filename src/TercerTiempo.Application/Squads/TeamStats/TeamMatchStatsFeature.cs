@@ -196,7 +196,7 @@ internal sealed class RecordTeamMatchStatsHandler(
 {
     public async Task<TeamMatchStatsDto> Handle(RecordTeamMatchStatsCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var editor = await Resolvers.CurrentEditorAsync(currentUser, coaches, clubs, cancellationToken);
 
         var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)

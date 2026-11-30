@@ -44,7 +44,7 @@ internal sealed class UpdateSquadPlayerHandler(
 {
     public async Task<SquadPlayerDto> Handle(UpdateSquadPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
 
         var previousPosition = squad.GetPlayer(command.SquadPlayerId).Position;
         squad.UpdatePlayer(command.SquadPlayerId, command.FullName, command.Position!.Value, command.ShirtNumber);

@@ -76,6 +76,21 @@ internal static class Resolvers
         return squad;
     }
 
+    // Para escribir en la plantilla (fichas, actas, agenda, convocatorias, lesiones, vídeos...): solo el cuerpo técnico
+    // vigente. El club la consulta, pero no la lleva.
+    public static async Task<Squad> SquadForStaffAsync(
+        ISquadStore squads, ICurrentUser currentUser, IClubStore clubs, Guid squadId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (!currentUser.IsAuthenticated) throw new UnauthenticatedException();
+        var squad = await squads.GetByIdAsync(squadId, cancellationToken)
+            ?? throw new NotFoundException(ErrorCode.SquadNotFound, squadId);
+        if (!SquadAccess.IsStaff(squad, currentUser, clock))
+            throw new ForbiddenException(await SquadAccess.IsClubOfAsync(squad, currentUser, clubs, cancellationToken)
+                ? ErrorCode.SquadClubReadOnly
+                : ErrorCode.SquadStaffOnly);
+        return squad;
+    }
+
     public static async Task<(Competition Competition, Season Season)> SeasonOfSquadAsync(
         ICompetitionStore competitions, Squad squad, CancellationToken cancellationToken) =>
         await SeasonByIdAsync(competitions, squad.SeasonId, cancellationToken);

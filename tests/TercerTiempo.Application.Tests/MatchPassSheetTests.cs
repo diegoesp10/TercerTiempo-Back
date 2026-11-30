@@ -186,7 +186,9 @@ public class MatchPassSheetTests
             Squad = Squad.Open(Team.Id, season.Id, Now);
             var forward = Squad.AddPlayer("Pelayo Fernández", Position.Forward, null, null, Now);
             var defender = Squad.AddPlayer("Aldo Fabián", Position.Defender, null, null, Now);
-            var editor = SquadEditor.Club(Club);
+            var coachId = Guid.NewGuid();
+            Squad.AddStaff(coachId, StaffRole.HeadCoach, Now);
+            var editor = SquadEditor.Coach(coachId);
             var starter = PlayerMatchPerformance.Record(Squad, forward, Played, editor,
                 new(true, 90, 1, 1, 3, 2, 0, 3, 1, 0, 1, false, "Se cansa al final", Fouls: 2, BallLosses: 4, Recoveries: 6,
                     PassesCompleted: 11, PassesAttempted: 14, Clearances: 2), Now);
@@ -199,9 +201,11 @@ public class MatchPassSheetTests
 
             RivalSquad = Squad.Open(Rival.Id, season.Id, Now);
             var rivalPlayer = RivalSquad.AddPlayer("Hugo Ruano", Position.Midfielder, null, null, Now);
-            _performances.Add(PlayerMatchPerformance.Record(RivalSquad, rivalPlayer, Played, SquadEditor.Club(RivalClub),
+            var rivalCoachId = Guid.NewGuid();
+            RivalSquad.AddStaff(rivalCoachId, StaffRole.HeadCoach, Now);
+            _performances.Add(PlayerMatchPerformance.Record(RivalSquad, rivalPlayer, Played, SquadEditor.Coach(rivalCoachId),
                 new(true, 90, 1, 0, 2, 1, 0, 0, 0, 0, 0, false, null), Now));
-            _teamStats.Add(TeamMatchStats.Record(RivalSquad, Played, SquadEditor.Club(RivalClub),
+            _teamStats.Add(TeamMatchStats.Record(RivalSquad, Played, SquadEditor.Coach(rivalCoachId),
                 new(45, 3, 7, 9, 12, 4, 5, 1, 2, 13, 10, 0, 1, null), Now));
         }
 

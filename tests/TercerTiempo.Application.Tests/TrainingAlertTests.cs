@@ -267,7 +267,7 @@ public class TrainingAlertTests
         var callUp = await Assert.ThrowsAsync<ForbiddenException>(() => f.SaveCallUp(f.NelUser).Handle(new(f.Squad.Id, f.Upcoming.Id, [f.Pelayo.Id], null, null, null, null, true), default));
 
         Assert.Equal(ErrorCode.SquadPrivate, absence.Code);
-        Assert.Equal(ErrorCode.SquadManagersOnly, callUp.Code);
+        Assert.Equal(ErrorCode.SquadStaffOnly, callUp.Code);
         // Solo las citaciones a entrenar del Plan: ni ausencia ni convocatoria.
         Assert.All(f.Alerts, a => Assert.Equal(AlertKind.TrainingCall, a.Kind));
     }

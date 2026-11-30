@@ -44,7 +44,7 @@ internal sealed class SetSquadCallUpSizeHandler(
 {
     public async Task<SquadDetailDto> Handle(SetSquadCallUpSizeCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
 
         squad.SetCallUpSize(command.Size);
         await unitOfWork.SaveChangesAsync(cancellationToken);

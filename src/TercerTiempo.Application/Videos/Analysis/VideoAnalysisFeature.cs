@@ -24,8 +24,8 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Application.Videos.Analysis;
 
-// Quién ve la propuesta del vídeo: los mismos que escriben el acta interna (el club propietario y el cuerpo técnico
-// vigente) y el administrador, que solo mira.
+// Quién ve la propuesta del vídeo: el cuerpo técnico vigente, que es quien escribe el acta interna, y el club propietario
+// y el administrador, que solo la consultan.
 internal sealed class VideoAnalysisReader(
     ICurrentUser currentUser,
     ISquadStore squads,
@@ -46,8 +46,13 @@ internal sealed class VideoAnalysisReader(
 
         var squad = await squads.GetByIdAsync(squadId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.SquadNotFound, squadId);
-        var manager = await SquadAccess.IsManagerAsync(squad, currentUser, clock, clubs, cancellationToken);
-        if (!manager && (managersOnly || !currentUser.IsAdmin))
+        // Pedir, repetir o volcar el análisis es del cuerpo técnico; el club y el administrador lo consultan.
+        var manager = SquadAccess.IsStaff(squad, currentUser, clock);
+        if (managersOnly && !manager)
+            throw new ForbiddenException(await SquadAccess.IsClubOfAsync(squad, currentUser, clubs, cancellationToken)
+                ? ErrorCode.SquadClubReadOnly
+                : ErrorCode.SquadStaffOnly);
+        if (!manager && !currentUser.IsAdmin && !await SquadAccess.IsManagerAsync(squad, currentUser, clock, clubs, cancellationToken))
             throw new ForbiddenException(ErrorCode.SquadManagersOnly);
 
         var match = await matches.GetByIdAsync(matchId, cancellationToken)

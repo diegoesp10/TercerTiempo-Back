@@ -258,9 +258,11 @@ public static class ErrorCatalog
         (ErrorCode.InviteCodeNotFound, "El código de invitación no es válido o ya se ha utilizado. Pide un código personal a tu club o entrenador."),
         (ErrorCode.PlayerInviteChanged, "La invitación ha cambiado o ya se ha utilizado. Pide un código nuevo a tu club o entrenador."),
         (ErrorCode.SquadManagersOnly, "Solo el club propietario o el cuerpo técnico vigente pueden realizar esta acción."),
+        (ErrorCode.SquadStaffOnly, "Solo el cuerpo técnico vigente de la plantilla puede hacer esto."),
+        (ErrorCode.SquadClubReadOnly, "El club consulta la plantilla, pero la lleva su cuerpo técnico: esto lo hace él."),
         (ErrorCode.VideoManagerRequired, "El vídeo debe tener como responsable un club o un técnico."),
 
-        (ErrorCode.SheetStaffOnly, "Solo el club o el cuerpo técnico vigente de la plantilla pueden registrar el acta."),
+        (ErrorCode.SheetStaffOnly, "Solo el cuerpo técnico vigente de la plantilla puede registrar el acta."),
         (ErrorCode.SheetMatchOtherSeason, "El partido no pertenece a la temporada de esta plantilla."),
         (ErrorCode.SheetTeamNotInvolved, "El equipo de la plantilla no participa en este partido."),
         (ErrorCode.SheetMatchNotPlayed, "Solo se puede registrar el acta de partidos ya disputados."),
@@ -400,6 +402,8 @@ public static class ErrorCatalog
         (ErrorCode.PayoutAccountRestricted, "La pasarela de pagos necesita más datos de la cuenta de cobro del club: complétalos para poder cobrar."),
         (ErrorCode.PayoutBelowMinimum, "Se puede cobrar a partir de {0}; ahora hay {1} acumulados."),
         (ErrorCode.PayoutRejected, "La pasarela de pagos no ha aceptado el cobro ({0}): el importe sigue en el saldo del club."),
+        (ErrorCode.AttendanceDuplicateTicket, "Hay dos tipos de entrada con el mismo nombre: júntalos en una línea o cámbiale el nombre a uno."),
+        (ErrorCode.AttendanceMatchNotStarted, "La taquilla se apunta cuando el partido ya ha empezado, y nunca la de un partido cancelado."),
     ];
 
     private static readonly Dictionary<string, string> Defaults = Spanish.ToDictionary(e => e.Code, e => e.Message);

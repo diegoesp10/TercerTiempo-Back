@@ -268,6 +268,8 @@ public static class ErrorCode
     public const string InviteCodeNotFound = "invite_code.not_found";
     public const string PlayerInviteChanged = "player.invite_changed";
     public const string SquadManagersOnly = "squad.managers_only";
+    public const string SquadStaffOnly = "squad.staff_only";
+    public const string SquadClubReadOnly = "squad.club_read_only";
     public const string VideoManagerRequired = "video.manager_required";
 
     // Acta interna
@@ -414,4 +416,8 @@ public static class ErrorCode
     public const string PayoutAccountRestricted = "payout.account_restricted";
     public const string PayoutBelowMinimum = "payout.below_minimum";
     public const string PayoutRejected = "payout.rejected";
+
+    // Taquilla del club
+    public const string AttendanceDuplicateTicket = "attendance.duplicate_ticket";
+    public const string AttendanceMatchNotStarted = "attendance.match_not_started";
 }

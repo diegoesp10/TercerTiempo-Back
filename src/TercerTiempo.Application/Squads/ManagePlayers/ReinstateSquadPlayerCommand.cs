@@ -31,7 +31,7 @@ internal sealed class ReinstateSquadPlayerHandler(
 {
     public async Task<SquadPlayerDto> Handle(ReinstateSquadPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var entry = squad.GetPlayer(command.SquadPlayerId);
 
         if (!entry.IsActive && entry.PlayerId is { } playerId

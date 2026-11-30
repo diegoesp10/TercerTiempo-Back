@@ -3,26 +3,23 @@ using TercerTiempo.Domain.Common;
 
 namespace TercerTiempo.Domain.Squads;
 
-// Quien escribe en los datos internos de una plantilla: un técnico vigente o el club que gestiona el equipo, que es la
-// entidad de la que depende el cuerpo técnico y puede hacer todo lo que hace él.
+// Quien escribe en los datos internos de una plantilla: solo un técnico vigente. Hasta el 30-11-2026 también el club del
+// equipo; desde entonces el club consulta la plantilla y no la lleva (lo que apuntó antes conserva su RecordedByClubId).
 public sealed class SquadEditor
 {
-    private readonly IReadOnlySet<Guid> _clubTeams;
-
     public Guid? CoachId { get; }
     public Guid? ClubId { get; }
 
-    private SquadEditor(Guid? coachId, Guid? clubId, IReadOnlySet<Guid> clubTeams)
+    private SquadEditor(Guid? coachId, Guid? clubId)
     {
         CoachId = coachId;
         ClubId = clubId;
-        _clubTeams = clubTeams;
     }
 
-    public static SquadEditor Coach(Guid coachId) => new(Guard.NotEmpty(coachId, nameof(coachId)), null, new HashSet<Guid>());
+    public static SquadEditor Coach(Guid coachId) => new(Guard.NotEmpty(coachId, nameof(coachId)), null);
 
-    public static SquadEditor Club(Club club) => new(null, club.Id, club.Teams.Select(t => t.TeamId).ToHashSet());
+    public static SquadEditor Club(Club club) => new(null, club.Id);
 
     public bool CanEdit(Squad squad, DateOnly today) =>
-        CoachId is { } coachId ? squad.IsStaff(coachId, today) : _clubTeams.Contains(squad.TeamId);
+        CoachId is { } coachId && squad.IsStaff(coachId, today);
 }

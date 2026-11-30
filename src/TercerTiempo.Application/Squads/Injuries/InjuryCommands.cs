@@ -269,7 +269,7 @@ internal sealed class RecordInjuryHandler(
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(RecordInjuryCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var player = squad.ActivePlayers.FirstOrDefault(p => p.Id == command.SquadPlayerId)
             ?? throw new NotFoundException(ErrorCode.SquadPlayerNotFound, command.SquadPlayerId);
         var proposal = command.ProposalId is { } proposalId
@@ -321,7 +321,7 @@ internal sealed class UpdateInjuryHandler(
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(UpdateInjuryCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var injury = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
         InjuryAccess.EnsurePlayerInSquad(squad, injury);
         injury.EnsureNotContinued();
@@ -352,7 +352,7 @@ internal sealed class CloseInjuryHandler(ICurrentUser currentUser, ISquadStore s
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(CloseInjuryCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var injury = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
         InjuryAccess.EnsurePlayerInSquad(squad, injury);
         injury.EnsureNotContinued();
@@ -371,7 +371,7 @@ internal sealed class ReopenInjuryHandler(ICurrentUser currentUser, ISquadStore 
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(ReopenInjuryCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var injury = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
         InjuryAccess.EnsurePlayerInSquad(squad, injury);
         injury.EnsureNotContinued();
@@ -398,7 +398,7 @@ internal sealed class RecordRelapseHandler(
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(RecordRelapseCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var previous = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
         InjuryAccess.EnsurePlayerInSquad(squad, previous);
         previous.EnsureNotContinued();
@@ -438,7 +438,7 @@ internal sealed class DeleteInjuryHandler(
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(DeleteInjuryCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var injury = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
 
         var attached = await documents.GetByInjuryIdsAsync([injury.Id], cancellationToken);

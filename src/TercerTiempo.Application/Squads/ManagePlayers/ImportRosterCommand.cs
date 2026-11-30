@@ -38,7 +38,7 @@ internal sealed class ImportRosterHandler(
 {
     public async Task<SquadDetailDto> Handle(ImportRosterCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var completed = SquadOpening.ImportRoster(squad, await teams.GetRosterAsync(squad.TeamId, squad.SeasonId, cancellationToken), clock.GetUtcNow());
         await SquadRosterReconciliation.RecalculateRatingsAsync(squad, completed, performances, matches, cancellationToken);
         await carryOver.IntoAsync(squad, cancellationToken);

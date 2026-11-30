@@ -34,7 +34,9 @@ public sealed record SquadDetailDto(
     [property: System.ComponentModel.Description("Los que estuvieron y causaron baja (leftOn), los últimos primero: se consultan, pero ya no entran en nada nuevo.")]
     IReadOnlyList<SquadPlayerDto> LeftPlayers,
     [property: System.ComponentModel.Description("A cuántos se convoca siempre; null: se pregunta en cada convocatoria.")]
-    int? CallUpSize = null);
+    int? CallUpSize = null,
+    [property: System.ComponentModel.Description("Quien mira ve todo lo del cuerpo técnico (agenda, convocatorias, lesiones, notas): el cuerpo técnico vigente o, solo para consultar, el club del equipo. Cambiar algo es CanManage, solo del cuerpo técnico.")]
+    bool CanSupervise = false);
 
 public sealed record SquadStaffDto(Guid CoachId, string DisplayName, StaffRole Role, DateTimeOffset JoinedAt, DateOnly? ValidUntil, string? PhotoUrl = null);
 

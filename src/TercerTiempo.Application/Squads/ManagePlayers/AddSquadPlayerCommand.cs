@@ -41,7 +41,7 @@ internal sealed class AddSquadPlayerHandler(
 {
     public async Task<SquadPlayerDto> Handle(AddSquadPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
 
         var player = squad.AddPlayer(command.FullName, command.Position, command.ShirtNumber, null, clock.GetUtcNow());
         // Si viene de la temporada anterior del club con una lesión abierta, la trae.

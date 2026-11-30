@@ -138,6 +138,11 @@ public class InjuryCarryOverTests
         await f.CarryOver.AllAsync(default);
         var next = f.Injuries.Single(i => i.ContinuesInjuryId == old.Id);
 
+        // El club las consulta, pero el alta la da el cuerpo técnico.
+        var club = await Assert.ThrowsAsync<ForbiddenException>(() => f.Close(f.ClubUser).Handle(new CloseInjuryCommand(f.Squad.Id, next.Id, Today), default));
+        Assert.Equal(ErrorCode.SquadClubReadOnly, club.Code);
+        Assert.Null(next.ReturnedOn);
+
         var close = await Assert.ThrowsAsync<DomainException>(() => f.Close().Handle(new CloseInjuryCommand(f.LastSquad.Id, old.Id, Today), default));
         Assert.Equal(ErrorCode.InjuryContinued, close.Code);
         var reopen = await Assert.ThrowsAsync<DomainException>(() => f.Reopen().Handle(new ReopenInjuryCommand(f.LastSquad.Id, old.Id), default));
@@ -194,6 +199,9 @@ public class InjuryCarryOverTests
         public List<PlayerInjury> Injuries { get; } = [];
 
         public ICurrentUser ClubUser => new Account(ClubId: Club.Id, UserId: Club.UserId, Type: AccountType.Club);
+        // El cuerpo técnico de las dos temporadas: el que da el alta o borra un parte (el club solo los consulta).
+        public Guid CoachId { get; } = Guid.NewGuid();
+        public ICurrentUser StaffUser => new Account(CoachId: CoachId, UserId: Guid.NewGuid(), Type: AccountType.Coach);
 
         public Fixture()
         {
@@ -205,10 +213,12 @@ public class InjuryCarryOverTests
             Club.AddTeam(BTeam.Id, Now);
 
             Squad = Open(Team, This);
+            Squad.AddStaff(CoachId, StaffRole.HeadCoach, Now);
             Pelayo = Squad.AddPlayer("Pelayo Fernández", Position.Forward, null, null, Now);
             Squad.LinkPlayer(Pelayo.Id, Guid.NewGuid());
             // La temporada pasada no tenía cuenta: se le encuentra por el nombre en el mismo equipo.
             LastSquad = Open(Team, Last);
+            LastSquad.AddStaff(CoachId, StaffRole.HeadCoach, Now.AddYears(-1));
             PelayoThen = LastSquad.AddPlayer("Pelayo Fernández", Position.Forward, null, null, Now.AddYears(-1));
         }
 
@@ -228,7 +238,7 @@ public class InjuryCarryOverTests
         public PlayerInjury Injure(Squad squad, SquadPlayer player, DateOnly startedOn, DateOnly? expected, DateOnly? returnedOn = null)
         {
             var reportedAt = new DateTimeOffset(startedOn.ToDateTime(new TimeOnly(10, 0)), TimeSpan.Zero);
-            var injury = PlayerInjury.Create(squad, player, SquadEditor.Club(Club), TestInjuryTypes.Of(InjuryTypeCodes.AnkleSprain), null, startedOn, expected, reportedAt);
+            var injury = PlayerInjury.Create(squad, player, SquadEditor.Coach(CoachId), TestInjuryTypes.Of(InjuryTypeCodes.AnkleSprain), null, startedOn, expected, reportedAt);
             if (returnedOn is { } day) injury.Close(day, reportedAt.AddDays(day.DayNumber - startedOn.DayNumber));
             Injuries.Add(injury);
             return injury;
@@ -236,9 +246,9 @@ public class InjuryCarryOverTests
 
         public InjuryCarryOver CarryOver => new(SquadStore, Clubs, InjuryStore, Competitions, Years, Clock);
         public GetPlayerInjuryHistoryHandler History() => new(ClubUser, SquadStore, Clubs, InjuryStore, DocumentStore, Teams, Competitions, Clock);
-        public CloseInjuryHandler Close() => new(ClubUser, SquadStore, Clubs, InjuryStore, DocumentStore, Unit, Clock);
-        public ReopenInjuryHandler Reopen() => new(ClubUser, SquadStore, Clubs, InjuryStore, DocumentStore, Unit, Clock);
-        public DeleteInjuryHandler Delete() => new(ClubUser, SquadStore, Clubs, InjuryStore, DocumentStore, Storage, ProposalStore, Unit, Clock);
+        public CloseInjuryHandler Close(ICurrentUser? user = null) => new(user ?? StaffUser, SquadStore, Clubs, InjuryStore, DocumentStore, Unit, Clock);
+        public ReopenInjuryHandler Reopen() => new(StaffUser, SquadStore, Clubs, InjuryStore, DocumentStore, Unit, Clock);
+        public DeleteInjuryHandler Delete() => new(StaffUser, SquadStore, Clubs, InjuryStore, DocumentStore, Storage, ProposalStore, Unit, Clock);
 
         // Sin propuestas de las crónicas: ninguna lesión vino de una.
         private static IInjuryProposalStore ProposalStore => Stub<IInjuryProposalStore>((method, _) => method switch

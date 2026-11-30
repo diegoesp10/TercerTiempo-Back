@@ -78,7 +78,7 @@ internal sealed class UploadInjuryDocumentHandler(
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(UploadInjuryDocumentCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var injury = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
         InjuryAccess.EnsurePlayerInSquad(squad, injury);
         injury.EnsureNotContinued();
@@ -129,7 +129,7 @@ internal sealed class DeleteInjuryDocumentHandler(
 {
     public async Task<IReadOnlyList<InjuryDto>> Handle(DeleteInjuryDocumentCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var injury = await InjuryAccess.InjuryOfAsync(squad, command.InjuryId, injuries, cancellationToken);
         var document = await InjuryDocuments.OfAsync(injury, command.DocumentId, documents, cancellationToken);
 

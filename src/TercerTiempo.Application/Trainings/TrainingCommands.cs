@@ -218,7 +218,13 @@ internal static class TrainingAccess
     public static Guid? ViewerEntry(Squad squad, ICurrentUser user) =>
         user.PlayerId is { } playerId ? squad.PlayerEntryOf(playerId)?.Id : null;
 
+    // Preparar la agenda (sesiones, ejercicios, asistencia, convocatorias) es solo del cuerpo técnico vigente.
     public static Task<bool> CanEditAsync(Squad squad, ICurrentUser user, TimeProvider clock, IClubStore clubs, CancellationToken cancellationToken) =>
+        Task.FromResult(SquadAccess.IsStaff(squad, user, clock));
+
+    // Ver lo que ve el cuerpo técnico (borradores, motivos de las faltas, quién ha visto la convocatoria): él y el club del
+    // equipo, que lo consulta sin poder cambiarlo.
+    public static Task<bool> SeesAllAsync(Squad squad, ICurrentUser user, TimeProvider clock, IClubStore clubs, CancellationToken cancellationToken) =>
         SquadAccess.IsManagerAsync(squad, user, clock, clubs, cancellationToken);
 
     // El enlace a la biblioteca solo vale para ejercicios de esta plantilla: un id de otra se descarta y el ejercicio se
@@ -242,7 +248,8 @@ internal static class TrainingAccess
             ? (await trials.GetBySquadAsync(squad.Id, cancellationToken)).ToDictionary(t => t.Id)
             : new Dictionary<Guid, TrialPlayer>();
         var injuryView = await InjuryView.LoadAsync(squad, user, clock, clubs, injuries, cancellationToken);
-        return TrainingMapper.ToDto(session, squad, trialMap, await CanEditAsync(squad, user, clock, clubs, cancellationToken), ViewerEntry(squad, user), clock.GetUtcNow(), injuryView);
+        return TrainingMapper.ToDto(session, squad, trialMap, await CanEditAsync(squad, user, clock, clubs, cancellationToken), ViewerEntry(squad, user), clock.GetUtcNow(), injuryView,
+            await SeesAllAsync(squad, user, clock, clubs, cancellationToken));
     }
 
     // Un lesionado ese día no entrena: ni se le pasa lista ni puede avisar de que falta.
@@ -318,7 +325,7 @@ internal sealed class CreateExerciseHandler(ICurrentUser currentUser, ISquadStor
 {
     public async Task<IReadOnlyList<ExerciseDto>> Handle(CreateExerciseCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var editor = await Resolvers.CurrentEditorAsync(currentUser, coaches, clubs, cancellationToken);
         exercises.Add(Exercise.Create(squad, editor, command.Name, command.Type, command.DurationMinutes, command.Description, command.Material, clock.GetUtcNow()));
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -331,7 +338,7 @@ internal sealed class UpdateExerciseHandler(ICurrentUser currentUser, ISquadStor
 {
     public async Task<IReadOnlyList<ExerciseDto>> Handle(UpdateExerciseCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var exercise = await exercises.GetByIdAsync(command.ExerciseId, cancellationToken);
         if (exercise is null || exercise.SquadId != squad.Id)
             throw new NotFoundException(ErrorCode.ExerciseNotFound, command.ExerciseId);
@@ -347,7 +354,7 @@ internal sealed class DeleteExerciseHandler(ICurrentUser currentUser, ISquadStor
 {
     public async Task<IReadOnlyList<ExerciseDto>> Handle(DeleteExerciseCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var exercise = await exercises.GetByIdAsync(command.ExerciseId, cancellationToken);
         if (exercise is null || exercise.SquadId != squad.Id)
             throw new NotFoundException(ErrorCode.ExerciseNotFound, command.ExerciseId);
@@ -395,7 +402,7 @@ internal sealed class PlanTrainingHandler(
 {
     public async Task<IReadOnlyList<TrainingSummaryDto>> Handle(PlanTrainingCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var editor = await Resolvers.CurrentEditorAsync(currentUser, coaches, clubs, cancellationToken);
         var now = clock.GetUtcNow();
         var drafts = await TrainingAccess.DraftsAsync(command.Items, squad.Id, exercises, cancellationToken);
@@ -429,7 +436,7 @@ internal sealed class UpdateTrainingHandler(
 {
     public async Task<TrainingSessionDto> Handle(UpdateTrainingCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var session = await TrainingAccess.SessionOfAsync(squad, command.SessionId, trainings, cancellationToken);
         var now = clock.GetUtcNow();
         var (previousStart, previousLocation) = (session.StartsAt, session.Location);
@@ -450,7 +457,7 @@ internal sealed class SetTrainingItemsHandler(ICurrentUser currentUser, ISquadSt
 {
     public async Task<TrainingSessionDto> Handle(SetTrainingItemsCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var session = await TrainingAccess.SessionOfAsync(squad, command.SessionId, trainings, cancellationToken);
         session.ReplaceItems(await TrainingAccess.DraftsAsync(command.Items, squad.Id, exercises, cancellationToken), clock.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -463,7 +470,7 @@ internal sealed class SetAttendanceHandler(ICurrentUser currentUser, ISquadStore
 {
     public async Task<TrainingSessionDto> Handle(SetAttendanceCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var session = await TrainingAccess.SessionOfAsync(squad, command.SessionId, trainings, cancellationToken);
         var now = clock.GetUtcNow();
         session.EnsureAttendanceFor(squad.ActivePlayers, now);
@@ -496,7 +503,7 @@ internal sealed class DeleteTrainingHandler(
 {
     public async Task<bool> Handle(DeleteTrainingCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var session = await TrainingAccess.SessionOfAsync(squad, command.SessionId, trainings, cancellationToken);
 
         // Se borra de una en una y solo lo que no ha acabado: lo ya entrenado es historia (y cuenta en la asistencia).

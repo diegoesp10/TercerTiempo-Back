@@ -21,7 +21,7 @@ internal static class TrainingEndpoints
     private static void MapSquad(IEndpointRouteBuilder app)
     {
         // Todo lo de una plantilla pasa por la puerta de licencias del equipo. Lo ven el club, el cuerpo técnico y los
-        // jugadores vinculados; lo preparan el club y el cuerpo técnico vigente.
+        // jugadores vinculados; lo prepara el cuerpo técnico vigente (el club, desde el 30-11-2026, solo lo consulta).
         var group = app.MapGroup("/api/squads").WithTags("Entrenamientos").RequireAuthorization().RequireLicense(LicenseScope.Squad);
 
         group.MapGet("/{squadId:guid}/exercises", (Guid squadId, ITrainingsRepository trainings, CancellationToken ct) => trainings.ListExercisesAsync(squadId, ct))

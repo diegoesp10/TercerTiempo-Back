@@ -77,7 +77,7 @@ internal sealed class GetSquadAgendaHandler(
         if (inRange.Count > 0)
         {
             var teamMap = (await teams.GetByIdsAsync(inRange.SelectMany(m => new[] { m.HomeTeamId, m.AwayTeamId }).Distinct(), cancellationToken)).ToDictionary(t => t.Id);
-            var manager = await TrainingAccess.CanEditAsync(squad, currentUser, clock, clubs, cancellationToken);
+            var manager = await TrainingAccess.SeesAllAsync(squad, currentUser, clock, clubs, cancellationToken);
             // Solo las convocatorias de los partidos del intervalo, filtradas en SQL.
             var visible = await callUps.GetBySquadAndMatchesAsync(squad.Id, inRange.Select(m => m.Id), publishedOnly: !manager, cancellationToken);
             var byMatch = CallUps.Summaries(visible, squad, viewer, inRange.ToDictionary(m => m.Id, m => m.KickoffAt)).ToDictionary(c => c.MatchId);

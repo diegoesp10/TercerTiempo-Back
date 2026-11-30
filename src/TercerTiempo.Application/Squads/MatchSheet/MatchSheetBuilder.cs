@@ -72,11 +72,13 @@ internal static class MatchSheetBuilder
                 officialLines.GetValueOrDefault(x.Player.Id)?.ShirtNumber is int number and >= 1 and <= 99 ? number : null))
             .ToList();
 
-        var canEdit = match.Status == MatchStatus.Played && isManager;
+        // El acta interna la escribe solo el cuerpo técnico; el club la lee entera, con las notas.
+        var isStaff = SquadAccess.IsStaff(squad, currentUser, clock);
+        var canEdit = match.Status == MatchStatus.Played && isStaff;
         var team = await teamStats.GetAsync(squad.Id, match.Id, cancellationToken);
         // Quien prepara la convocatoria ve en toda la página del próximo partido que todavía no la ha enviado (season: los
         // partidos del equipo; sin ellos, como tras guardar un acta, no se mira).
-        var callUpDue = isManager && season is not null && callUp is not { IsPublished: true } && CallUps.NextToCallUp(season, clock.GetUtcNow())?.Id == match.Id;
+        var callUpDue = isStaff && season is not null && callUp is not { IsPublished: true } && CallUps.NextToCallUp(season, clock.GetUtcNow())?.Id == match.Id;
 
         return new MatchSheetDto(summary, matchDto, canEdit, entries, team is null ? null : TeamStats.TeamMatchStatsMapper.ToDto(team), called.Count > 0,
             official is { IsAvailable: true }, callUpDue);

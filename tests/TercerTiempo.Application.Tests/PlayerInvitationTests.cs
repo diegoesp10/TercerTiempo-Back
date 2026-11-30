@@ -152,17 +152,26 @@ public class PlayerInvitationTests
         await Assert.ThrowsAsync<ForbiddenException>(() => f.Preview(f.CoachUser).Handle(new(f.Target.InviteCode!), default));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Only_owning_club_or_current_staff_can_generate_codes(bool club)
+    [Fact]
+    public async Task Current_staff_can_generate_codes()
     {
         var f = new Fixture();
-        var dto = await f.Generate(club ? f.ClubUser : f.CoachUser).Handle(new(f.Squad.Id, f.Target.Id), default);
+        var dto = await f.Generate(f.CoachUser).Handle(new(f.Squad.Id, f.Target.Id), default);
         Assert.True(dto.CanInvitePlayers);
         Assert.NotNull(dto.Players.Single(p => p.Id == f.Target.Id).InviteCode);
         Assert.Null(f.Other.InviteCode);
         Assert.Equal(1, f.Saves);
+    }
+
+    // Desde el 30-11-2026 el club consulta la plantilla, pero invitar a los jugadores es del cuerpo técnico.
+    [Fact]
+    public async Task The_owning_club_cannot_generate_codes()
+    {
+        var f = new Fixture();
+        var error = await Assert.ThrowsAsync<ForbiddenException>(() => f.Generate(f.ClubUser).Handle(new(f.Squad.Id, f.Target.Id), default));
+        Assert.Equal(ErrorCode.SquadClubReadOnly, error.Code);
+        Assert.Null(f.Target.InviteCode);
+        Assert.Equal(0, f.Saves);
     }
 
     [Theory]

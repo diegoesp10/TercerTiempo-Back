@@ -119,7 +119,7 @@ internal sealed class GetSquadTrainingAttendanceHandler(
     public async Task<SquadTrainingAttendanceDto> Handle(GetSquadTrainingAttendanceQuery query, CancellationToken cancellationToken)
     {
         var squad = await TrainingAccess.SquadForViewerAsync(squads, clubs, currentUser, query.SquadId, clock, cancellationToken);
-        var manager = currentUser.IsAdmin || await TrainingAccess.CanEditAsync(squad, currentUser, clock, clubs, cancellationToken);
+        var manager = currentUser.IsAdmin || await TrainingAccess.SeesAllAsync(squad, currentUser, clock, clubs, cancellationToken);
 
         var only = query.SquadPlayerId;
         if (!manager)

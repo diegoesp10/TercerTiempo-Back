@@ -117,10 +117,12 @@ public sealed record TrainingSessionDto(
     [property: Description("Un jugador de la plantilla por línea (y los de prueba apuntados a esta sesión), con lo que se sabe de él.")]
     IReadOnlyList<TrainingAttendanceDto> Attendance,
     AttendanceCountsDto Counts,
-    [property: Description("Quien mira puede editar la sesión (club o cuerpo técnico vigente).")]
+    [property: Description("Quien mira puede editar la sesión: solo el cuerpo técnico vigente.")]
     bool CanEdit,
     [property: Description("La línea de quien mira, si es un jugador de la plantilla.")]
-    TrainingAttendanceDto? Mine);
+    TrainingAttendanceDto? Mine,
+    [property: Description("Quien mira ve lo del cuerpo técnico (motivos de las faltas...): el cuerpo técnico o, solo para consultar, el club.")]
+    bool CanSupervise = false);
 
 public sealed record TrainingSummaryDto(
     Guid Id,
@@ -217,7 +219,9 @@ public sealed record MatchCallUpDto(
     [property: Description("Huella de lo que se ve (quién va, firmas, vistos, cita y si el partido ha empezado). GET …/callup/stamp da la de ahora: si no coincide, algo ha cambiado y hay que volver a pedir la convocatoria.")]
     string Stamp = "",
     [property: Description("Es el próximo partido del equipo que aún no ha empezado: el de la convocatoria que toca preparar.")]
-    bool IsNext = false);
+    bool IsNext = false,
+    [property: Description("Quien mira ve lo del cuerpo técnico (borrador, vistos y firmas de cada uno): el cuerpo técnico o, solo para consultar, el club. Preparar y enviar es CanEdit, solo del cuerpo técnico.")]
+    bool CanSupervise = false);
 
 public sealed record MyCallUpDto(
     Guid CallUpId,
@@ -308,7 +312,7 @@ internal static class TrainingMapper
 
     public static TrainingSessionDto ToDto(
         TrainingSession session, Squad squad, IReadOnlyDictionary<Guid, TrialPlayer> trials, bool canEdit, Guid? viewerSquadPlayerId, DateTimeOffset now,
-        InjuryView? injuries = null)
+        InjuryView? injuries = null, bool seesAll = false)
     {
         injuries ??= InjuryView.None;
         var done = session.IsDone(now);
@@ -319,8 +323,8 @@ internal static class TrainingMapper
                     : new TrainingAttendanceDto(player.Id, null, player.FullName, player.ShirtNumber, player.IsLinked, false,
                         TrainingSession.Settled(AttendanceStatus.Expected, done), null, session.CreatedAt), session, injuries)
                 : ToDto(r.Line!, trials.GetValueOrDefault(r.TrialPlayerId!.Value), done))
-            // El motivo de una ausencia es de quien la avisa y del cuerpo técnico: los compañeros ven solo el estado.
-            .Select(a => canEdit || a.SquadPlayerId == viewerSquadPlayerId ? a : a with { Reason = null })
+            // El motivo de una ausencia es de quien la avisa, del cuerpo técnico y del club: los compañeros ven solo el estado.
+            .Select(a => canEdit || seesAll || a.SquadPlayerId == viewerSquadPlayerId ? a : a with { Reason = null })
             .OrderBy(a => a.Trial)
             .ThenBy(a => a.PlayerName)
             .ToList();
@@ -331,7 +335,7 @@ internal static class TrainingMapper
             session.StartsAt, session.EndsAt, session.DurationMinutes, session.Location, session.Notes, session.PlannedMinutes,
             session.HasStarted(now), done,
             session.Items.OrderBy(i => i.Order).Select(ToDto).ToList(),
-            attendance, Counts(session, squad, now, injuries), canEdit, mine);
+            attendance, Counts(session, squad, now, injuries), canEdit, mine, canEdit || seesAll);
     }
 
     public static TrainingSummaryDto ToSummary(TrainingSession session, Squad squad, Guid? viewerSquadPlayerId, DateTimeOffset now, InjuryView? injuries = null)
@@ -379,7 +383,7 @@ internal static class TrainingMapper
     public static MatchCallUpDto ToDto(
         MatchCallUp? callUp, Squad squad, MatchDto match, bool canEdit, Guid? viewerSquadPlayerId, DateTimeOffset now,
         TercerTiempo.Application.Grounds.GroundDto? meetGround = null, TercerTiempo.Application.Grounds.GroundDto? matchGround = null,
-        InjuryView? injuries = null, SuspensionCalendar? suspensions = null, int? suggestedSize = null, bool isNext = false)
+        InjuryView? injuries = null, SuspensionCalendar? suspensions = null, int? suggestedSize = null, bool isNext = false, bool seesAll = false)
     {
         injuries ??= InjuryView.None;
         suspensions ??= SuspensionCalendar.Empty;
@@ -395,7 +399,8 @@ internal static class TrainingMapper
         return new MatchCallUpDto(
             callUp?.Id, squad.Id, match, callUp?.Status ?? CallUpStatus.Draft, callUp?.MeetAt, meetGround, callUp?.MeetPlace, callUp?.Notes,
             callUp?.PublishedAt, match.KickoffAt <= now, entries, Counts(entries), canEdit, mine, matchGround,
-            squad.CallUpSize ?? callUp?.Size, squad.CallUpSize is not null, canEdit ? suggestedSize : null, CallUpStamp.Of(callUp, match.KickoffAt <= now), isNext);
+            squad.CallUpSize ?? callUp?.Size, squad.CallUpSize is not null, canEdit ? suggestedSize : null, CallUpStamp.Of(callUp, match.KickoffAt <= now), isNext,
+            canEdit || seesAll);
     }
 }
 

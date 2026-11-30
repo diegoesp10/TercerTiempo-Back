@@ -134,7 +134,7 @@ internal static class CallUps
     public static async Task<MatchCallUpDto> DetailAsync(
         MatchCallUp? callUp, Squad squad, Match match, MatchDto dto, bool canEdit, Guid? viewer, DateTimeOffset now,
         IGroundStore grounds, ITeamStore teams, InjuryView injuries, SuspensionCalendar suspensions, CancellationToken cancellationToken, int? suggestedSize = null,
-        bool isNext = false)
+        bool isNext = false, bool seesAll = false)
     {
         var season = await SeasonGrounds.LoadAsync(grounds, squad.SeasonId, cancellationToken);
         var meet = await MeetGroundAsync(callUp, season, grounds, cancellationToken);
@@ -142,7 +142,7 @@ internal static class CallUps
         var teamIds = new[] { meet, matchGround }.OfType<Ground>().SelectMany(g => season.HomeTeamsOf(g.Id)).Distinct().ToList();
         var names = teamIds.Count == 0 ? new Dictionary<Guid, string>() : (await teams.GetByIdsAsync(teamIds, cancellationToken)).ToDictionary(t => t.Id, t => t.Name);
         return TrainingMapper.ToDto(callUp, squad, dto, canEdit, viewer, now,
-            meet is null ? null : season.ToDto(meet, names), matchGround is null ? null : season.ToDto(matchGround, names), injuries, suspensions, suggestedSize, isNext);
+            meet is null ? null : season.ToDto(meet, names), matchGround is null ? null : season.ToDto(matchGround, names), injuries, suspensions, suggestedSize, isNext, seesAll);
     }
 
     public static string When(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, TrainingClock.Zone).ToString("dd/MM HH:mm");
@@ -236,7 +236,7 @@ internal sealed class ListSquadCallUpsHandler(ICurrentUser currentUser, ISquadSt
     public async Task<IReadOnlyList<CallUpSummaryDto>> Handle(ListSquadCallUpsQuery query, CancellationToken cancellationToken)
     {
         var squad = await TrainingAccess.SquadForViewerAsync(squads, clubs, currentUser, query.SquadId, clock, cancellationToken);
-        var manager = await TrainingAccess.CanEditAsync(squad, currentUser, clock, clubs, cancellationToken);
+        var manager = await TrainingAccess.SeesAllAsync(squad, currentUser, clock, clubs, cancellationToken);
         var viewer = TrainingAccess.ViewerEntry(squad, currentUser);
         var list = await CallUps.VisibleAsync(squad, manager, callUps, cancellationToken);
         var kickoffs = (await matches.GetTeamMatchesAsync(squad.SeasonId, squad.TeamId, cancellationToken)).ToDictionary(m => m.Id, m => m.KickoffAt);
@@ -255,9 +255,10 @@ internal sealed class GetMatchCallUpHandler(
         var squad = await TrainingAccess.SquadForViewerAsync(squads, clubs, currentUser, query.SquadId, clock, cancellationToken);
         var match = await CallUps.MatchOfSquadAsync(squad, query.MatchId, matches, cancellationToken);
         var manager = await TrainingAccess.CanEditAsync(squad, currentUser, clock, clubs, cancellationToken);
+        var seesAll = await TrainingAccess.SeesAllAsync(squad, currentUser, clock, clubs, cancellationToken);
         var callUp = await callUps.GetByMatchAsync(squad.Id, match.Id, cancellationToken);
-        // El borrador es cosa del cuerpo técnico: a los jugadores les llega cuando se publica.
-        if (callUp is { IsPublished: false } && !manager && !currentUser.IsAdmin) callUp = null;
+        // El borrador es cosa del cuerpo técnico (el club lo ve, sin tocarlo): a los jugadores les llega cuando se publica.
+        if (callUp is { IsPublished: false } && !seesAll && !currentUser.IsAdmin) callUp = null;
 
         var dto = await CallUps.MatchDtoAsync(match, teams, cancellationToken);
         // Sin número fijo, al preguntar a cuántos se convoca se propone el de la última convocatoria.
@@ -266,7 +267,7 @@ internal sealed class GetMatchCallUpHandler(
         var season = await matches.GetTeamMatchesAsync(squad.SeasonId, squad.TeamId, cancellationToken);
         return await CallUps.DetailAsync(callUp, squad, match, dto, manager, TrainingAccess.ViewerEntry(squad, currentUser), now, grounds, teams,
             await InjuryView.LoadAsync(squad, currentUser, clock, clubs, injuries, cancellationToken), await suspensions.LoadAsync(squad, season, cancellationToken), cancellationToken,
-            suggested, CallUps.NextToCallUp(season, now)?.Id == match.Id);
+            suggested, CallUps.NextToCallUp(season, now)?.Id == match.Id, seesAll);
     }
 }
 
@@ -297,7 +298,7 @@ internal sealed class SaveMatchCallUpHandler(
 {
     public async Task<MatchCallUpDto> Handle(SaveMatchCallUpCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var match = await CallUps.MatchOfSquadAsync(squad, command.MatchId, matches, cancellationToken);
         var now = clock.GetUtcNow();
 
@@ -433,7 +434,7 @@ internal sealed class ResendCallUpHandler(
 {
     public async Task<MatchCallUpDto> Handle(ResendCallUpCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var match = await CallUps.MatchOfSquadAsync(squad, command.MatchId, matches, cancellationToken);
         var now = clock.GetUtcNow();
         var callUp = await callUps.GetByMatchAsync(squad.Id, match.Id, cancellationToken);

@@ -97,7 +97,9 @@ internal static class SquadMapper
     {
         var today = SquadAccess.Today(clock);
         var summary = await ToSummaryAsync(squad, currentUser.CoachId, clock, teams, competitions, cancellationToken);
-        var canManage = await SquadAccess.IsManagerAsync(squad, currentUser, clock, clubs, cancellationToken);
+        // Llevar la plantilla es del cuerpo técnico; el club la consulta entera (canSupervise) sin poder cambiarla.
+        var canManage = SquadAccess.IsStaff(squad, currentUser, clock);
+        var canSupervise = await SquadAccess.IsManagerAsync(squad, currentUser, clock, clubs, cancellationToken);
         var canInvitePlayers = canManage;
 
         var activeStaff = squad.StaffOn(today).ToList();
@@ -133,6 +135,6 @@ internal static class SquadMapper
             .Select(p => WithPhoto(ToPlayerDto(p, linkedMap), p, photos, linkedMap))
             .ToList();
 
-        return new SquadDetailDto(summary, canInvitePlayers, canManage, staff, squadPlayers, leftPlayers, squad.CallUpSize);
+        return new SquadDetailDto(summary, canInvitePlayers, canManage, staff, squadPlayers, leftPlayers, squad.CallUpSize, canSupervise);
     }
 }

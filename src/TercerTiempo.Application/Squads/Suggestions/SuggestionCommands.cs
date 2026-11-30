@@ -211,7 +211,7 @@ internal sealed class ResolveSuggestionHandler(
 {
     public async Task<IReadOnlyList<SuggestionDto>> Handle(ResolveSuggestionCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var suggestion = await suggestions.GetByIdAsync(command.SuggestionId, cancellationToken);
         if (suggestion is null || suggestion.SquadId != squad.Id)
             throw new NotFoundException(ErrorCode.SuggestionNotFound, command.SuggestionId);

@@ -1,5 +1,6 @@
 using TercerTiempo.Domain.Squads;
 using TercerTiempo.Domain.Common;
+using TercerTiempo.Domain.Common.Errors;
 using TercerTiempo.Domain.Matches;
 using TercerTiempo.Domain.Performances;
 using TercerTiempo.Domain.Players;
@@ -139,26 +140,28 @@ public class PerformancePolicyTests
     }
 
     [Fact]
-    public void The_club_of_the_team_records_the_sheet_as_its_staff_even_without_coaches()
+    public void The_club_of_the_team_no_longer_records_the_sheet_only_its_current_staff_does()
     {
+        // Desde el 30-11-2026 el club consulta la plantilla, pero el acta la lleva su cuerpo técnico.
         var squad = Squad.Open(TestData.HomeTeamId, TestData.SeasonId, TestData.Now);
         var club = Clubs.Club.Register(Guid.NewGuid(), "CD Vallobín", TestData.Now);
         club.AddTeam(TestData.HomeTeamId, TestData.Now);
         var entry = squad.AddPlayer("Pelayo", Position.Forward, 9, null, TestData.Now);
         var match = TestData.PlayedMatch();
 
-        var line = PlayerMatchPerformance.Record(squad, entry, match, SquadEditor.Club(club), TestData.ValidStats(), TestData.Now);
-
-        Assert.Empty(squad.Staff);
-        Assert.Equal(club.Id, line.RecordedByClubId);
-        Assert.Null(line.RecordedByCoachId);
+        var refused = Assert.Throws<DomainException>(() =>
+            PlayerMatchPerformance.Record(squad, entry, match, SquadEditor.Club(club), TestData.ValidStats(), TestData.Now));
+        Assert.Equal(ErrorCode.SheetStaffOnly, refused.Code);
+        Assert.False(SquadEditor.Club(club).CanEdit(squad, TestData.Today));
 
         var coachId = Guid.NewGuid();
         squad.AddStaff(coachId, StaffRole.HeadCoach, TestData.Now);
-        line.Update(TestData.ValidStats(goals: 2), entry, match, SquadEditor.Coach(coachId), TestData.Now.AddHours(1));
+        var line = PlayerMatchPerformance.Record(squad, entry, match, SquadEditor.Coach(coachId), TestData.ValidStats(), TestData.Now);
 
         Assert.Equal(coachId, line.RecordedByCoachId);
         Assert.Null(line.RecordedByClubId);
+        Assert.True(SquadEditor.Coach(coachId).CanEdit(squad, TestData.Today));
+        Assert.False(SquadEditor.Club(club).CanEdit(squad, TestData.Today));
     }
 
     [Fact]

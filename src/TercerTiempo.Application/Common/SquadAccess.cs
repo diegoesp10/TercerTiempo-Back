@@ -25,11 +25,13 @@ internal static class SquadAccess
             throw new ForbiddenException(ErrorCode.SquadPrivate);
     }
 
-    // El club que gestiona el equipo ve todo lo de su plantilla, como su cuerpo técnico.
+    // El club que gestiona el equipo ve todo lo de su plantilla, como su cuerpo técnico, pero solo para consultarlo.
     public static async Task<bool> IsClubOfAsync(Squad squad, ICurrentUser user, IClubStore clubs, CancellationToken cancellationToken) =>
         user.ClubId is { } clubId && (await clubs.GetByIdAsync(clubId, cancellationToken))?.Manages(squad.TeamId) == true;
 
-    // El club es la entidad de la que depende el cuerpo técnico: gestiona la plantilla igual que un técnico vigente.
+    // El cuerpo técnico vigente o el club del equipo: los dos ven todo lo de la plantilla (notas, lesiones, convocatorias...)
+    // y el club gestiona sus pases. Escribir en la plantilla es solo del cuerpo técnico (IsStaff, Resolvers.SquadForStaffAsync):
+    // desde el 30-11-2026 el club gestiona el club y consulta las plantillas, no las lleva.
     public static async Task<bool> IsManagerAsync(Squad squad, ICurrentUser user, TimeProvider clock, IClubStore clubs, CancellationToken cancellationToken) =>
         IsStaff(squad, user, clock) || await IsClubOfAsync(squad, user, clubs, cancellationToken);
 

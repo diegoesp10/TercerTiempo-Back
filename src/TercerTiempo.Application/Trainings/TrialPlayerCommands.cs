@@ -123,7 +123,7 @@ internal sealed class CreateTrialPlayerHandler(
 {
     public async Task<TrialPlayerDto> Handle(CreateTrialPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var editor = await Resolvers.CurrentEditorAsync(currentUser, coaches, clubs, cancellationToken);
 
         if ((await trials.GetBySquadAsync(squad.Id, cancellationToken)).Any(t => !t.IsPromoted && t.Matches(command.FullName)))
@@ -142,7 +142,7 @@ internal sealed class UpdateTrialPlayerHandler(
 {
     public async Task<TrialPlayerDto> Handle(UpdateTrialPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var trial = await TrialPlayers.OfSquadAsync(squad, command.TrialPlayerId, trials, cancellationToken);
 
         if ((await trials.GetBySquadAsync(squad.Id, cancellationToken)).Any(t => t.Id != trial.Id && !t.IsPromoted && t.Matches(command.FullName)))
@@ -162,7 +162,7 @@ internal sealed class DeleteTrialPlayerHandler(
 {
     public async Task<bool> Handle(DeleteTrialPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var trial = await TrialPlayers.OfSquadAsync(squad, command.TrialPlayerId, trials, cancellationToken);
         if (trial.IsPromoted)
             throw new ConflictException(ErrorCode.TrialPlayerPromoted, trial.FullName);
@@ -182,7 +182,7 @@ internal sealed class PromoteTrialPlayerHandler(
 {
     public async Task<SquadPlayerDto> Handle(PromoteTrialPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var trial = await TrialPlayers.OfSquadAsync(squad, command.TrialPlayerId, trials, cancellationToken);
         var now = clock.GetUtcNow();
 
@@ -202,7 +202,7 @@ internal sealed class AddTrialPlayerToTrainingHandler(
 {
     public async Task<TrainingSessionDto> Handle(AddTrialPlayerToTrainingCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var session = await TrainingAccess.SessionOfAsync(squad, command.SessionId, trainings, cancellationToken);
         var now = clock.GetUtcNow();
 
@@ -238,7 +238,7 @@ internal sealed class RemoveTrialPlayerFromTrainingHandler(
 {
     public async Task<TrainingSessionDto> Handle(RemoveTrialPlayerFromTrainingCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var session = await TrainingAccess.SessionOfAsync(squad, command.SessionId, trainings, cancellationToken);
         session.RemoveTrialPlayer(command.TrialPlayerId, clock.GetUtcNow());
         await unitOfWork.SaveChangesAsync(cancellationToken);

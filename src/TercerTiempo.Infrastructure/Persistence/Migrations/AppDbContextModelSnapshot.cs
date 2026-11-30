@@ -225,6 +225,74 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.ToTable("Alerts", (string)null);
                 });
 
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchAttendance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClubId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("MatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("Spectators")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MatchId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("ClubId", "MatchId")
+                        .IsUnique();
+
+                    b.ToTable("MatchAttendances", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchTicketSale", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AttendanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PriceCents")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Sold")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttendanceId", "Order");
+
+                    b.ToTable("MatchTicketSales", (string)null);
+                });
+
             modelBuilder.Entity("TercerTiempo.Domain.Clubs.Club", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1922,6 +1990,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "squad.staff_only",
+                            Language = "es",
+                            Message = "Solo el cuerpo técnico vigente de la plantilla puede hacer esto."
+                        },
+                        new
+                        {
+                            Code = "squad.club_read_only",
+                            Language = "es",
+                            Message = "El club consulta la plantilla, pero la lleva su cuerpo técnico: esto lo hace él."
+                        },
+                        new
+                        {
                             Code = "video.manager_required",
                             Language = "es",
                             Message = "El vídeo debe tener como responsable un club o un técnico."
@@ -1930,7 +2010,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         {
                             Code = "sheet.staff_only",
                             Language = "es",
-                            Message = "Solo el club o el cuerpo técnico vigente de la plantilla pueden registrar el acta."
+                            Message = "Solo el cuerpo técnico vigente de la plantilla puede registrar el acta."
                         },
                         new
                         {
@@ -2759,6 +2839,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "payout.rejected",
                             Language = "es",
                             Message = "La pasarela de pagos no ha aceptado el cobro ({0}): el importe sigue en el saldo del club."
+                        },
+                        new
+                        {
+                            Code = "attendance.duplicate_ticket",
+                            Language = "es",
+                            Message = "Hay dos tipos de entrada con el mismo nombre: júntalos en una línea o cámbiale el nombre a uno."
+                        },
+                        new
+                        {
+                            Code = "attendance.match_not_started",
+                            Language = "es",
+                            Message = "La taquilla se apunta cuando el partido ya ha empezado, y nunca la de un partido cancelado."
                         });
                 });
 
@@ -9555,6 +9647,36 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchAttendance", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
+                        .WithMany()
+                        .HasForeignKey("ClubId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TercerTiempo.Domain.Matches.Match", null)
+                        .WithMany()
+                        .HasForeignKey("MatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TercerTiempo.Domain.Teams.Team", null)
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchTicketSale", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Attendance.MatchAttendance", null)
+                        .WithMany("Tickets")
+                        .HasForeignKey("AttendanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TercerTiempo.Domain.Clubs.ClubInvitation", b =>
                 {
                     b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
@@ -10865,6 +10987,11 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchAttendance", b =>
+                {
+                    b.Navigation("Tickets");
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Clubs.Club", b =>

@@ -87,7 +87,7 @@ internal static class VideoUploads
         Guid squadId, Guid uploadId, ICurrentUser currentUser, IVideoUploadStore uploads,
         ISquadStore squads, IClubStore clubs, TimeProvider clock, CancellationToken cancellationToken, bool allowExpired = false)
     {
-        await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, squadId, clock, cancellationToken);
+        await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, squadId, clock, cancellationToken);
         var session = await uploads.GetByIdAsync(uploadId, cancellationToken);
         if (session is null || session.SquadId != squadId
             || !((session.CoachId != null && session.CoachId == currentUser.CoachId)
@@ -170,7 +170,7 @@ internal sealed class BeginVideoUploadHandler(
 {
     public async Task<VideoUploadDto> Handle(BeginVideoUploadCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var uploader = await VideoManagers.CurrentAsync(currentUser, coaches, clubs, cancellationToken);
         var match = await VideoUploads.MatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, command.Part, videos, cancellationToken);
@@ -245,7 +245,7 @@ internal sealed class CompleteVideoUploadHandler(
 {
     public async Task<MatchVideoDto> Handle(CompleteVideoUploadCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var uploader = await VideoManagers.CurrentAsync(currentUser, coaches, clubs, cancellationToken);
         var session = await VideoUploads.SessionAsync(command.SquadId, command.UploadId, currentUser, uploads, squads, clubs, clock, cancellationToken);
         session.EnsureComplete();

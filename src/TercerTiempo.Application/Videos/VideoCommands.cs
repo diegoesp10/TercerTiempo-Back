@@ -54,7 +54,7 @@ internal sealed class UploadMatchVideoHandler(
 {
     public async Task<MatchVideoDto> Handle(UploadMatchVideoCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var uploader = await VideoManagers.CurrentAsync(currentUser, coaches, clubs, cancellationToken);
 
         var match = await VideoUploads.MatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
@@ -104,7 +104,7 @@ internal sealed class DeleteVideoHandler(
         if (video is null || video.IsDeleted)
             throw new NotFoundException(ErrorCode.VideoNotFound, command.VideoId);
 
-        await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, video.SquadId, clock, cancellationToken);
+        await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, video.SquadId, clock, cancellationToken);
 
         video.Delete(clock.GetUtcNow());
         // Con el vídeo se va su análisis: la propuesta, los recortes de los jugadores y la carpeta del analizador.

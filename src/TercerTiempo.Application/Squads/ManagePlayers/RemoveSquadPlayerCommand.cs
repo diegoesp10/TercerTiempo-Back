@@ -35,7 +35,7 @@ internal sealed class RemoveSquadPlayerHandler(
 
     public async Task<SquadPlayerDto> Handle(RemoveSquadPlayerCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var now = clock.GetUtcNow();
 
         squad.RemovePlayer(command.SquadPlayerId, now);

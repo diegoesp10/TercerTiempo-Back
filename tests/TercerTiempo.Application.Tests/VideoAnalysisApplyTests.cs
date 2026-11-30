@@ -22,7 +22,8 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Application.Tests;
 
-// La propuesta del vídeo en la API: quién la ve, quién la relanza y cómo se vuelca al acta interna.
+// La propuesta del vídeo en la API: quién la ve, quién la relanza y cómo se vuelca al acta interna. Pedirla, cancelarla
+// y volcarla es del cuerpo técnico vigente; el club del equipo y el administrador solo la consultan.
 public class VideoAnalysisApplyTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -31,12 +32,12 @@ public class VideoAnalysisApplyTests
     public async Task The_staff_sees_the_state_of_each_video_and_the_proposal_when_it_is_ready()
     {
         var f = new Fixture();
-        var waiting = await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default);
+        var waiting = await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default);
         Assert.True(waiting is { Enabled: true, CanManage: true });
         Assert.Equal(VideoAnalysisState.NotRequested, Assert.Single(waiting.Videos).State);
 
         f.Analyzed();
-        var ready = Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
+        var ready = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
 
         Assert.Equal(VideoAnalysisState.Ready, ready.State);
         Assert.Equal((19.3m, 67.1m, true, false), (ready.Quality!.BallFramesPct, ready.Quality.CalibratedFramesPct, ready.Quality.LowBall, ready.Quality.LowCalibration));
@@ -70,7 +71,7 @@ public class VideoAnalysisApplyTests
              "calidad": {"sinIdentificarS": {"0": 300.4, "1": 120}}}
             """);
 
-        var ready = Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
+        var ready = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
 
         Assert.True(ready.Identified);
         Assert.Equal(1, ready.SuggestedOurTeam);
@@ -94,7 +95,7 @@ public class VideoAnalysisApplyTests
              "calidad": {"balonEnJuego": {"enJuegoPct": 40.04, "vistoPct": 48.23, "trayectoriaPct": 47}}}
             """);
 
-        var quality = Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos).Quality!;
+        var quality = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos).Quality!;
 
         // Lo que tiene trayectoria incluye lo visto: un archivo que diga menos se sube a lo visto.
         Assert.Equal((19.3m, 40.0m, 48.2m, 48.2m), (quality.BallFramesPct, quality.InPlayPct!.Value, quality.BallSeenInPlayPct!.Value, quality.BallTrackedInPlayPct!.Value));
@@ -115,7 +116,7 @@ public class VideoAnalysisApplyTests
                {"tracklet": 781, "equipo": 0, "minutosALaVista": 20, "propuesta": {"passes": 3}}]}
             """);
 
-        var ready = Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
+        var ready = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
 
         // Con el tipo del archivo, para reproducirlo en cada momento.
         Assert.Equal(f.Video.ContentType, ready.ContentType);
@@ -136,7 +137,7 @@ public class VideoAnalysisApplyTests
     {
         var f = new Fixture();
         f.Analyzed();
-        var ready = Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
+        var ready = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
         Assert.False(ready.Identified);
         Assert.Null(ready.SuggestedOurTeam);
         Assert.All(ready.Players, p => Assert.Null(p.SuggestedSquadPlayerId));
@@ -148,36 +149,36 @@ public class VideoAnalysisApplyTests
     public async Task The_staff_is_told_when_no_analyzer_is_running()
     {
         var f = new Fixture();
-        Assert.False((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).AnalyzerOnline);
+        Assert.False((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).AnalyzerOnline);
 
         f.Heartbeats.LastSeen = DateTimeOffset.UtcNow.AddSeconds(-40);
-        var online = await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default);
+        var online = await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default);
         Assert.True(online.AnalyzerOnline);
         Assert.Equal(f.Heartbeats.LastSeen, online.AnalyzerSeenAt);
 
         // Tres minutos sin latido: el analizador se paró (o se colgó el equipo).
         f.Heartbeats.LastSeen = DateTimeOffset.UtcNow.AddMinutes(-3);
-        Assert.False((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).AnalyzerOnline);
+        Assert.False((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).AnalyzerOnline);
     }
 
     [Fact]
     public async Task The_staff_cancels_what_is_queued_and_only_what_is_queued_or_running()
     {
         var f = new Fixture();
-        var notActive = await Assert.ThrowsAsync<ConflictException>(() => f.Cancel(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, null), default));
+        var notActive = await Assert.ThrowsAsync<ConflictException>(() => f.Cancel(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, null), default));
         Assert.Equal(ErrorCode.VideoAnalysisNotActive, notActive.Code);
 
-        await f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
-        Assert.Equal(ErrorCode.SquadManagersOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Cancel(new Admin(Guid.NewGuid())).Handle(new(f.Squad.Id, f.Played.Id, null), default))).Code);
+        await f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
+        Assert.Equal(ErrorCode.SquadStaffOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Cancel(new Admin(Guid.NewGuid())).Handle(new(f.Squad.Id, f.Played.Id, null), default))).Code);
 
-        var cancelled = await f.Cancel(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
+        var cancelled = await f.Cancel(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
 
         Assert.Equal(VideoAnalysisState.Cancelled, Assert.Single(cancelled.Videos).State);
         Assert.Equal(VideoAnalysisStatus.Cancelled, f.Analysis.Status);
         // Se puede volver a pedir.
-        var again = await f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
+        var again = await f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
         Assert.Equal(VideoAnalysisState.Pending, Assert.Single(again.Videos).State);
-        await Assert.ThrowsAsync<NotFoundException>(() => f.Cancel(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, Guid.NewGuid()), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => f.Cancel(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, Guid.NewGuid()), default));
     }
 
     [Fact]
@@ -185,14 +186,14 @@ public class VideoAnalysisApplyTests
     {
         var f = new Fixture();
         f.Videos.Items.Clear();
-        Assert.Empty((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
+        Assert.Empty((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
 
         var uploading = MatchVideo.Upload(f.Squad.Id, f.Team.Id, f.Played.Id, f.Squad.SeasonId, null, VideoPart.Full, "Partido", "partido.mp4", "video/mp4",
             50_000_000, "original.mp4", Now, f.Club.Id);
         f.Videos.Items.Add(uploading);
 
-        Assert.Equal(VideoAnalysisState.WaitingForVideo, Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos).State);
-        var error = await Assert.ThrowsAsync<ConflictException>(() => f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, null), default));
+        Assert.Equal(VideoAnalysisState.WaitingForVideo, Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos).State);
+        var error = await Assert.ThrowsAsync<ConflictException>(() => f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, null), default));
         Assert.Equal(ErrorCode.VideoAnalysisVideoNotReady, error.Code);
     }
 
@@ -212,15 +213,41 @@ public class VideoAnalysisApplyTests
         Assert.Equal(VideoAnalysisState.Ready, Assert.Single(seen.Videos).State);
         // Quién analizó lo ve todo el que ve la propuesta; con qué modelos, solo el administrador.
         Assert.Equal(("Ojeador", "0.1.0", "balon: afinados/balon.pt"), (seen.Videos[0].AnalyzerName, seen.Videos[0].AnalyzerVersion, seen.Videos[0].Weights));
-        var staff = Assert.Single((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
+        var staff = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
         Assert.Equal(("Ojeador", "0.1.0", (string?)null), (staff.AnalyzerName, staff.AnalyzerVersion, staff.Weights));
         Assert.Equal([0xFF, 0xD8, 0xFF, 0xD9], (await f.Crop(admin).Handle(new(f.Squad.Id, f.Played.Id, 696, null), default)).Content);
 
-        Assert.Equal(ErrorCode.SquadManagersOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Request(admin).Handle(new(f.Squad.Id, f.Played.Id, null), default))).Code);
-        Assert.Equal(ErrorCode.SquadManagersOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Apply(admin).Handle(f.Everything(), default))).Code);
+        Assert.Equal(ErrorCode.SquadStaffOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Request(admin).Handle(new(f.Squad.Id, f.Played.Id, null), default))).Code);
+        Assert.Equal(ErrorCode.SquadStaffOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Apply(admin).Handle(f.Everything(), default))).Code);
         Assert.Equal(ErrorCode.SquadManagersOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Get(stranger).Handle(new(f.Squad.Id, f.Played.Id), default))).Code);
         Assert.Equal(ErrorCode.SquadManagersOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Crop(stranger).Handle(new(f.Squad.Id, f.Played.Id, 696, null), default))).Code);
         Assert.Equal(0, f.Saves);
+    }
+
+    [Fact]
+    public async Task The_club_of_the_team_consults_the_analysis_but_only_the_staff_asks_cancels_or_applies_it()
+    {
+        var f = new Fixture();
+        f.Analyzed();
+
+        var seen = await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default);
+
+        Assert.False(seen.CanManage);
+        Assert.Equal(VideoAnalysisState.Ready, Assert.Single(seen.Videos).State);
+        Assert.Equal([696, 781, 12], seen.Videos[0].Players.Select(p => p.Tracklet));
+        Assert.True((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).CanManage);
+
+        Assert.Equal(ErrorCode.SquadClubReadOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default))).Code);
+        Assert.Equal(ErrorCode.SquadClubReadOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Cancel(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default))).Code);
+        Assert.Equal(ErrorCode.SquadClubReadOnly, (await Assert.ThrowsAsync<ForbiddenException>(() => f.Apply(f.ClubUser).Handle(f.Everything(), default))).Code);
+        Assert.Equal(ErrorCode.SquadClubReadOnly, (await Assert.ThrowsAsync<ForbiddenException>(() =>
+            f.Record(f.ClubUser).Handle(new RecordMatchSheetCommand(f.Squad.Id, f.Played.Id, [PlayedLine(f.Pelayo.Id)]), default))).Code);
+
+        Assert.Equal(0, f.Saves);
+        Assert.Empty(f.Performances);
+        Assert.Empty(f.TeamStats);
+        Assert.Equal(VideoAnalysisStatus.Ready, f.Analysis.Status);
+        Assert.Null(f.Analysis.AppliedAt);
     }
 
     [Fact]
@@ -229,7 +256,7 @@ public class VideoAnalysisApplyTests
         var f = new Fixture();
         f.Analyzed();
 
-        var requested = await f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
+        var requested = await f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default);
 
         Assert.Equal(VideoAnalysisState.Pending, Assert.Single(requested.Videos).State);
         Assert.Empty(requested.Videos[0].Players);
@@ -237,14 +264,14 @@ public class VideoAnalysisApplyTests
         Assert.Equal(1, f.Signal.Wakes);
 
         Assert.Equal(ErrorCode.VideoAnalysisAlreadyQueued,
-            (await Assert.ThrowsAsync<ConflictException>(() => f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default))).Code);
+            (await Assert.ThrowsAsync<ConflictException>(() => f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default))).Code);
         Assert.Equal(ErrorCode.VideoNotFound,
-            (await Assert.ThrowsAsync<NotFoundException>(() => f.Request(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id, Guid.NewGuid()), default))).Code);
+            (await Assert.ThrowsAsync<NotFoundException>(() => f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, Guid.NewGuid()), default))).Code);
 
         var disabled = new Fixture(enabled: false);
-        Assert.False((await disabled.Get(disabled.ClubUser).Handle(new(disabled.Squad.Id, disabled.Played.Id), default)).Enabled);
+        Assert.False((await disabled.Get(disabled.StaffUser).Handle(new(disabled.Squad.Id, disabled.Played.Id), default)).Enabled);
         Assert.Equal(ErrorCode.VideoAnalysisDisabled,
-            (await Assert.ThrowsAsync<ConflictException>(() => disabled.Request(disabled.ClubUser).Handle(new(disabled.Squad.Id, disabled.Played.Id, null), default))).Code);
+            (await Assert.ThrowsAsync<ConflictException>(() => disabled.Request(disabled.StaffUser).Handle(new(disabled.Squad.Id, disabled.Played.Id, null), default))).Code);
     }
 
     [Fact]
@@ -253,14 +280,14 @@ public class VideoAnalysisApplyTests
         var f = new Fixture();
         f.Analyzed();
 
-        var result = await f.Apply(f.ClubUser).Handle(f.Everything(), default);
+        var result = await f.Apply(f.StaffUser).Handle(f.Everything(), default);
 
         // Datos de equipo, vistos desde el equipo que el técnico dijo que era el suyo (el 0).
         var team = f.TeamStats.Single();
         Assert.Equal((38, 4, 9, 2, 5, 3, 1, 11, 14, 6, 4),
             (team.PossessionPct, team.ShotsFor, team.ShotsAgainst, team.ShotsOnTargetFor, team.ShotsOnTargetAgainst, team.CornersFor, team.CornersAgainst,
                 team.ThrowInsFor, team.ThrowInsAgainst, team.GoalKicksFor, team.GoalKicksAgainst));
-        Assert.Equal(f.Club.Id, team.RecordedByClubId);
+        Assert.Equal((f.Coach.Id, (Guid?)null), (team.RecordedByCoachId, team.RecordedByClubId));
         // Con qué analizador salieron del vídeo, también en el acta que se devuelve.
         Assert.Equal(("Ojeador 0.1.0", team.UpdatedAt), (team.VideoAnalyzer, team.FromVideoAt));
         Assert.Equal("Ojeador 0.1.0", result.Sheet.TeamStats!.VideoAnalyzer);
@@ -269,7 +296,7 @@ public class VideoAnalysisApplyTests
         var line = Assert.Single(f.Performances);
         Assert.Equal((f.Pelayo.Id, 20, false, 4, 2, 1, 6, 6, 25, 31),
             (line.SquadPlayerId, line.MinutesPlayed, line.Started, line.Shots, line.ShotsOnTarget, line.Goals, line.Recoveries, line.BallLosses, line.PassesCompleted, line.PassesAttempted));
-        Assert.Equal(f.Club.Id, line.RecordedByClubId);
+        Assert.Equal((f.Coach.Id, (Guid?)null), (line.RecordedByCoachId, line.RecordedByClubId));
         Assert.NotNull(line.Rating);
 
         Assert.Equal((11, 1, 0), (result.TeamValuesWritten, result.LinesWritten, result.PlayersWithoutChanges));
@@ -288,12 +315,12 @@ public class VideoAnalysisApplyTests
     {
         var f = new Fixture();
         f.Analyzed();
-        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, f.Pelayo, f.Played, SquadEditor.Club(f.Club),
+        f.Performances.Add(PlayerMatchPerformance.Record(f.Squad, f.Pelayo, f.Played, SquadEditor.Coach(f.Coach.Id),
             new PerformanceStats(true, 90, 2, 1, 6, 3, 0, 2, 0, 0, 1, false, "Muy activo"), Now));
-        f.TeamStats.Add(TeamMatchStats.Record(f.Squad, f.Played, SquadEditor.Club(f.Club),
+        f.TeamStats.Add(TeamMatchStats.Record(f.Squad, f.Played, SquadEditor.Coach(f.Coach.Id),
             new TeamMatchStatsData(55, 3, 1, 4, 9, 2, 5, 0, 0, 12, 9, 0, 0, "Presión alta"), Now));
 
-        var error = await Assert.ThrowsAsync<ConflictException>(() => f.Apply(f.ClubUser).Handle(f.Everything(), default));
+        var error = await Assert.ThrowsAsync<ConflictException>(() => f.Apply(f.StaffUser).Handle(f.Everything(), default));
 
         Assert.Equal(ErrorCode.VideoAnalysisOverwrite, error.Code);
         Assert.Equal("posesión (55 → 38), tiros de Pelayo Fernández (6 → 4), tiros a puerta de Pelayo Fernández (3 → 2)", error.Args.Single());
@@ -301,7 +328,7 @@ public class VideoAnalysisApplyTests
         Assert.Equal((55, 6, 2), (f.TeamStats.Single().PossessionPct, f.Performances.Single().Shots, f.Performances.Single().Goals));
         Assert.Null(f.Analysis.AppliedAt);
 
-        await f.Apply(f.ClubUser).Handle(f.Everything() with { Overwrite = true }, default);
+        await f.Apply(f.StaffUser).Handle(f.Everything() with { Overwrite = true }, default);
 
         var line = f.Performances.Single();
         // Lo que el vídeo no sabe (minutos, titular, asistencias, tarjetas, notas) se queda como estaba, y sus goles también.
@@ -317,9 +344,9 @@ public class VideoAnalysisApplyTests
         var f = new Fixture();
         f.Sheet = ClosedSheet(f, closed: true);
         f.Analyzed();
-        Assert.True((await f.Get(f.ClubUser).Handle(new(f.Squad.Id, f.Played.Id), default)).OfficialSheetClosed);
+        Assert.True((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).OfficialSheetClosed);
 
-        var result = await f.Apply(f.ClubUser).Handle(f.Everything(), default);
+        var result = await f.Apply(f.StaffUser).Handle(f.Everything(), default);
 
         // Pelayo: sus acciones son las del vídeo, pero los minutos (salió en el 70), la titularidad, el gol y la amarilla
         // son los del acta, aunque el vídeo solo lo viera 20 minutos.
@@ -338,7 +365,7 @@ public class VideoAnalysisApplyTests
         Assert.True(result.Sheet.Entries.Single(e => e.Player.Id == f.Pelayo.Id).Performance!.ActionsFromVideo);
         var withoutActions = pelayo.Rating;
 
-        await f.Record(f.ClubUser).Handle(new RecordMatchSheetCommand(f.Squad.Id, f.Played.Id, [MatchSheetEntryInput.From(pelayo), MatchSheetEntryInput.From(nel)]), default);
+        await f.Record(f.StaffUser).Handle(new RecordMatchSheetCommand(f.Squad.Id, f.Played.Id, [MatchSheetEntryInput.From(pelayo), MatchSheetEntryInput.From(nel)]), default);
 
         Assert.False(pelayo.ActionsFromVideo);
         Assert.True(pelayo.Rating > withoutActions);
@@ -354,7 +381,7 @@ public class VideoAnalysisApplyTests
             f.Sheet = ClosedSheet(f, closed);
             f.Analyzed();
 
-            var result = await f.Apply(f.ClubUser).Handle(f.Everything() with { FillFromOfficialSheet = fill }, default);
+            var result = await f.Apply(f.StaffUser).Handle(f.Everything() with { FillFromOfficialSheet = fill }, default);
 
             var line = Assert.Single(f.Performances);
             Assert.Equal((20, false, 1), (line.MinutesPlayed, line.Started, line.Goals));
@@ -370,7 +397,7 @@ public class VideoAnalysisApplyTests
         RecordMatchSheetCommand Both() => new(f.Squad.Id, f.Played.Id, [PlayedLine(f.Pelayo.Id), PlayedLine(nel.Id)]);
 
         // Sin acta oficial no hay dorsal: no se escribe a mano.
-        var before = await f.Record(f.ClubUser).Handle(Both(), default);
+        var before = await f.Record(f.StaffUser).Handle(Both(), default);
         Assert.All(f.Performances, p => Assert.Null(p.ShirtNumber));
         Assert.False(before.OfficialSheet);
         Assert.All(before.Entries, e => Assert.Null(e.OfficialShirtNumber));
@@ -384,7 +411,7 @@ public class VideoAnalysisApplyTests
             new(MatchSide.Away, 9, "GARCIA, JUAN", true, 0, null, 90, 1, 0, 0, 0, false),
         ], [new(MatchSide.Away, OfficialEventType.Goal, 80, null, "GARCIA, JUAN", null)]), Now, true);
 
-        var after = await f.Record(f.ClubUser).Handle(Both(), default);
+        var after = await f.Record(f.StaffUser).Handle(Both(), default);
 
         Assert.Equal((14, 13), (f.Performances.Single(p => p.SquadPlayerId == f.Pelayo.Id).ShirtNumber, f.Performances.Single(p => p.SquadPlayerId == nel.Id).ShirtNumber));
         Assert.True(after.OfficialSheet);
@@ -414,7 +441,7 @@ public class VideoAnalysisApplyTests
         var f = new Fixture();
         f.Analyzed();
 
-        var result = await f.Apply(f.ClubUser).Handle(
+        var result = await f.Apply(f.StaffUser).Handle(
             new(f.Squad.Id, f.Played.Id, [new ApplyVideoPart(f.Video.Id, 1, [])], [VideoTeamField.Possession, VideoTeamField.Corners], false), default);
 
         var team = f.TeamStats.Single();
@@ -433,13 +460,13 @@ public class VideoAnalysisApplyTests
             new(f.Squad.Id, f.Played.Id, [new ApplyVideoPart(f.Video.Id, 0, players)], [], false);
 
         Assert.Equal(ErrorCode.VideoAnalysisTrackletUnknown,
-            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.ClubUser).Handle(With(new VideoTrackletAssignment(5, f.Pelayo.Id)), default))).Code);
+            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.StaffUser).Handle(With(new VideoTrackletAssignment(5, f.Pelayo.Id)), default))).Code);
         Assert.Equal(ErrorCode.VideoAnalysisTrackletOtherTeam,
-            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.ClubUser).Handle(With(new VideoTrackletAssignment(12, f.Pelayo.Id)), default))).Code);
+            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.StaffUser).Handle(With(new VideoTrackletAssignment(12, f.Pelayo.Id)), default))).Code);
         Assert.Equal(ErrorCode.VideoAnalysisTrackletRepeated,
-            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.ClubUser).Handle(With(new(696, f.Pelayo.Id), new(696, f.Pelayo.Id)), default))).Code);
+            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.StaffUser).Handle(With(new(696, f.Pelayo.Id), new(696, f.Pelayo.Id)), default))).Code);
         Assert.Equal(ErrorCode.VideoAnalysisNothingSelected,
-            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.ClubUser).Handle(With(), default))).Code);
+            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.StaffUser).Handle(With(), default))).Code);
         Assert.Equal(0, f.Saves);
         Assert.Empty(f.Performances);
     }
@@ -465,11 +492,11 @@ public class VideoAnalysisApplyTests
 
         // Aunque la petición diga que el nuestro es el rival, sus jugadores no van a nuestras fichas...
         Assert.Equal(ErrorCode.VideoAnalysisTrackletOtherTeam,
-            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.ClubUser).Handle(Saying(0, [new(900009, f.Pelayo.Id)], []), default))).Code);
+            (await Assert.ThrowsAsync<DomainException>(() => f.Apply(f.StaffUser).Handle(Saying(0, [new(900009, f.Pelayo.Id)], []), default))).Code);
         Assert.Equal(0, f.Saves);
 
         // ...y los datos de equipo se cuentan desde nuestro lado, que es lo que queda guardado.
-        var result = await f.Apply(f.ClubUser).Handle(Saying(0, [], [VideoTeamField.Possession, VideoTeamField.Shots]), default);
+        var result = await f.Apply(f.StaffUser).Handle(Saying(0, [], [VideoTeamField.Possession, VideoTeamField.Shots]), default);
         var team = f.TeamStats.Single();
         Assert.Equal((65, 7, 2), (team.PossessionPct, team.ShotsFor, team.ShotsAgainst));
         Assert.Equal(1, Assert.Single(result.Analysis.Videos).OurTeam);
@@ -482,17 +509,17 @@ public class VideoAnalysisApplyTests
         var analysis = MatchVideoAnalysis.Queue(f.Video, Now);
         f.Analyses.Items.Add(analysis);
 
-        var queued = await f.Get(f.ClubUser).Handle(new GetVideoAnalysisQuery(f.Squad.Id, f.Played.Id), default);
-        Assert.Equal(queued.Stamp, (await f.Stamp(f.ClubUser).Handle(new GetVideoAnalysisStampQuery(f.Squad.Id, f.Played.Id), default)).Stamp);
+        var queued = await f.Get(f.StaffUser).Handle(new GetVideoAnalysisQuery(f.Squad.Id, f.Played.Id), default);
+        Assert.Equal(queued.Stamp, (await f.Stamp(f.StaffUser).Handle(new GetVideoAnalysisStampQuery(f.Squad.Id, f.Played.Id), default)).Stamp);
 
         analysis.Start(Now);
         analysis.ReportLive(12, "Jugadores", null, Now.AddSeconds(5));
-        var running = await f.Get(f.ClubUser).Handle(new GetVideoAnalysisQuery(f.Squad.Id, f.Played.Id), default);
+        var running = await f.Get(f.StaffUser).Handle(new GetVideoAnalysisQuery(f.Squad.Id, f.Played.Id), default);
         Assert.NotEqual(queued.Stamp, running.Stamp);
-        Assert.Equal(running.Stamp, (await f.Stamp(f.ClubUser).Handle(new GetVideoAnalysisStampQuery(f.Squad.Id, f.Played.Id), default)).Stamp);
+        Assert.Equal(running.Stamp, (await f.Stamp(f.StaffUser).Handle(new GetVideoAnalysisStampQuery(f.Squad.Id, f.Played.Id), default)).Stamp);
 
         analysis.AddLog("Campo calibrado", Now.AddSeconds(6));
-        Assert.NotEqual(running.Stamp, (await f.Stamp(f.ClubUser).Handle(new GetVideoAnalysisStampQuery(f.Squad.Id, f.Played.Id), default)).Stamp);
+        Assert.NotEqual(running.Stamp, (await f.Stamp(f.StaffUser).Handle(new GetVideoAnalysisStampQuery(f.Squad.Id, f.Played.Id), default)).Stamp);
     }
 
     [Fact]
@@ -511,14 +538,14 @@ public class VideoAnalysisApplyTests
         f.Analyses.Items.Add(MatchVideoAnalysis.Queue(f.Video, Now));
 
         Assert.Equal(ErrorCode.VideoAnalysisNotReady,
-            (await Assert.ThrowsAsync<ConflictException>(() => f.Apply(f.ClubUser).Handle(f.Everything(), default))).Code);
+            (await Assert.ThrowsAsync<ConflictException>(() => f.Apply(f.StaffUser).Handle(f.Everything(), default))).Code);
         Assert.Equal(0, f.Saves);
     }
 
     private sealed record User(Guid? PlayerId = null, Guid? CoachId = null, Guid? ClubId = null, Guid? UserId = null) : ICurrentUser
     {
         public bool IsAuthenticated => true;
-        public AccountType? AccountType => Abstractions.Identity.AccountType.Club;
+        public AccountType? AccountType => CoachId != null ? Abstractions.Identity.AccountType.Coach : Abstractions.Identity.AccountType.Club;
     }
 
     private sealed record Admin(Guid? UserId) : ICurrentUser
@@ -534,6 +561,7 @@ public class VideoAnalysisApplyTests
     private sealed class Fixture
     {
         public Club Club { get; } = Club.Register(Guid.NewGuid(), "CD Vallobín", Now);
+        public Coach Coach { get; } = Coach.Register(Guid.NewGuid(), "Abel Pablo", Now);
         public List<Club> OtherClubs { get; } = [];
         public Team Team { get; } = Team.Create("CD Vallobín", "VAL", null);
         public Team Rival { get; } = Team.Create("Real Titánico", "TIT", null);
@@ -550,6 +578,7 @@ public class VideoAnalysisApplyTests
         public List<PlayerMatchPerformance> Performances { get; } = [];
         public List<TeamMatchStats> TeamStats { get; } = [];
         public User ClubUser => new(ClubId: Club.Id, UserId: Club.UserId);
+        public User StaffUser => new(CoachId: Coach.Id, UserId: Coach.UserId);
         public OfficialMatchSheet? Sheet { get; set; }
         public int Saves { get; private set; }
         private readonly bool _enabled;
@@ -563,6 +592,7 @@ public class VideoAnalysisApplyTests
             Played = Match.Schedule(season.Id, 1, Team.Id, Rival.Id, Now.AddDays(-2), null, null);
             Played.RecordResult(2, 1, Now.AddDays(-2).AddHours(2));
             Squad = Squad.Open(Team.Id, season.Id, Now);
+            Squad.AddStaff(Coach.Id, StaffRole.HeadCoach, Now);
             Pelayo = Squad.AddPlayer("Pelayo Fernández", Position.Forward, 9, null, Now);
             Squad.AddPlayer("Nel Suárez", Position.Goalkeeper, 1, null, Now);
 
@@ -607,7 +637,12 @@ public class VideoAnalysisApplyTests
             _ => throw new NotSupportedException(method),
         });
         private SuspensionReader Suspensions => new(Matches, PerformanceStore, Sheets, new FakeCommitteeStore(), Teams, TimeProvider.System);
-        private ICoachStore Coaches => TestStub.Of<ICoachStore>((method, _) => throw new NotSupportedException(method));
+        private ICoachStore Coaches => TestStub.Of<ICoachStore>((method, args) => method switch
+        {
+            nameof(ICoachStore.GetByUserIdAsync) => Task.FromResult((Guid)args![0]! == Coach.UserId ? Coach : null),
+            nameof(ICoachStore.GetByIdAsync) => Task.FromResult((Guid)args![0]! == Coach.Id ? Coach : null),
+            _ => throw new NotSupportedException(method),
+        });
         private IMatchStore Matches => TestStub.Of<IMatchStore>((method, args) => method switch
         {
             nameof(IMatchStore.GetByIdAsync) => Task.FromResult((Guid)args![0]! == Played.Id ? Played : null),

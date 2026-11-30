@@ -37,7 +37,7 @@ internal sealed class GeneratePlayerInviteCodeHandler(
 {
     public async Task<SquadDetailDto> Handle(GeneratePlayerInviteCodeCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
 
         squad.GeneratePlayerInviteCode(command.SquadPlayerId);
         await unitOfWork.SaveChangesAsync(cancellationToken);
