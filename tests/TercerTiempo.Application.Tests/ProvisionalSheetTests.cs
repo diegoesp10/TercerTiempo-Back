@@ -193,6 +193,83 @@ public class ProvisionalSheetTests
         Assert.Contains(second.Home.Starters, l => l.MinuteOut is not null);
     }
 
+    // ------------------------------------------------------------------ resultado del acta
+
+    [Fact]
+    public async Task A_closed_sheet_gives_its_result_to_a_match_the_league_has_not_scored_yet()
+    {
+        var (competition, match) = VallobinFresneda(null, null);
+
+        await SyncOnce(competition, match, Closed, Kickoff.AddDays(1));
+
+        Assert.Equal(MatchStatus.Played, match.Status);
+        Assert.Equal((1, 0), (match.Score!.Home, match.Score.Away));
+    }
+
+    [Fact]
+    public async Task A_provisional_sheet_leaves_the_match_without_result()
+    {
+        var (competition, match) = VallobinFresneda(null, null);
+
+        await SyncOnce(competition, match, NotClosed, FirstDownload);
+
+        Assert.Null(match.Score);
+        Assert.Equal(MatchStatus.Scheduled, match.Status);
+    }
+
+    [Fact]
+    public async Task The_league_result_stays_even_if_the_sheet_says_otherwise()
+    {
+        // Resultado de despacho: la liga lo da 3-0 y en el acta queda lo jugado (1-0).
+        var (competition, match) = VallobinFresneda(3, 0);
+
+        await SyncOnce(competition, match, Closed, Kickoff.AddDays(1));
+
+        Assert.Equal((3, 0), (match.Score!.Home, match.Score.Away));
+    }
+
+    [Fact]
+    public async Task A_match_the_league_postponed_does_not_take_the_sheet_result()
+    {
+        var (competition, match) = VallobinFresneda(null, null);
+        match.Postpone();
+
+        await SyncOnce(competition, match, Closed, Kickoff.AddDays(1));
+
+        Assert.Null(match.Score);
+        Assert.Equal(MatchStatus.Postponed, match.Status);
+    }
+
+    [Fact]
+    public async Task A_sheet_taken_as_it_is_after_a_week_without_events_gives_no_result()
+    {
+        var (competition, match) = VallobinFresneda(null, null);
+
+        var sheet = await SyncOnce(competition, match, NotClosed, Kickoff + OfficialSheetRefresh.ProvisionalLimit);
+
+        Assert.Equal(OfficialSheetAvailability.Available, sheet.Status);
+        Assert.Null(match.Score);
+    }
+
+    private static Task<OfficialSheetDto> SyncOnce(Competition competition, Match match, OfficialSheetData page, DateTimeOffset now)
+    {
+        OfficialMatchSheet? stored = null;
+        var store = Stub<IOfficialSheetStore>((method, args) =>
+        {
+            if (method == nameof(IOfficialSheetStore.Add)) { stored = (OfficialMatchSheet)args![0]!; return null; }
+            return Task.FromResult(stored);
+        });
+        var handler = new SyncOfficialSheetHandler(
+            [new ScriptedSource(page)], Options.Create(new PublicSheetOptions()),
+            Stub<IMatchStore>((_, _) => Task.FromResult<Match?>(match)),
+            Stub<ICompetitionStore>((_, _) => Task.FromResult<Competition?>(competition)),
+            store,
+            Stub<IUnitOfWork>((_, _) => Task.FromResult(0)),
+            new OfficialSheetSyncMemory(), new MatchOfficialsWriter(new InMemoryRefereeStore(), TimeProvider.System),
+            new FixedClock(now), NullLogger<SyncOfficialSheetHandler>.Instance);
+        return handler.Handle(new(match.Id, Background: true), default);
+    }
+
     private sealed class ScriptedSource(params OfficialSheetData[] pages) : IPublicSheetSource
     {
         public int Calls { get; private set; }

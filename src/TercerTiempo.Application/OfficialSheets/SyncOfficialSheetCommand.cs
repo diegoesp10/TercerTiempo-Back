@@ -133,6 +133,7 @@ internal sealed class SyncOfficialSheetHandler(
     {
         sheet = Link(sheet, match, fetch, now);
         sheet.Apply(fetch.Data!, now, closed);
+        if (closed && OfficialSheetRefresh.HasEvents(fetch.Data!)) RecordSheetResult(match, sheet, now);
         // El equipo arbitral del acta (árbitro, asistentes y cuarto árbitro) va a su propia tabla.
         if (fetch.Data!.Officials is { Count: > 0 } team)
             await officials.ApplyAsync(match.Id, team, fetch.Provider, authoritative: true, cancellationToken);
@@ -140,6 +141,16 @@ internal sealed class SyncOfficialSheetHandler(
         return closed
             ? Result(sheet, match, OfficialSheetAvailability.Available, null)
             : Result(sheet, match, OfficialSheetAvailability.Provisional, OfficialSheetMapper.ProvisionalMessage);
+    }
+
+    // Mientras la liga no publica el resultado, el partido lleva el del acta que ha cerrado el árbitro en vez de quedarse
+    // en «vs». La descarga de la liga lo cambia por el suyo en cuanto lo trae (puede ser de despacho) y nunca lo borra.
+    // Si la liga da el partido por aplazado o cancelado no se toca: el acta puede ser la de un partido suspendido.
+    private static void RecordSheetResult(Match match, OfficialMatchSheet sheet, DateTimeOffset now)
+    {
+        if (match.Score is not null || match.Status is not (MatchStatus.Scheduled or MatchStatus.InProgress)) return;
+        if (sheet.HomeGoals is { } home && sheet.AwayGoals is { } away)
+            match.RecordResult(home, away, now);
     }
 
     private IEnumerable<IPublicSheetSource> Ordered()

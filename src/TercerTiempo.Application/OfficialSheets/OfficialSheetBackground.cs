@@ -66,11 +66,14 @@ internal static class OfficialSheetRefresh
         if (now - match.KickoffAt >= ProvisionalLimit) return true;
 
         var goals = data.Events.Count(e => e.Type is OfficialEventType.Goal or OfficialEventType.PenaltyGoal or OfficialEventType.OwnGoal);
-        // Las tarjetas sin minuto (999') no entran en la cronología, pero también son sucesos del acta.
-        var anything = data.Events.Count > 0 || data.Lines.Any(l => l.YellowCards > 0 || l.RedCard);
         var scored = match.Score is { } score && score.Home + score.Away > 0;
-        return anything && (goals > 0 || !scored);
+        return HasEvents(data) && (goals > 0 || !scored);
     }
+
+    // Algún gol, cambio o tarjeta: la federación solo los publica cuando el árbitro ha cerrado el acta. Las tarjetas sin
+    // minuto (999') no entran en la cronología, pero también son sucesos del acta.
+    public static bool HasEvents(OfficialSheetData data) =>
+        data.Events.Count > 0 || data.Lines.Any(l => l.YellowCards > 0 || l.RedCard);
 }
 
 // Lo que el proceso en segundo plano ya sabe que no está en cada web (competiciones que no cubre) o en ninguna
