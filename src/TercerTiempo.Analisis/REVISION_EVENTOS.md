@@ -58,11 +58,12 @@ revisar** el tipo.
 5. **Tramos revisados de principio a fin.** **Marcar inicio aquí** y, más adelante, **Guardar final aquí**, solo cuando
    hayas anotado todo lo de ese tipo que pasa entre ambos. Sin tramos se guardan los veredictos, pero no se mide nada.
    Un tramo sin nada real también vale: así se cuentan las falsas alarmas. Si un rato no se puede revisar (la cámara no
-   lo enseña), déjalo fuera.
+   lo enseña), déjalo fuera. Lo anotado y los tramos tienen que caer dentro del tramo que analizó la pasada abierta.
 6. **El resultado**, en los tramos revisados: aciertos, falsas, omitidas, **precisión** (de lo propuesto, cuánto era
    real) y **cobertura** (de lo que pasó, cuánto propuso). En las acciones, también quién la hizo: bien, mal, sin
-   identificar (el Ojeador no dice quién) y sin saber (no se sabe quién fue). Y por qué son falsas: las que no tienen
-   veredicto dentro de un tramo revisado cuentan como falsas, porque el tramo dice que lo que pasó está todo anotado.
+   identificar (el Ojeador no dice quién) y sin saber (no se sabe quién fue). Y por qué son falsas, con su motivo. Una
+   propuesta sin veredicto dentro de un tramo revisado cuenta como acierto si hay algo anotado a menos del margen y, si
+   no, como falsa («Sin veredicto en esta pasada»), porque el tramo dice que lo que pasó está todo anotado.
 
 ## Dónde se guarda
 
@@ -85,15 +86,17 @@ Desde la carpeta del analizador, con la copia (o el JSON exportado) y la carpeta
 
 Lee la repetición de la pasada (`repeticion/final.json`, con las jugadas y las acciones); sin ella, su `analisis.json`,
 que solo trae las jugadas. Saca una tabla por tipo con los segundos revisados, aciertos, falsas, omisiones, precisión,
-cobertura y cuántas veces acierta con el jugador, y debajo por qué son falsas. `--json` añade cada pareja y cada fallo
-con su segundo; `--video <ruta>`, si el vídeo ha cambiado de carpeta; y `--margen N`, el mismo margen para todos los
-tipos.
+cobertura y cuántas veces acierta con el jugador, y debajo por qué son falsas. Con `--json` saca, en vez de la tabla,
+el JSON con cada pareja y cada fallo con su segundo; con `--margen N`, el mismo margen para todos los tipos (de 0 a
+30 s). Hace falta el vídeo, para comprobar por su huella que la revisión es de ese archivo: si ha cambiado de carpeta,
+`--video <ruta>`.
 
 Cómo cuenta:
 
-- Lo que pasó y los tramos valen para todas las pasadas del vídeo. Los veredictos de cada propuesta, para las pasadas que
-  proponen exactamente lo mismo en el mismo tramo, aunque sean de otra versión. En una versión nueva no hace falta volver
-  a marcar nada: lo que propone cerca de lo anotado cuenta como acierto, y lo demás de los tramos revisados, como falso.
+- Lo que pasó y los tramos valen para todas las pasadas del vídeo, en lo que analizó cada una. Los veredictos de cada
+  propuesta, para las pasadas que proponen exactamente lo mismo en el mismo tramo, aunque sean de otra versión. En una
+  versión nueva no hace falta volver a marcar nada: lo que propone cerca de lo anotado cuenta como acierto, y lo demás
+  de los tramos revisados, como falso.
 - Cada cosa anotada se empareja con una sola propuesta: dos pases a un segundo uno del otro son dos.
 - Una propuesta hasta un margen fuera del tramo puede ser lo que pasó dentro de él, pero lo propuesto fuera del tramo
   nunca cuenta como falso.
@@ -112,8 +115,11 @@ uv run tt-analisis rehacer-jugadas salidas/j8
 
 Rehace esa capa con el código de ahora (medio minuto con un partido entero), en `salidas/j8-rehecho`, y saca la misma
 tabla que `evaluar_eventos` con lo revisado de ese vídeo en el visor. No hace falta exportar nada: lee el SQLite del
-visor, solo para leer, o su copia. Lo rehecho se abre en el visor como cualquier análisis y comparte los veredictos con
-las pasadas que propongan lo mismo. El detalle, en el README, apartado «Rehacer las jugadas sin la GPU».
+visor, solo para leer, o su copia; con `--revision <json>`, un JSON exportado. `--margen N` hace lo mismo que en
+`evaluar_eventos`, y `--sin-medir` solo rehace. Para medir, el vídeo tiene que seguir en la ruta de la pasada. Lo
+rehecho se abre en el visor como cualquier análisis y comparte los veredictos con las pasadas que propongan lo mismo.
+El detalle, en el apartado [«Rehacer las jugadas sin la GPU»](README.md#rehacer-las-jugadas-sin-la-gpu-26-11-2026) del
+README.
 
 ## Buenas costumbres
 

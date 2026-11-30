@@ -69,10 +69,12 @@ uv run tt-analisis descargar-modelos --con-videos
 uv run tt-analisis info
 ```
 
-`descargar-modelos` baja el lector de dorsales y dos clips de muestra. Los tres detectores (balón, jugadores y puntos
-del campo) no se descargan: son **RF-DETR** (Apache 2.0) entrenados con nuestros partidos (`modelos/rfdetr/<que>.pth`,
-ver «El balón con RF-DETR», «Los jugadores con RF-DETR» y «El campo con RF-DETR Keypoint») y van con PyTorch en
-cualquier GPU, sin compilar nada para cada equipo.
+`descargar-modelos` baja el lector de dorsales (PARSeq) y, con `--con-videos`, dos clips de muestra. Los tres
+detectores (balón, jugadores y puntos del campo) no se descargan: son **RF-DETR** (Apache 2.0) entrenados con nuestros
+partidos (`modelos/rfdetr/<que>.pth`, ver «El balón con RF-DETR», «Los jugadores con RF-DETR» y «El campo con RF-DETR
+Keypoint») y van con PyTorch en cualquier GPU, sin compilar nada para cada equipo. `modelos/` no va a git (tampoco
+`salidas/` ni `datasets/`): en un equipo nuevo hay que traer esos `.pth` o entrenarlos (`entrenar-balon`,
+`entrenar-jugadores`, `entrenar-campo`), y `Start-Analyzer.ps1` no arranca sin ellos.
 
 El modelo del aspecto (SigLIP, desde la 2.3.0) tampoco lo baja `descargar-modelos`: se guarda una vez la parte de la
 imagen en `modelos/siglip` (unos 370 MB). Sale idéntico al que se midió (huella `fad78ac3`). Sin esa carpeta el
@@ -101,22 +103,29 @@ uv run tt-analisis analizar partido.mp4 --salida salidas\j8 --guardar-pasada    
 uv run tt-analisis rehacer-jugadas salidas\j8                                        # rehace esa capa sin la GPU y la mide (ver «Rehacer las jugadas sin la GPU»)
 ```
 
-Opciones: `--camara movil|fija` (ver abajo), `--fps` (fotogramas analizados por segundo, 5 por defecto),
-`--segmento inicio-fin`, `--descanso minuto` (si no, se detecta por el parón más largo del medio), `--confianza`
-(0.3: puntuación mínima de una persona; las flojas solo continúan a alguien ya seguido), `--seguidor botsort|bytetrack`
-(por defecto el que toca a la cámara),
-`--campo 100x62` (medidas reales del campo en metros; por defecto 120 × 70), `--sin-afinados`
-(usar el lector de dorsales publicado aunque haya uno afinado), `--muestras-equipos` (600), `--max-fotogramas N` (para probar),
-`--device cpu`, `--plantillas acta.json` (los que jugaron según el acta oficial, con dorsal y minutos: ver «Quién es
-quién»), `--saque 1:30` (segundo del vídeo en que empieza el partido, para pasar los minutos del acta al vídeo; 0 por
-defecto), `--sin-dorsales` (no leer dorsales: un jugador por tracklet, como antes), `--progreso` (el avance como líneas `##progreso N` en la salida estándar, sin barras: para quien lo
-lanza como proceso), `--exigir-gpu` (sin GPU CUDA termina con el código de salida 3 en vez de analizar en CPU) y
+Opciones: `--salida` (por defecto `salidas\<nombre del vídeo>`), `--camara movil|fija` (ver abajo), `--fps`
+(fotogramas analizados por segundo, 5 por defecto), `--segmento inicio-fin`, `--descanso minuto` (si no, se detecta
+por el parón más largo del medio), `--confianza` (0.3: puntuación mínima de una persona; las flojas solo continúan a
+alguien ya seguido), `--seguidor botsort|bytetrack` (por defecto el que toca a la cámara), `--vecinos-balon` (0,04 s
+por defecto: si en un fotograma analizado no se ve el balón, se busca en los de esos segundos a cada lado; 0, solo en
+los analizados), `--vecinos-enteros` (1 por defecto: sin balón cerca, en cuántos fotogramas vecinos por tramo entre
+dos analizados se busca en la imagen entera), `--campo 100x62` (medidas reales del campo en metros; por defecto
+120 × 70), `--modelos` (la carpeta de los pesos, `modelos` por defecto), `--sin-afinados` (usar el lector de dorsales
+publicado aunque haya uno afinado), `--muestras-equipos` (600), `--max-fotogramas N` (para probar), `--device cpu`,
+`--plantillas acta.json` (los que jugaron según el acta oficial, con dorsal y minutos: ver «Quién es quién»),
+`--saque 1:30` (segundo del vídeo en que empieza el partido, para pasar los minutos del acta al vídeo; 0 por defecto),
+`--sin-dorsales` (no leer dorsales: un jugador por tracklet, como antes), `--sin-apariencia` (no reconocer por el
+aspecto a quien no se le lee el dorsal), `--guardar-dorsales carpeta` (las zonas del dorsal de los jugadores
+identificados, para `entrenar-dorsales`: ver «Lector de dorsales afinado»), `--progreso` (el avance como líneas
+`##progreso N` en la salida estándar, sin barras, con `##estado` y `##hito`: para quien lo lanza como proceso, ver
+«Integración con la app»), `--exigir-gpu` (sin GPU CUDA termina con el código de salida 3 en vez de analizar en CPU),
 `--semilla N` (para medir la estabilidad: fija los generadores y muestrea otros fotogramas del mismo tramo,
 desplazados dentro del paso), `--sin-repeticion` (no guardar `repeticion/`, lo que lee el visor, ni lo que deja
-verlo mientras se hace) y `--guardar-pasada` (guardar en `pasada.pkl.gz` lo que entra en la capa de jugadas, para
-rehacerla sin la GPU con `rehacer-jugadas`). `comparar` pone varias pasadas lado a lado (balón, calibración, toques, posesión y su
-confianza, emparejando los equipos por el color de la camiseta) y dice cuántos puntos se mueve la posesión, total y
-por minuto, respecto a la primera.
+verlo mientras se hace), `--guardar-pasada` (guardar en `pasada.pkl.gz` lo que entra en la capa de jugadas, para
+rehacerla sin la GPU con `rehacer-jugadas`) y, para medir lo que gana cada cosa, `--sin-solapar` y `--sin-grafos` (la
+pasada a la antigua, con el mismo resultado: ver «La pasada sin esperas»). `comparar` pone varias pasadas lado a lado
+(balón, calibración, toques, posesión y su confianza, emparejando los equipos por el color de la camiseta) y dice
+cuántos puntos se mueve la posesión, total y por minuto, respecto a la primera.
 
 ### Afinar los detectores con partidos propios
 
@@ -212,11 +221,12 @@ respaldo del servidor ante un rechazo de seguridad (`fallbacks: "default"`). Con
 | `acta-propuesta.json` | Lo que pide la API del acta interna: `teamStats` desde los dos lados (posesión con `possessionConfidence` y `possessionBallPct`, tiros, córners, saques, goles), una línea por tracklet con la propuesta por jugador y `calidad`; la app decide cuál es «nuestro» equipo y qué tracklet es cada ficha. Desde la 2.1.2, cada equipo y cada jugador llevan también `momentos`: el segundo del vídeo de cada cosa que cuentan, para verla desde la app |
 | `mapas/` | Mapas de calor PNG por equipo y por tracklet |
 | `recortes/` | El mejor recorte de cada tracklet, para asignarlo a una ficha |
-| `clips/` | Clip de 10 s de cada tiro, gol, córner y parada |
+| `clips/` | Sin `--sin-clips` (la app lo lanza con él): un clip de 10 s de cada gol, tiro, parada, córner, falta y fuera de juego con confianza de 0,4 o más, como mucho 60 y los goles primero (con ffmpeg) |
 | `posiciones.csv.gz` | Posición de cada persona y del balón en cada fotograma analizado (campo en cm e imagen en px) |
 | `repeticion/` | Desde el 25-11-2026: lo que vio el analizador en cada fotograma y lo que sacó de ello, para el visor (`fotogramas.jsonl` y `final.json`; mientras se analiza, `directo.json` y `directo.jsonl`, que se borran al terminar; ver «El visor del Ojeador»). No cambia nada del análisis y la app no lo lee |
 | `anotado.mp4` | Con `--video-anotado`: cajas por equipo, número de tracklet, balón y radar del campo |
 | `pasada.pkl.gz` | Con `--guardar-pasada`: lo que entra en la capa de jugadas, para rehacerla sin la GPU (ver «Rehacer las jugadas sin la GPU»). La app no lo lee |
+| `porteros.pkl`, `tramos.pkl`, `apariencias.pkl` | Con la variable de entorno `TT_GUARDAR_TRAMOS`: lo que entra en los porteros y en `identidades.resolver`, para afinarlos a mano. La app no lo lee |
 
 ## Cómo funciona
 
@@ -258,6 +268,10 @@ respaldo del servidor ante un rechazo de seguridad (`fallbacks: "default"`). Con
    en una ventana alrededor del balón del fotograma analizado de al lado o de uno de hace un momento y, sin él, en la
    imagen entera, en un solo fotograma por tramo entre dos analizados, `vecinos_enteros`, que es lo caro), calibración del campo (`detector_campo.py` y `campo.py`: los 32 puntos clave de las líneas con
    el RF-DETR de puntos a 768 px → homografía con RANSAC y error de reproyección; por fotograma o única), filtro de personas fuera del campo y proyección de posiciones.
+   Los tres detectores van con PyTorch (FP16 en la GPU). Desde la 2.4.0 la pasada no espera (`tuberia.py`): el vídeo se
+   lee en otro hilo, lo de la GPU que no depende de los fotogramas anteriores se lanza dos fotogramas antes y el paso
+   de cada detector va grabado en un grafo CUDA (`rfdetr_comun.grabar`), con el mismo resultado; si falla la grabación,
+   el análisis se repite solo sin grafos (`repetir.py`). Ver «La pasada sin esperas».
 3. **Trayectoria del balón** (`balon.py`): primero se quitan los **objetos fijos** que el detector toma por el balón
    (un cono, una bolsa o una botella junto a la línea): sitios donde el «balón» se queda quieto al menos cuatro veces
    a lo largo de diez minutos o más, fuera de los puntos de saque; dentro de su radio, mientras está en el césped, solo vale
@@ -418,31 +432,53 @@ La lógica de posesión, eventos, estadísticas y geometría es pura y se prueba
 
 ## Integración con la app
 
-El servicio de vídeo (`TercerTiempo.Videos`) lanza este programa cuando un vídeo termina de comprimirse (o cuando el
-cuerpo técnico pide analizarlo desde el acta interna), de uno en uno, desde esta carpeta:
+El servicio de vídeo (`TercerTiempo.Videos`: `VideoAnalysisWorker` → `VideoAnalysisProcessor` → `UvVideoAnalyzer`)
+lanza este programa cuando un vídeo termina de comprimirse (o cuando el cuerpo técnico pide analizarlo desde el acta
+interna), de uno en uno, desde esta carpeta:
 
 ```
-uv run tt-analisis analizar <vídeo> --salida <Videos:Directory>/analysis/<vídeo> --equipos "<nuestro>,<rival>"
-       [--plantillas <salida>/plantillas.json] [--campo LxA] --sin-clips --progreso --camara movil --exigir-gpu [--segmento 20:00-25:00]
+uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta de salida>/<id del vídeo> --equipos "<nuestro>,<rival>"
+       --sin-clips --progreso [--plantillas <salida>/plantillas.json] [--campo LxA] [--segmento 20:00-25:00]
+       --camara movil --exigir-gpu
 ```
 
-- Lee el avance de las líneas `##progreso N` (0-8 separar equipos, 8-95 la pasada, 95-100 el post-proceso) y, al
-  terminar, carga `acta-propuesta.json` (la propuesta, con la confianza de la posesión: con «baja» la enseña pero no
-  la vuelca), `analisis.json` (quién analizó y con qué modelos, fotogramas, % con balón visto y % calibrados, tramo y medidas del
-  campo) y el recorte de cada jugador de la propuesta. Todo eso queda en la base
-  (`MatchVideoAnalysis`); la carpeta de salida se conserva hasta que se elimina el vídeo.
+- `--frozen`: nunca resuelve ni instala nada a mitad de un análisis (lo instala `Start-Analyzer.ps1` con
+  `uv sync --frozen`). La carpeta de salida es `Analysis:OutputDirectory` o, si está vacío,
+  `<Videos:Directory>/analysis`, con una subcarpeta por vídeo que se vacía antes de cada pasada. `--segmento`,
+  `--camara` y `--exigir-gpu` salen de `Analysis:Segment` (vacío: el vídeo entero), `Analysis:Camera` (`movil`) y
+  `Analysis:RequireGpu` (true).
+- Lee el avance de las líneas `##progreso N` (0-8 separar equipos, 8-95 la pasada, 95-100 el post-proceso), el estado
+  de `##estado {json}` (etapa, fotogramas, balón visto, campo calibrado, ritmo, colores...) y lo que va diciendo de
+  `##hito texto`: es lo que la app enseña mientras analiza. Si se pone en pausa desde la app, se lo dice por la entrada
+  estándar (`##pausa` y `##sigue`), y el tiempo en pausa no cuenta para `Analysis:TimeoutMinutes`. Al terminar carga
+  `acta-propuesta.json` (la propuesta, con la confianza de la posesión: con «baja» la enseña pero no la vuelca),
+  `analisis.json` (quién analizó y con qué modelos, fotogramas, % con balón visto y % calibrados, tramo y medidas del
+  campo) y el recorte de cada jugador de la propuesta. Todo eso queda en la base (`MatchVideoAnalysis`); la carpeta de
+  salida se conserva hasta que se vuelve a analizar o se elimina el vídeo.
 - `--plantillas` lleva, si el partido tiene acta oficial (también provisional), los que jugaron por lado con su
-  dorsal, si fueron titulares y sus minutos de entrada y salida, de qué parte es el vídeo y cuánto dura cada parte
-  (`{"parte", "minutos_parte", "equipos": [{"lado", "nombre", "jugadores": [{"dorsal", "nombre", "titular", "entra",
-  "sale"}]}]}`). Con eso la app sabe qué equipo del vídeo es la plantilla y propone la ficha de cada jugador: la que se
-  cruza por nombre con la línea del acta de su lado que lleva ese dorsal. El cuerpo técnico solo corrige.
+  dorsal, si fueron titulares, sus minutos de entrada y salida y sus goles, de qué parte es el vídeo y cuánto dura cada
+  parte; con el acta cerrada, también el resultado y el minuto de cada gol (`{"parte", "minutos_parte", "equipos":
+  [{"lado", "nombre", "jugadores": [{"dorsal", "nombre", "titular", "entra", "sale", "goles"}]}], "resultado":
+  {"local", "visitante"}, "goles": [{"lado", "minuto", "descuento"}]}`). Con eso la app sabe qué equipo del vídeo es la
+  plantilla y propone la ficha de cada jugador: la que se cruza por nombre con la línea del acta de su lado que lleva
+  ese dorsal. El cuerpo técnico solo corrige.
 - `--campo` lleva las medidas que el club del equipo **local** apunta en la ficha de su equipo; sin ellas se calibra
   con 120 × 70 y la app lo avisa. Los nombres de `--equipos` son solo para los informes: el analizador no sabe cuál de
   las dos equipaciones es la del club, lo dice el cuerpo técnico en la app.
 - Con `--exigir-gpu`, sin CUDA sale con el código 3 y la app deja el análisis como fallido con el motivo.
-- Configuración en `Analysis:*` del servicio de vídeo (`UvPath`, `Directory` = esta carpeta, `Segment` para probar con
-  un tramo, `Camera`): ver el [README del backend](../../README.md#análisis-del-vídeo-la-propuesta-de-acta-interna).
-  En Docker no corre (la imagen del servicio de vídeo no lleva Python ni GPU): `Analysis:Enabled` es false allí.
+- Configuración en `Analysis:*` del servicio de vídeo: `Enabled` (se admiten análisis: la API deja pedirlos y el
+  compresor encola cada vídeo; sí en Development y FakeDatos, no en Pilot ni Production), `RunWorker` (este proceso
+  atiende la cola y lanza el analizador), `UvPath`, `Directory` (esta carpeta), `OutputDirectory`, `Segment` para
+  probar con un tramo, `Camera`, `RequireGpu`, `TimeoutMinutes` (480, sin contar las pausas), `InactivityMinutes` (15
+  sin ninguna línea del analizador: se da por colgado y se mata con su árbol), `MaxAttempts`, `PollSeconds` y
+  `LeaseMinutes`: ver el [README del backend](../../README.md#análisis-del-vídeo-la-propuesta-de-acta-interna).
+- En Docker el servicio de vídeo encola pero no analiza (`Analysis:RunWorker` es false: la imagen no lleva Python ni
+  GPU). Analiza `Start-Analyzer.ps1`, que arranca el mismo servicio fuera de Docker solo como analizador (sin
+  compresor), con la GPU del equipo, contra la misma base y los vídeos del volumen de Docker (por `\\wsl.localhost`);
+  `Start-Docker.ps1` lo lanza solo si el equipo tiene GPU y `uv`. Antes de arrancar comprueba `uv`, hace
+  `uv sync --frozen`, mira que torch vea CUDA, que estén los tres `.pth` y que se pueda escribir en la carpeta de los
+  vídeos (`-Environment FakeDatos|Development`, `-Segment` para un tramo, `-VideosDirectory` si los vídeos están en
+  otro sitio).
 
 Probado el 06-11-2026 en FakeDatos con el vídeo del Vallobín: el tramo 20:00-25:00 pedido desde el acta interna (5 min
 de cálculo, 27 jugadores seguidos, balón en el 19,3 % de los fotogramas y campo calibrado en el 66,9 %) y un clip de
@@ -457,9 +493,9 @@ resultado que recibe la app, pero encima del vídeo. No forma parte de la app ni
 **Cómo se abre**
 
 - Doble clic en `backend\Visor-Ojeador.cmd`, o `.\Start-Visor.ps1` desde `backend` (por defecto, los análisis de
-  FakeDatos; `-Environment Development`, `-Folder <carpeta>` para otra y `-NoWindow` para abrirlo en el navegador de
-  siempre). Busca los análisis que deja el analizador de la app en el volumen de Docker (`videos\analysis\<vídeo>`, por
-  `\\wsl.localhost`) y los de prueba de `salidas\`.
+  FakeDatos; `-Environment Development`, `-Folder <carpeta>` para otra, `-Port <n>` para un puerto fijo y `-NoWindow`
+  para abrirlo en el navegador de siempre). Busca los análisis que deja el analizador de la app en el volumen de
+  Docker (`videos\analysis\<vídeo>`, por `\\wsl.localhost`) y los de prueba de `salidas\`.
 - Desde aquí: `uv run tt-analisis visor [carpetas...] [--video ruta] [--puerto N] [--sin-ventana]`. Cada carpeta puede
   ser la de un análisis (se abre directamente) o una que los contenga (hasta tres niveles por debajo).
 - Abre Edge (o Chrome) en modo aplicación, con un perfil propio, y se cierra al cerrar la ventana. El servidor solo
@@ -481,11 +517,13 @@ resultado que recibe la app, pero encima del vídeo. No forma parte de la app ni
   acción que cuenta o jugada. Se salta con un clic.
 - Un panel: «Estadísticas» hasta el segundo en que va el vídeo, contadas igual que el analizador (posesión, balón en
   juego, visto y con trayectoria, lo que cuenta para el acta y las jugadas); «Jugadores» (ficha con foto, cómo se le
-  identificó, el segundo de cada acción y su mapa de calor); «Jugadas» (todas, para saltar a cada una); «Análisis» (quién
-  analizó, con qué modelos, las medidas y el JSON).
+  identificó, el segundo de cada acción y su mapa de calor); «Jugadas» (todas, para saltar a cada una); «Revisión» (para
+  apuntar lo que de verdad pasa: ver «La revisión», más abajo); «Análisis» (quién analizó, con qué modelos, las medidas
+  y el JSON).
 - Teclas: espacio; ←/→ (1 s; con Mayús, 5 s); `,` y `.` (fotograma analizado anterior y siguiente); `[` y `]` (desfase
-  de un fotograma si vídeo y dibujo no fueran a la par; `0` lo quita); la inicial de cada capa (J, E, B, T, P, C, M, D)
-  y Esc.
+  de un fotograma si vídeo y dibujo no fueran a la par; `0` lo quita); una por capa (J jugadores, E etiquetas, B balón,
+  T estela, P posesión, C campo, M minimapa y D depuración, la única apagada de partida; recuerda cómo se dejaron) y
+  Esc.
 - El vídeo empieza siempre sin sonido, para que no suene en segundo plano: se le da con el altavoz o con `S`.
 
 **Mientras se analiza** (desde el 25-11-2026)
@@ -527,8 +565,11 @@ resultado que recibe la app, pero encima del vídeo. No forma parte de la app ni
   `posiciones.csv.gz`, `recortes\`, `mapas\`, `repeticion\` y, si los hay, `clips\`, `anotado.mp4`, los `.pkl` de las
   pruebas con `TT_GUARDAR_TRAMOS`, el `pasada.pkl.gz` de `--guardar-pasada` y lo que añade la app (`plantillas.json` y
   `stderr.txt`). Así nunca se lleva una
-  `--salida` puesta en una carpeta con vídeos u otras cosas: lo dice y hay que borrarla a mano. Un test comprueba que
-  todo lo que escribe el analizador está en esa lista.
+  `--salida` puesta en una carpeta con vídeos u otras cosas: lo dice y hay que borrarla a mano. La lista es
+  `CONTENIDO_DE_UN_ANALISIS` (`visor/servidor.py`), la misma con la que `rehacer-jugadas` decide qué puede sustituir.
+  Dos tests comprueban que lo que deja el análisis está en ella (`tests/test_repeticion.py`, con y sin `repeticion/`, y
+  `tests/test_rehacer_jugadas.py`, con `--guardar-pasada`; los dos sin clips, sin `anotado.mp4` y sin
+  `TT_GUARDAR_TRAMOS`), y `tests/test_visor.py`, que una carpeta con todo lo de la lista sí se borra.
 - Solo abre en el Explorador las carpetas en que busca y las de sus análisis y, como todo lo demás, solo si lo pide la
   propia página del visor.
 
@@ -554,7 +595,7 @@ resultado que recibe la app, pero encima del vídeo. No forma parte de la app ni
   identificó), los tracklets (cadena y método), las acciones con su segundo, los eventos y los objetos fijos.
 - Ocupa unos 1,8 MB por cada 10 minutos (≈ 16 MB un partido) más unos 120 KB. Se va con la carpeta del análisis (la app
   la vacía antes de volver a analizar y al eliminar el vídeo).
-- No cambia la propuesta: se escribe al final, leyendo lo ya calculado, y por eso la versión sigue siendo la 2.3.0.
+- No cambia la propuesta: se escribe al final, leyendo lo ya calculado, y por eso no subió la versión (era la 2.3.0).
   Comprobado en el J8 (20:00-30:00): posesión 42,7 %, balón en juego 79,6 %, visto 49,6 % y con trayectoria 81,0 %,
   igual en el visor que en `analisis.json`.
 - Al comprobarlo, dos pasadas del mismo tramo (20:00-21:30) salieron distintas ya en la calibración del campo (199 y 176
@@ -598,13 +639,17 @@ uv run tt-analisis rehacer-jugadas salidas\j8                                   
   recortes y crece con lo que dura el vídeo: 1,3 MB la sonda de 20 s del J8 y 419 MB el partido entero (96 min), que
   tarda unos 14 s en guardarse. Con la variable de entorno, cada análisis de la app dejaría otro tanto: mejor ponerla
   solo para los partidos que se vayan a afinar.
-- `rehacer-jugadas <carpeta>` repite los pasos 3 a 5 con el código de ahora. Deja un análisis completo en
-  `salidas\<carpeta>-rehecho` (o en `--salida`), con su repetición para el visor y un bloque `rehecho` en
-  `analisis.json` que dice de qué carpeta sale y con qué versión se hizo la pasada. Si ahí había algo rehecho, lo
-  sustituye; una carpeta con otras cosas, la del análisis o una que la contenga no las toca.
+- `rehacer-jugadas <carpeta>` repite con el código de ahora lo que va tras la pasada: los pasos 3 a 6 y 8 de «Cómo
+  funciona» (balón, posesión, jugadas, porteros y quién es quién, y las salidas), sin el modelo de lenguaje. Deja un
+  análisis completo en `salidas\<carpeta>-rehecho` (o en `--salida`), con su repetición para el visor y un bloque
+  `rehecho` en `analisis.json` que dice de qué carpeta sale y con qué versión se hizo la pasada. Si ahí había algo
+  rehecho, lo sustituye; una carpeta con otras cosas, la del análisis o una que la contenga o esté dentro de ella no
+  las toca.
 - Después mide lo rehecho con lo revisado de ese vídeo: saca la tabla de `evaluar_eventos`. Lo lee del SQLite del visor,
   abierto solo para leer, o de su copia en `datasets/revisiones/`. Con `--revision <json>` usa un JSON exportado; con
-  `--sin-medir`, no mide.
+  `--margen N`, el mismo margen en segundos para todos los tipos (de 0 a 30; si no, 2 en las jugadas y 1 en las
+  acciones); con `--sin-medir`, no mide. Para medir hace falta el vídeo en la ruta que dice `analisis.json` (se
+  reconoce por su huella); si no está, lo rehace y dice «Sin medir».
 - Con el mismo código, lo rehecho es igual que el análisis: solo cambian los tiempos. Lo prueba
   `tests/test_rehacer_jugadas.py`, que pasa el analizador entero con dorsales, aspecto y acta de prueba y compara cada
   archivo byte a byte. En el J8 (20:00-20:20, con los argumentos de la app), el análisis con `--guardar-pasada` sale
@@ -657,7 +702,8 @@ Fuera:
 - Los modelos de **`rfdetr[plus]`** (PML 1.0, de pago en un servidor propio): los de detección XL y 2XL, Atto, Femto,
   Pico y NAS. Nunca se instala ese extra.
 
-`tests/test_licencias.py` falla si alguno de los tres entra en `uv.lock`.
+`tests/test_licencias.py` falla si entra en `uv.lock` algún paquete cuyo nombre empiece por `tensorrt`, `ultralytics`
+o `rfdetr-plus`.
 
 ## Estado de las pruebas (05-11-2026)
 
@@ -709,6 +755,8 @@ Dos cosas más que salieron de la evaluación:
 - **El detector público del campo se entrenó a 640 px y a 1280 se inventa puntos**: a 1280 calibra el 46 % de los
   fotogramas con un error mediano de 351 px (basura); a 640, el 78 % con 13 px. El analizador lo usaba a 1280: desde
   este día la calibración va a 640 (`--imgsz-campo`), que es la mejora grande y gratis de esta tanda.
+  (Hoy ya no existe `--imgsz-campo`: desde el 18-11-2026 el campo es un RF-DETR Keypoint a 768 px, ver «El campo con
+  RF-DETR Keypoint».)
 
 De los pesos afinados descartados (campo y jugadores, y el balón de la tanda 2 del 10-11) solo quedan sus métricas en
 `entrenamientos/descartados/`: los pesos se borraron el 17-11-2026, al pasar el balón a RF-DETR.
@@ -1428,8 +1476,8 @@ detector de eventos es ahora una clase con un paso por instante (`eventos._Detec
   con sus puntos; a medio plazo, calibrar por las líneas (segmentación) y no por puntos.
 - Revisar y corregir a mano una parte de las pseudoetiquetas (`exportar-revision` → CVAT → `importar-revision`) y
   volver a entrenar; con la clave de la API, `--juez claude` sobre los candidatos a balón.
-- En la sección «Del vídeo» de la app: los eventos uno a uno con su clip (hoy se lanza con `--sin-clips`), el minimapa
-  y la posesión por tramos; y separar mejor los dos equipos de noche (en las pruebas quedaron 6 y 21 jugadores seguidos).
+- En la sección «Del vídeo» de la app: el minimapa y la posesión por tramos. Cada acción ya se ve en su segundo del
+  vídeo («Ver en el vídeo», con los `momentos` desde la 2.1.2), pero sin clips (se lanza con `--sin-clips`).
 - Volver a afinar el lector de dorsales con las zonas de más partidos (hoy solo uno; `--guardar-dorsales` ya guarda
   también las de los porteros). Desde la 2.3.0 el aspecto da su jugador a parte de los tramos sin número (en el tramo
   medido, del 26-35 % al 32-42 % del tiempo con identidad): probarlo en más partidos (de noche, con equipaciones
@@ -1437,9 +1485,10 @@ detector de eventos es ahora una clase con un paso por instante (`eventos._Detec
 - El balón: con trayectoria ya está el 80 % del tiempo en juego, pero visto, solo la mitad; subirlo pide volver a
   entrenar su detector con más partidos (y varios fotogramas seguidos) o analizar más fotogramas por segundo junto a él.
 - Condiciones de grabación en el manual y aviso en la subida cuando el encuadre no sirve.
-- Árbitros y porteros: no fiarse solo del voto de clase del detector; un «árbitro» cuya camiseta es claramente la de un
-  equipo es un jugador. Y revisar a mano una muestra de personas (sobre todo árbitros y porteros) para la segunda
-  ronda del detector de jugadores, con más partidos.
+- Árbitros y porteros: no fiarse solo del voto de clase del detector (los porteros ya no: desde la 1.2.0 van también
+  por la equipación, paso 6); un «árbitro» cuya camiseta es claramente la de un equipo es un jugador. Y
+  revisar a mano una muestra de personas (sobre todo árbitros y porteros) para la segunda ronda del detector de
+  jugadores, con más partidos.
 - Eventos: un gol o un tiro candidato repetido a pocos segundos en la misma jugada debería quedar en uno.
 - Faltas: más cobertura sin perder precisión (el balón quieto se ve poco); probar el silbato en el audio y la postura
   de los jugadores (uno en el suelo) para confirmar las paradas por frenazo.
@@ -1447,3 +1496,5 @@ detector de eventos es ahora una clase con un paso por instante (`eventos._Detec
   sube la cobertura pero mete errores; ver «Las lecturas del portero cuyo tracklet saltó»).
 - Lanzar el análisis desde el propio visor, con los mismos argumentos que la app (`UvVideoAnalyzer.Arguments`); verlo
   mientras se hace ya se puede (ver «El visor del Ojeador»).
+- Velocidad: grafos CUDA también para los vecinos del balón (uno por tamaño de lote), hoy la parte más grande que va
+  sin grafo (ver «La pasada sin esperas»).

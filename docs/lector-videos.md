@@ -5,6 +5,10 @@ el club sube el vídeo del partido (ya lo hace), el programa lo analiza fotogram
 archivo (JSON + un resumen en Markdown) y lo convierte en el acta interna, para no meterla a mano. La posesión, por
 ejemplo, sale mucho mejor del vídeo que a ojo.
 
+> Es la evaluación de entonces y se deja como estaba, con alguna nota de lo que se decidió después. El analizador que
+> salió de ella (el Ojeador: qué propone, cómo se instala, cómo lo lanza la app y sus versiones) está en el
+> [README del analizador](../src/TercerTiempo.Analisis/README.md).
+
 ## 1. Veredicto corto
 
 - **Es viable y es lo que hace el mercado**, pero no como «un modelo de IA que mira el vídeo». Ni Claude ni ningún
@@ -27,7 +31,7 @@ ejemplo, sale mucho mejor del vídeo que a ojo.
   «jugador detectado» a una ficha y corrige lo que haga falta. Empezar por una prueba de concepto con un partido real
   del Vallobín para medir qué precisión da con la cámara que tienen.
 
-## 2. Lo que hay hoy en Tercer Tiempo
+## 2. Lo que había en Tercer Tiempo (05-11-2026)
 
 - **Vídeo**: subida por trozos hasta 20 GB (`MatchVideo`), compresión con ffmpeg sin bajar de 1080p en el servicio
   aparte `TercerTiempo.Videos` (`VideoProcessingWorker` coge de la cola y comprime de uno en uno). Ahí está el punto de
@@ -160,7 +164,8 @@ Apache. **Decidido el 17-11-2026: RF-DETR**, y hecho el 18-11-2026: balón y jug
 del campo con RF-DETR Keypoint y el seguidor el BoT-SORT/ByteTrack de `trackers` (Roboflow, Apache 2.0). **26-11-2026:
 sin TensorRT**, todo con PyTorch: TensorRT es gratis, pero su licencia no deja ofrecerlo como servicio por internet sin
 permiso de NVIDIA. Nada de pago ni que impida venderlo u ofrecerlo como servicio; el detalle (también CUDA y cuDNN, y
-las dos librerías MPL-2.0), en «Licencias» del README del analizador.
+las dos librerías MPL-2.0), en «Licencias» del
+[README del analizador](../src/TercerTiempo.Analisis/README.md#licencias).
 
 ### C. Híbrido (recomendado): B para los números, un LLM para lo que hay que «entender»
 
@@ -210,7 +215,8 @@ calidad, los endpoints `GET/POST …/video-analysis`, `POST …/video-analysis/a
 vídeo» del acta interna con la elección del equipo, la asignación de jugadores seguidos a fichas y el volcado. La
 asignación viaja con el volcado (no hay `PUT …/tracklets` aparte) y no hay `ProposedMatchSheet`: la propuesta es el
 `acta-propuesta.json` guardado tal cual. Queda fuera, de momento, la campanita al terminar, el minimapa y los eventos
-con su clip. Cómo funciona: README del backend, «Análisis del vídeo: la propuesta de acta interna».
+con su clip. Cómo funciona: [README del backend, «Análisis del vídeo: la propuesta de acta
+interna»](../README.md#análisis-del-vídeo-la-propuesta-de-acta-interna).
 
 **Hecho el 16-11-2026** (que funcione de punta a punta sin vigilarlo): en el servicio de vídeo, `Analysis:Enabled`
 (encolar) va aparte de `Analysis:RunWorker` (analizar en este proceso), así que en Docker se encola y analiza
