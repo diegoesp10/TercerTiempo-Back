@@ -615,13 +615,16 @@ dotnet user-secrets set "Admin:Password" "<contraseña>" --project src/TercerTie
 Si se cambia el secreto, la contraseña guardada se sustituye en el siguiente arranque. Todo `/api/admin/*` exige ese
 token (claim `admin`).
 
-En publicación (`Admin:RequireMfa`, que `appsettings.Development.json` apaga) el login tiene un segundo paso con una
-app de autenticación TOTP (Microsoft Authenticator): tras la contraseña, `POST /api/admin/login` no da el token sino un
-billete de 5 minutos, y el token llega con `POST /api/admin/login/mfa` y el código de 6 cifras. La primera vez el
-login enseña además el QR (y la clave para escribirla a mano); el primer código bueno deja la app dada de alta y el QR
-ya no vuelve a salir. Los códigos falsos cuentan para el bloqueo (5 fallos, 5 minutos) y un código ya usado no vale.
-Si se pierde el móvil, `Admin__ResetMfa=true` (`TT_ADMIN_RESET_MFA` en `.env.production`) cambia la clave al arrancar
-y el siguiente login vuelve a enseñar el QR; después hay que volver a ponerlo en `false`.
+En el piloto y en publicación (`Admin:RequireMfa`; lo apagan `appsettings.Development.json` y
+`appsettings.FakeDatos.json`) el login tiene un segundo paso con una app de autenticación TOTP (Microsoft
+Authenticator): tras la contraseña, `POST /api/admin/login` no da el token sino un billete de 5 minutos, y el token
+llega con `POST /api/admin/login/mfa` y el código de 6 cifras. La primera vez el login enseña además el QR (y la clave
+para escribirla a mano); el primer código bueno deja la app dada de alta y el QR ya no vuelve a salir. Las contraseñas
+y los códigos falsos cuentan para el bloqueo (5 fallos seguidos, 15 minutos; sin bloqueo en desarrollo ni en datos
+falsos) y un código ya usado no vale.
+Si se pierde el móvil, `Admin__ResetMfa=true` (`TT_ADMIN_RESET_MFA` en `.env.production`, o en `.env.pilot` en el
+piloto) cambia la clave al arrancar y el siguiente login vuelve a enseñar el QR; después hay que volver a ponerlo en
+`false`.
 Con el segundo paso activo, `Admin:Password` puede no cumplir las reglas de contraseña de las cuentas: el
 administrador se crea igual (con un aviso en el log), porque sin el código de la app no basta con la contraseña.
 
