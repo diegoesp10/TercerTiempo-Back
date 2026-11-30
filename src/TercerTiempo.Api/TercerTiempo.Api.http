@@ -2,6 +2,7 @@
 @mediaUrl = http://localhost:5081
 @token = PEGA_AQUI_EL_ACCESS_TOKEN
 @adminToken = PEGA_AQUI_EL_TOKEN_DE_ADMINISTRADOR
+@adminUser = PEGA_AQUI_EL_USUARIO_DEL_ADMINISTRADOR
 # Al menos 10 caracteres con mayúscula, minúscula, número y símbolo, sin el email ni palabras o series comunes.
 @password = PEGA_AQUI_UNA_CONTRASEÑA_QUE_CUMPLA_LA_POLITICA
 @betaCode = PEGA_AQUI_LA_INVITACION_DE_CLUB_DE_LA_BETA
@@ -355,7 +356,7 @@ POST {{baseUrl}}/api/admin/login
 Content-Type: application/json
 
 {
-  "userName": "diego",
+  "userName": "{{adminUser}}",
   "password": "PEGA_AQUI_LA_CONTRASEÑA"
 }
 

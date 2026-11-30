@@ -606,7 +606,7 @@ para cuando acabe (no se la saltan) y la tarjeta enseña hasta cuándo y por qu�
 a trozos de un minuto mirando el reloj real (`WallClockDelay`): con el equipo suspendido el temporizador de .NET no
 avanza y una pausa de 30 minutos podía alargarse toda la noche.
 Solo entra el administrador: `POST /api/admin/login` con el usuario del rol `Admin`, que se crea al arrancar a partir
-de `Admin:UserName` (por defecto `diego`) y `Admin:Password`. La contraseña va en user-secrets, nunca en appsettings:
+de `Admin:UserName` y `Admin:Password`. La contraseña va en user-secrets, nunca en appsettings:
 
 ```bash
 dotnet user-secrets set "Admin:Password" "<contraseña>" --project src/TercerTiempo.Api
