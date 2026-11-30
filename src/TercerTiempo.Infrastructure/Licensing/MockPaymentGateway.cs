@@ -101,7 +101,7 @@ internal sealed class MockPaymentGateway(
 
     public Task ResumeRenewalAsync(string subscriptionRef, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task ChangeRenewalAsync(string subscriptionRef, BillingInterval interval, int staffSeats, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken) => Task.CompletedTask;
 
     // Como Stripe con always_invoice: los técnicos añadidos con un periodo pagado se cobran ya con una factura
     // «subscription_update» por su parte proporcional.
@@ -120,7 +120,7 @@ internal sealed class MockPaymentGateway(
     // A la simulada no le llegan avisos de fuera: los suyos los deja ella misma en la cola.
     public ReceivedWebhook ReadWebhook(string payload, string? signature) => throw new DomainException(ErrorCode.LicenseWebhookInvalid);
 
-    public async Task<SimulatedPaymentDto> PayCheckoutAsync(LicensePayment payment, ClubLicense license, SimulatedPaymentOutcome outcome, CancellationToken cancellationToken)
+    public async Task<SimulatedPaymentDto> PayCheckoutAsync(LicensePayment payment, AccountLicense license, SimulatedPaymentOutcome outcome, CancellationToken cancellationToken)
     {
         var session = await db.Set<MockCheckoutSession>().SingleOrDefaultAsync(s => s.SessionId == payment.SessionId, cancellationToken)
             ?? Legacy(payment, license);
@@ -162,14 +162,14 @@ internal sealed class MockPaymentGateway(
         return new SimulatedPaymentDto(true, null, "Pago aceptado.");
     }
 
-    public async Task<string> EmitAsync(ClubLicense license, SimulatedLicenseEvent kind, CancellationToken cancellationToken)
+    public async Task<string> EmitAsync(AccountLicense license, SimulatedLicenseEvent kind, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var today = Domain.Squads.Squad.Today(clock.GetUtcNow());
         var subscription = license.SubscriptionRef ?? throw new DomainException(ErrorCode.LicenseNoSubscription);
         var settings = await catalog.GetAsync(cancellationToken);
         var interval = license.NextInterval ?? license.Interval ?? BillingInterval.Monthly;
-        var price = settings.SubscriptionPriceCents(interval, license.RenewalStaffSeats);
+        var price = settings.SubscriptionPriceCents(license.Item, interval, license.RenewalStaffSeats);
         // Una factura por periodo: la de la renovación que toca (cobrarla dos veces o reintentarla es el mismo id).
         var renewsOn = license.RenewsOn ?? license.ValidUntil.AddDays(1);
         var invoiceId = $"in_mock_{license.Id:N}_{renewsOn:yyyyMMdd}";
@@ -211,7 +211,7 @@ internal sealed class MockPaymentGateway(
     }
 
     // Pagos abiertos antes de que la simulada guardara sus sesiones: se reconstruye la sesión con los datos del pago.
-    private MockCheckoutSession Legacy(LicensePayment payment, ClubLicense license)
+    private MockCheckoutSession Legacy(LicensePayment payment, AccountLicense license)
     {
         var session = new MockCheckoutSession
         {
@@ -243,9 +243,9 @@ internal sealed class DisabledPaymentSimulator : IPaymentSimulator
 {
     public bool Enabled => false;
 
-    public Task<SimulatedPaymentDto> PayCheckoutAsync(LicensePayment payment, ClubLicense license, SimulatedPaymentOutcome outcome, CancellationToken cancellationToken) =>
+    public Task<SimulatedPaymentDto> PayCheckoutAsync(LicensePayment payment, AccountLicense license, SimulatedPaymentOutcome outcome, CancellationToken cancellationToken) =>
         throw new ConflictException(ErrorCode.LicenseSimulatorDisabled);
 
-    public Task<string> EmitAsync(ClubLicense license, SimulatedLicenseEvent kind, CancellationToken cancellationToken) =>
+    public Task<string> EmitAsync(AccountLicense license, SimulatedLicenseEvent kind, CancellationToken cancellationToken) =>
         throw new ConflictException(ErrorCode.LicenseSimulatorDisabled);
 }

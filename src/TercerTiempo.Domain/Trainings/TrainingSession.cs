@@ -133,17 +133,13 @@ public sealed class TrainingSession : AggregateRoot
 
     private void Apply(TrainingKind kind, string? title, DateTimeOffset startsAt, int durationMinutes, string? location, string? notes, DateTimeOffset now)
     {
-        if (!Enum.IsDefined(kind))
-            throw new DomainException(ErrorCode.TrainingInvalidKind);
-        if (durationMinutes is < TrainingCatalog.MinDurationMinutes or > TrainingCatalog.MaxDurationMinutes)
-            throw new DomainException(ErrorCode.TrainingDurationRange, TrainingCatalog.MinDurationMinutes, TrainingCatalog.MaxDurationMinutes);
-
-        Kind = kind;
-        Title = string.IsNullOrWhiteSpace(title) ? TrainingCatalog.Info(kind).Label : Guard.NotEmpty(title, "título", 120);
-        StartsAt = startsAt;
-        DurationMinutes = durationMinutes;
-        Location = string.IsNullOrWhiteSpace(location) ? null : Guard.NotEmpty(location, "lugar", 150);
-        Notes = string.IsNullOrWhiteSpace(notes) ? null : Guard.NotEmpty(notes, "notas", 2000);
+        var details = SessionDetails.Checked(kind, title, startsAt, durationMinutes, location, notes);
+        Kind = details.Kind;
+        Title = details.Title;
+        StartsAt = details.StartsAt;
+        DurationMinutes = details.DurationMinutes;
+        Location = details.Location;
+        Notes = details.Notes;
         UpdatedAt = now;
     }
 
@@ -151,17 +147,12 @@ public sealed class TrainingSession : AggregateRoot
     public void ReplaceItems(IReadOnlyList<TrainingItemDraft> drafts, DateTimeOffset now)
     {
         EnsureEditable(now);
-        if (drafts.Count > TrainingCatalog.MaxItems)
-            throw new DomainException(ErrorCode.TrainingItemsTooMany, TrainingCatalog.MaxItems);
-
-        var items = drafts.Select((draft, order) => TrainingItem.Create(Id, order, draft)).ToList();
-        var planned = items.Sum(i => i.DurationMinutes);
-        if (items.Count > 0 && planned is < TrainingCatalog.MinDurationMinutes or > TrainingCatalog.MaxDurationMinutes)
-            throw new DomainException(ErrorCode.TrainingDurationRange, TrainingCatalog.MinDurationMinutes, TrainingCatalog.MaxDurationMinutes);
+        var checkedItems = TrainingItemRules.Checked(drafts, out var planned);
+        var items = checkedItems.Select((draft, order) => TrainingItem.Create(Id, order, draft)).ToList();
 
         _items.Clear();
         _items.AddRange(items);
-        if (items.Count > 0) DurationMinutes = planned;
+        if (planned is { } minutes) DurationMinutes = minutes;
         UpdatedAt = now;
     }
 
@@ -311,22 +302,68 @@ public sealed class TrainingItem : Entity
 
     private TrainingItem() { }
 
-    internal static TrainingItem Create(Guid sessionId, int order, TrainingItemDraft draft)
+    // El borrador ya viene comprobado (TrainingItemRules).
+    internal static TrainingItem Create(Guid sessionId, int order, TrainingItemDraft draft) => new()
+    {
+        Id = NewId(),
+        SessionId = sessionId,
+        Order = order,
+        ExerciseId = draft.ExerciseId,
+        Name = draft.Name,
+        Type = draft.Type,
+        DurationMinutes = draft.DurationMinutes,
+        Notes = draft.Notes,
+        Groups = draft.Groups,
+    };
+}
+
+// Lo común de cualquier sesión, la de una plantilla o la planificada por un entrenador: tipo, título (si falta, el del
+// tipo), cuándo, cuánto, dónde y notas.
+internal sealed record SessionDetails(TrainingKind Kind, string Title, DateTimeOffset StartsAt, int DurationMinutes, string? Location, string? Notes)
+{
+    public static SessionDetails Checked(TrainingKind kind, string? title, DateTimeOffset startsAt, int durationMinutes, string? location, string? notes)
+    {
+        if (!Enum.IsDefined(kind))
+            throw new DomainException(ErrorCode.TrainingInvalidKind);
+        if (durationMinutes is < TrainingCatalog.MinDurationMinutes or > TrainingCatalog.MaxDurationMinutes)
+            throw new DomainException(ErrorCode.TrainingDurationRange, TrainingCatalog.MinDurationMinutes, TrainingCatalog.MaxDurationMinutes);
+
+        return new SessionDetails(
+            kind,
+            string.IsNullOrWhiteSpace(title) ? TrainingCatalog.Info(kind).Label : Guard.NotEmpty(title, "título", 120),
+            startsAt,
+            durationMinutes,
+            string.IsNullOrWhiteSpace(location) ? null : Guard.NotEmpty(location, "lugar", 150),
+            string.IsNullOrWhiteSpace(notes) ? null : Guard.NotEmpty(notes, "notas", 2000));
+    }
+}
+
+// Los ejercicios de una sesión (de la plantilla o planificada): como mucho MaxItems, cada uno con su tipo, su duración y
+// sus notas, y entre todos una duración de sesión válida. Devuelve los borradores limpios y lo que suman (null si no hay).
+internal static class TrainingItemRules
+{
+    public static IReadOnlyList<TrainingItemDraft> Checked(IReadOnlyList<TrainingItemDraft> drafts, out int? plannedMinutes)
+    {
+        if (drafts.Count > TrainingCatalog.MaxItems)
+            throw new DomainException(ErrorCode.TrainingItemsTooMany, TrainingCatalog.MaxItems);
+
+        var items = drafts.Select(Checked).ToList();
+        plannedMinutes = items.Count == 0 ? null : items.Sum(i => i.DurationMinutes);
+        if (plannedMinutes is < TrainingCatalog.MinDurationMinutes or > TrainingCatalog.MaxDurationMinutes)
+            throw new DomainException(ErrorCode.TrainingDurationRange, TrainingCatalog.MinDurationMinutes, TrainingCatalog.MaxDurationMinutes);
+        return items;
+    }
+
+    private static TrainingItemDraft Checked(TrainingItemDraft draft)
     {
         if (!Enum.IsDefined(draft.Type))
             throw new DomainException(ErrorCode.ExerciseInvalidType);
         if (draft.DurationMinutes is < 1 or > TrainingCatalog.MaxDurationMinutes)
             throw new DomainException(ErrorCode.ExerciseDurationRange, TrainingCatalog.MaxDurationMinutes);
 
-        return new TrainingItem
+        return draft with
         {
-            Id = NewId(),
-            SessionId = sessionId,
-            Order = order,
-            ExerciseId = draft.ExerciseId,
             Name = Guard.NotEmpty(draft.Name, "nombre", 120),
-            Type = draft.Type,
-            DurationMinutes = draft.DurationMinutes,
             Notes = string.IsNullOrWhiteSpace(draft.Notes) ? null : Guard.NotEmpty(draft.Notes, "notas", 500),
             Groups = TrainingGroups.Normalize(draft.Groups),
         };

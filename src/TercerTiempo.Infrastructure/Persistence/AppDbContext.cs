@@ -55,7 +55,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<MatchVideoAnalysis> MatchVideoAnalyses => Set<MatchVideoAnalysis>();
     public DbSet<VideoAnalysisCrop> VideoAnalysisCrops => Set<VideoAnalysisCrop>();
     public DbSet<VideoAnalyzerHeartbeat> VideoAnalyzerHeartbeats => Set<VideoAnalyzerHeartbeat>();
-    public DbSet<ClubLicense> ClubLicenses => Set<ClubLicense>();
+    public DbSet<AccountLicense> AccountLicenses => Set<AccountLicense>();
     public DbSet<LicensingSettings> LicensingSettings => Set<LicensingSettings>();
     public DbSet<TercerTiempo.Domain.Privacy.CookieDefinition> CookieDefinitions => Set<TercerTiempo.Domain.Privacy.CookieDefinition>();
     public DbSet<TercerTiempo.Domain.Privacy.CookiePolicy> CookiePolicies => Set<TercerTiempo.Domain.Privacy.CookiePolicy>();
@@ -75,6 +75,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ErrorMessage> ErrorMessages => Set<ErrorMessage>();
     public DbSet<Domain.Trainings.Exercise> Exercises => Set<Domain.Trainings.Exercise>();
     public DbSet<Domain.Trainings.TrainingSession> TrainingSessions => Set<Domain.Trainings.TrainingSession>();
+    public DbSet<Domain.Trainings.PlannedSession> PlannedSessions => Set<Domain.Trainings.PlannedSession>();
+    public DbSet<Domain.Follows.Follow> Follows => Set<Domain.Follows.Follow>();
     public DbSet<Domain.Trainings.MatchCallUp> MatchCallUps => Set<Domain.Trainings.MatchCallUp>();
     public DbSet<Domain.Trainings.TrialPlayer> TrialPlayers => Set<Domain.Trainings.TrialPlayer>();
 

@@ -1,3 +1,4 @@
+using System.Reflection;
 using TercerTiempo.Application.Alerts;
 using TercerTiempo.Application.Licensing;
 using TercerTiempo.Domain.Alerts;
@@ -6,7 +7,8 @@ using TercerTiempo.Domain.Licensing;
 
 namespace TercerTiempo.Application.Tests;
 
-// Avisos de caducidad en la campanita del club: 15 y 5 días antes del fin de una licencia que no se renueva.
+// Avisos de caducidad en la campanita del club (o del jugador o el entrenador con licencia individual): 15 y 5 días antes
+// del fin de una licencia que no se renueva.
 public class LicenseAlertTests
 {
     private static readonly DateTimeOffset Start = new(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
@@ -16,7 +18,7 @@ public class LicenseAlertTests
     public async Task A_trial_without_contract_warns_15_and_5_days_before_and_only_once_each()
     {
         var f = new Fixture();
-        var license = ClubLicense.Start(f.Club.Id, StartDay, 30, Start);
+        var license = AccountLicense.StartForClub(f.Club.Id, StartDay, 30, Start);
 
         await f.SyncOn(license, StartDay.AddDays(10));
         Assert.Empty(f.Alerts);
@@ -36,7 +38,7 @@ public class LicenseAlertTests
     public async Task A_cancelled_renewal_close_to_its_end_gets_only_the_nearest_warning()
     {
         var f = new Fixture();
-        var license = ClubLicense.Start(f.Club.Id, StartDay, 0, Start);
+        var license = AccountLicense.StartForClub(f.Club.Id, StartDay, 0, Start);
         license.Subscribe(BillingInterval.Monthly, 1, "mock", "sub_1", null, Start);
         license.RecordPaidPeriod(StartDay.AddDays(20), Start);
         license.CancelRenewal(Start);
@@ -53,7 +55,7 @@ public class LicenseAlertTests
     public async Task Resuming_the_renewal_resolves_the_warnings_and_a_renewing_license_gets_none()
     {
         var f = new Fixture();
-        var license = ClubLicense.Start(f.Club.Id, StartDay, 0, Start);
+        var license = AccountLicense.StartForClub(f.Club.Id, StartDay, 0, Start);
         license.Subscribe(BillingInterval.Monthly, 0, "mock", "sub_1", null, Start);
         license.RecordPaidPeriod(StartDay.AddDays(20), Start);
         license.CancelRenewal(Start);
@@ -75,12 +77,48 @@ public class LicenseAlertTests
     public async Task Without_alert_days_nothing_is_raised()
     {
         var f = new Fixture();
-        f.Settings.Update("EUR", 30, 2, 30, [], [new(LicenseItem.Club, 490, 4900, null, null), new(LicenseItem.StaffSeat, 250, 2500, null, null)], Start);
-        var license = ClubLicense.Start(f.Club.Id, StartDay, 30, Start);
+        f.Settings.Update("EUR", 30, 2, 30, [],
+            [
+                new(LicenseItem.Club, 490, 4900, null, null), new(LicenseItem.StaffSeat, 250, 2500, null, null),
+                new(LicenseItem.IndividualPlayer, 490, 4900, null, null), new(LicenseItem.IndividualCoach, 990, 9900, null, null),
+            ],
+            Start);
+        var license = AccountLicense.StartForClub(f.Club.Id, StartDay, 30, Start);
 
         await f.SyncOn(license, StartDay.AddDays(28));
 
         Assert.Empty(f.Alerts);
+    }
+
+    [Fact]
+    public async Task An_independent_coach_gets_the_trial_warning_in_his_own_bell()
+    {
+        var f = new Fixture();
+        var coachId = Guid.NewGuid();
+        var license = AccountLicense.StartForCoach(coachId, StartDay, 30, Start);
+
+        await f.SyncOn(license, StartDay.AddDays(26));
+
+        var alert = Assert.Single(f.Alerts);
+        Assert.Equal((coachId, (Guid?)null, (Guid?)null), (alert.CoachId!.Value, alert.ClubId, alert.PlayerId));
+        Assert.Equal("Tu prueba acaba en 4 días", alert.Title);
+        Assert.Contains("licencia individual", alert.Message);
+        Assert.Contains("previa", alert.Message);
+        Assert.Equal("/licencias", alert.Link);
+    }
+
+    [Fact]
+    public async Task An_individual_license_does_not_warn_while_a_club_covers_the_player_and_resolves_what_was_raised()
+    {
+        var f = new Fixture();
+        var license = AccountLicense.StartForPlayer(Guid.NewGuid(), StartDay, 30, Start);
+        await f.SyncOn(license, StartDay.AddDays(20));
+        Assert.Single(f.Alerts);
+
+        var result = await f.SyncOn(license, StartDay.AddDays(26), covered: true);
+
+        Assert.Equal((0, 1), (result.Raised, result.Resolved));
+        Assert.True(f.Alerts[0].IsResolved);
     }
 
     private sealed class Fixture
@@ -89,9 +127,24 @@ public class LicenseAlertTests
         public LicensingSettings Settings { get; } = LicensingSettings.CreateDefault(Start);
         public List<Alert> Alerts { get; } = [];
 
-        public Task<LicenseAlertsSynced> SyncOn(ClubLicense license, DateOnly day) =>
-            new LicenseAlertSync(new Store(Alerts), new Catalog(Settings), new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero)))
-                .SyncAsync(Club, license, null, default);
+        public Task<LicenseAlertsSynced> SyncOn(AccountLicense license, DateOnly day, bool covered = false) =>
+            new LicenseAlertSync(
+                    new Store(Alerts), new Catalog(Settings),
+                    Stub<IClubStore>((method, args) => method == nameof(IClubStore.GetByIdAsync)
+                        ? Task.FromResult<Club?>((Guid)args![0]! == Club.Id ? Club : null)
+                        : throw new Exception($"Unexpected call: {method}")),
+                    Stub<ILicenseGate>((method, _) => method == nameof(ILicenseGate.IsCoveredByClubAsync)
+                        ? Task.FromResult(covered)
+                        : throw new Exception($"Unexpected call: {method}")),
+                    new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero)))
+                .SyncAsync(license, null, default);
+    }
+
+    private static T Stub<T>(Func<string, object?[]?, object?> call) where T : class
+    {
+        var result = DispatchProxy.Create<T, PlayerInvitationTests.StoreProxy>();
+        ((PlayerInvitationTests.StoreProxy)(object)result).Call = call;
+        return result;
     }
 
     private sealed class Store(List<Alert> alerts) : IAlertStore

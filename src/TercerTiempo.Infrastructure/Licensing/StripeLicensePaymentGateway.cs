@@ -12,9 +12,10 @@ using TercerTiempo.Domain.Licensing;
 namespace TercerTiempo.Infrastructure.Licensing;
 
 // Pasarela de Stripe (Licensing:Provider = "stripe"), por su API REST sin SDK:
-// - Alta: Checkout Session en modo suscripción con dos líneas, la licencia de club (cantidad 1) y las licencias de técnico
-//   (cantidad = técnicos, solo si hay), con los precios configurados (price_...) o, si faltan, los importes de la
-//   configuración; si al club le queda prueba o periodo pagado, trial_end para no cobrar hasta entonces.
+// - Alta: Checkout Session en modo suscripción con la línea de la licencia (la de club o la individual, cantidad 1) y, en
+//   la de club, la de las licencias de técnico (cantidad = técnicos, solo si hay), con los precios configurados
+//   (price_...) o, si faltan, los importes de la configuración; si queda prueba o periodo pagado, trial_end para no
+//   cobrar hasta entonces.
 // - Técnicos a mitad de periodo: se cambia la cantidad de su línea; al añadirlos con un periodo pagado, Stripe cobra ya
 //   la parte proporcional (always_invoice) y avisa con una factura «subscription_update».
 // - Renovaciones, cancelaciones y cobros fallidos: los gestiona Stripe y avisa por webhook (invoice.paid,
@@ -28,6 +29,8 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
     // Marca de cada línea en los productos que crea la app (product metadata «item»).
     private const string ClubItem = "club";
     private const string StaffSeatItem = "staff_seat";
+    private const string IndividualPlayerItem = "individual_player";
+    private const string IndividualCoachItem = "individual_coach";
 
     public string Provider => "stripe";
 
@@ -49,13 +52,15 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
             new("billing_address_collection", "required"),
             new("tax_id_collection[enabled]", "true"),
             new("metadata[license_id]", request.LicenseId.ToString()),
-            new("metadata[club_id]", request.ClubId.ToString()),
+            new("metadata[holder]", HolderKey(request.Holder)),
+            new("metadata[holder_id]", request.HolderId.ToString()),
             new("subscription_data[metadata][license_id]", request.LicenseId.ToString()),
-            new("subscription_data[metadata][club_id]", request.ClubId.ToString()),
-            new("subscription_data[description]", $"Licencia de {Subscription(request.StaffSeats)} · {request.ClubName}"),
+            new("subscription_data[metadata][holder]", HolderKey(request.Holder)),
+            new("subscription_data[metadata][holder_id]", request.HolderId.ToString()),
+            new("subscription_data[description]", $"{Subscription(request.Item, request.StaffSeats)} · {request.HolderName}"),
         };
 
-        AddLineItem(form, 0, settings.For(LicenseItem.Club), request.Interval, request.ClubPriceCents, 1, request.Currency);
+        AddLineItem(form, 0, settings.For(request.Item), request.Interval, request.LicensePriceCents, 1, request.Currency);
         if (request.StaffSeats > 0)
             AddLineItem(form, 1, settings.For(LicenseItem.StaffSeat), request.Interval, request.StaffSeatPriceCents, request.StaffSeats, request.Currency);
 
@@ -110,15 +115,16 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
 
     // Cambia la facturación y los técnicos sin prorratear: el periodo en curso se queda como está y la próxima factura
     // ya sale con lo nuevo.
-    public async Task ChangeRenewalAsync(string subscriptionRef, BillingInterval interval, int staffSeats, CancellationToken cancellationToken)
+    public async Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken)
     {
         var settings = await catalog.GetAsync(cancellationToken);
         var lines = await LinesAsync(subscriptionRef, settings, cancellationToken);
         var form = new List<KeyValuePair<string, string>> { new("proration_behavior", "none") };
 
-        form.Add(new("items[0][id]", lines.Club.Id));
-        AddItemPrice(form, 0, settings.For(LicenseItem.Club), interval, lines.Club.ProductId, settings.Currency);
-        await AddStaffSeatsAsync(form, 1, lines.StaffSeat, staffSeats, settings, interval, cancellationToken);
+        form.Add(new("items[0][id]", lines.Main.Id));
+        AddItemPrice(form, 0, settings.For(item), interval, lines.Main.ProductId, settings.Currency);
+        if (item == LicenseItem.Club)
+            await AddStaffSeatsAsync(form, 1, lines.StaffSeat, staffSeats, settings, interval, cancellationToken);
 
         using var _ = await SendAsync(HttpMethod.Post, $"v1/subscriptions/{Uri.EscapeDataString(subscriptionRef)}", form, cancellationToken);
     }
@@ -188,14 +194,14 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
 
     private sealed record Line(string Id, string ProductId, int Quantity);
 
-    private sealed record Lines(Line Club, Line? StaffSeat, BillingInterval Interval);
+    private sealed record Lines(Line Main, Line? StaffSeat, BillingInterval Interval);
 
-    // Líneas de la suscripción: la de club y, si la hay, la de técnicos. Las suscripciones de antes de las licencias de
-    // técnico tienen una sola línea, que es la de club.
+    // Líneas de la suscripción: la de la licencia (la de club o la individual) y, si la hay, la de técnicos. Las
+    // suscripciones de antes de las licencias de técnico tienen una sola línea, que es la de club.
     private async Task<Lines> LinesAsync(string subscriptionRef, LicensingSettings settings, CancellationToken cancellationToken)
     {
         using var json = await SendAsync(HttpMethod.Get, $"v1/subscriptions/{Uri.EscapeDataString(subscriptionRef)}?expand[]=items.data.price.product", null, cancellationToken);
-        Line? club = null;
+        Line? main = null;
         Line? seats = null;
         var interval = BillingInterval.Monthly;
         foreach (var item in json.RootElement.GetProperty("items").GetProperty("data").EnumerateArray())
@@ -212,11 +218,11 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
             }
             else
             {
-                club ??= line;
+                main ??= line;
                 if (price.TryGetProperty("recurring", out var recurring) && Text(recurring, "interval") == "year") interval = BillingInterval.Yearly;
             }
         }
-        return new Lines(club ?? throw new InvalidOperationException($"La suscripción {subscriptionRef} no tiene la línea de la licencia de club."), seats, interval);
+        return new Lines(main ?? throw new InvalidOperationException($"La suscripción {subscriptionRef} no tiene la línea de la licencia."), seats, interval);
     }
 
     private static bool IsStaffSeat(JsonElement price, JsonElement product, LicensingSettings settings)
@@ -295,13 +301,35 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
 
     private static string Recurring(BillingInterval interval) => interval == BillingInterval.Yearly ? "year" : "month";
 
-    private static string ItemKey(LicenseItem item) => item == LicenseItem.StaffSeat ? StaffSeatItem : ClubItem;
+    private static string ItemKey(LicenseItem item) => item switch
+    {
+        LicenseItem.StaffSeat => StaffSeatItem,
+        LicenseItem.IndividualPlayer => IndividualPlayerItem,
+        LicenseItem.IndividualCoach => IndividualCoachItem,
+        _ => ClubItem,
+    };
 
-    private static string ProductName(LicenseItem item) =>
-        item == LicenseItem.StaffSeat ? "Tercer Tiempo · Licencia de técnico" : "Tercer Tiempo · Licencia de club";
+    private static string HolderKey(LicenseHolder holder) => holder switch
+    {
+        LicenseHolder.Player => "player",
+        LicenseHolder.Coach => "coach",
+        _ => "club",
+    };
 
-    private static string Subscription(int staffSeats) =>
-        staffSeats switch { 0 => "club", 1 => "club + 1 técnico", _ => $"club + {staffSeats} técnicos" };
+    private static string ProductName(LicenseItem item) => item switch
+    {
+        LicenseItem.StaffSeat => "Tercer Tiempo · Licencia de técnico",
+        LicenseItem.IndividualPlayer => "Tercer Tiempo · Licencia individual de jugador",
+        LicenseItem.IndividualCoach => "Tercer Tiempo · Licencia individual de entrenador",
+        _ => "Tercer Tiempo · Licencia de club",
+    };
+
+    private static string Subscription(LicenseItem item, int staffSeats) => item switch
+    {
+        LicenseItem.IndividualPlayer => "Licencia individual de jugador",
+        LicenseItem.IndividualCoach => "Licencia individual de entrenador",
+        _ => staffSeats switch { 0 => "Licencia de club", 1 => "Licencia de club + 1 técnico", _ => $"Licencia de club + {staffSeats} técnicos" },
+    };
 }
 
 // Firma de los webhooks de Stripe: cabecera «t=<unix>,v1=<hmac>[,v1=...]» con HMAC-SHA256 de «t.payload» usando el

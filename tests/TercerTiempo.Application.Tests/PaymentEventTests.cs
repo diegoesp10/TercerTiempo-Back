@@ -97,12 +97,12 @@ public class PaymentEventTests
 
     private sealed class Store
     {
-        public List<ClubLicense> Licenses { get; } = [];
+        public List<AccountLicense> Licenses { get; } = [];
         public List<LicensePayment> Payments { get; } = [];
 
-        public ClubLicense Subscribed()
+        public AccountLicense Subscribed()
         {
-            var license = ClubLicense.Start(Guid.NewGuid(), Today.AddDays(-40), 30, Now.AddDays(-40));
+            var license = AccountLicense.StartForClub(Guid.NewGuid(), Today.AddDays(-40), 30, Now.AddDays(-40));
             license.Subscribe(BillingInterval.Monthly, 1, "mock", "sub_1", "cus_1", Now.AddDays(-35));
             license.RecordPaidPeriod(Today.AddDays(5), Now.AddDays(-35));
             Licenses.Add(license);
@@ -133,7 +133,7 @@ public class PaymentEventTests
         public Task<CheckoutResult> GetCheckoutAsync(string sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task CancelRenewalAsync(string subscriptionRef, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task ResumeRenewalAsync(string subscriptionRef, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task ChangeRenewalAsync(string subscriptionRef, BillingInterval interval, int staffSeats, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task ChangeStaffSeatsAsync(StaffSeatsChange change, CancellationToken cancellationToken) => Task.CompletedTask;
         public ReceivedWebhook ReadWebhook(string payload, string? signature) => throw new NotSupportedException();
     }

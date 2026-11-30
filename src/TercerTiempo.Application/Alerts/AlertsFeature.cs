@@ -150,20 +150,22 @@ internal sealed class MarkAllAlertsReadHandler(ICurrentUser currentUser, IAlertS
     }
 }
 
-// Avisos de caducidad: cuando la licencia de un club acaba sin renovarse (la prueba sin contratar o la renovación
-// cancelada), se le avisa en su panel los días antes que diga la configuración (15 y 5 por defecto). Solo se crea el
-// aviso del plazo más corto que ya se ha alcanzado, una vez por fecha de fin; los que dejan de aplicar (se renueva,
-// caducó o cambió la fecha) se dan por resueltos.
-internal sealed class LicenseAlertSync(IAlertStore alerts, ILicensingCatalog catalog, TimeProvider clock)
+// Avisos de caducidad: cuando una licencia acaba sin renovarse (la prueba sin contratar o la renovación cancelada), se
+// avisa a su dueño (el club, o el jugador o el entrenador de la individual) en su campanita los días antes que diga la
+// configuración (15 y 5 por defecto). Solo se crea el aviso del plazo más corto que ya se ha alcanzado, una vez por fecha
+// de fin; los que dejan de aplicar (se renueva, caducó, cambió la fecha o, en la individual, ya le cubre su club) se dan
+// por resueltos.
+internal sealed class LicenseAlertSync(IAlertStore alerts, ILicensingCatalog catalog, IClubStore clubs, ILicenseGate gate, TimeProvider clock)
 {
-    public async Task<LicenseAlertsSynced> SyncAsync(Club club, ClubLicense license, IReadOnlyList<Alert>? clubAlerts, CancellationToken cancellationToken)
+    public async Task<LicenseAlertsSynced> SyncAsync(AccountLicense license, IReadOnlyList<Alert>? holderAlerts, CancellationToken cancellationToken)
     {
         var settings = await catalog.GetAsync(cancellationToken);
-        var existing = clubAlerts ?? await alerts.GetByClubAsync(club.Id, cancellationToken);
+        var existing = holderAlerts ?? await alerts.GetForAsync(license.ClubId, license.PlayerId, license.CoachId, cancellationToken);
         var now = clock.GetUtcNow();
         var today = SquadAccess.Today(clock);
 
-        var ending = license.StatusOn(today) != LicenseStatus.Expired && !license.IsRenewing;
+        var ending = license.StatusOn(today) != LicenseStatus.Expired && !license.IsRenewing
+            && !(license.IsIndividual && await gate.IsCoveredByClubAsync(license.Holder, license.HolderId, cancellationToken));
         var resolved = 0;
         foreach (var alert in existing.Where(a => a.Kind == AlertKind.LicenseExpiring && !a.IsResolved && (!ending || a.DueOn != license.ValidUntil)))
         {
@@ -179,30 +181,41 @@ internal sealed class LicenseAlertSync(IAlertStore alerts, ILicensingCatalog cat
         var key = $"license-expiring:{license.ValidUntil:yyyy-MM-dd}:{reached[0]}";
         if (existing.Any(a => a.Key == key)) return new LicenseAlertsSynced(0, resolved);
 
-        alerts.Add(Raise(club, license, key, daysLeft, now));
+        alerts.Add(await RaiseAsync(license, key, daysLeft, now, cancellationToken));
         return new LicenseAlertsSynced(1, resolved);
     }
 
-    private static Alert Raise(Club club, ClubLicense license, string key, int daysLeft, DateTimeOffset now)
+    private async Task<Alert> RaiseAsync(AccountLicense license, string key, int daysLeft, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var when = daysLeft switch { 0 => "hoy", 1 => "mañana", _ => $"en {daysLeft} días" };
         var end = license.ValidUntil.ToString("dd/MM/yyyy");
-        return license.IsContracted
-            ? Alert.ForClub(club.Id, AlertKind.LicenseExpiring, key,
-                $"Tu licencia acaba {when}",
-                $"La licencia de {club.Name} no se renueva y su último día es el {end}. Reactiva la renovación para que tu cuerpo técnico y tus jugadores sigan viendo sus datos.",
-                "/licencias", license.ValidUntil, now)
-            : Alert.ForClub(club.Id, AlertKind.LicenseExpiring, key,
-                $"Tu prueba acaba {when}",
-                $"La prueba de {club.Name} termina el {end}. Contrata la licencia de club para no perder el acceso a los datos privados de tus equipos; no se cobra nada hasta que acabe.",
-                "/licencias", license.ValidUntil, now);
+        var title = license.IsContracted ? $"Tu licencia acaba {when}" : $"Tu prueba acaba {when}";
+
+        if (license.IsIndividual)
+        {
+            var tools = license.Holder == LicenseHolder.Coach
+                ? "tu biblioteca, tu planificación, tu seguimiento y la previa de los partidos"
+                : "tu seguimiento de equipos y jugadores";
+            var message = license.IsContracted
+                ? $"Tu licencia individual no se renueva y su último día es el {end}. Reactiva la renovación para seguir con {tools}."
+                : $"Tu prueba termina el {end}. Contrata tu licencia individual para no perder {tools}; no se cobra nada hasta que acabe.";
+            return license.Holder == LicenseHolder.Coach
+                ? Alert.ForCoach(license.HolderId, AlertKind.LicenseExpiring, key, title, message, "/licencias", license.ValidUntil, now)
+                : Alert.ForPlayer(license.HolderId, AlertKind.LicenseExpiring, key, title, message, "/licencias", license.ValidUntil, now);
+        }
+
+        var club = (await clubs.GetByIdAsync(license.HolderId, cancellationToken))?.Name ?? "tu club";
+        return Alert.ForClub(license.HolderId, AlertKind.LicenseExpiring, key, title,
+            license.IsContracted
+                ? $"La licencia de {club} no se renueva y su último día es el {end}. Reactiva la renovación para que tu cuerpo técnico y tus jugadores sigan viendo sus datos."
+                : $"La prueba de {club} termina el {end}. Contrata la licencia de club para no perder el acceso a los datos privados de tus equipos; no se cobra nada hasta que acabe.",
+            "/licencias", license.ValidUntil, now);
     }
 }
 
-// El trabajo de los avisos: repasa la licencia de cada club y borra los avisos resueltos hace más de PurgeAfter (ya no
-// salen en la campanita: solo se enseñan los últimos y los resueltos no cuentan).
+// El trabajo de los avisos: repasa cada licencia (de club e individuales) y borra los avisos resueltos hace más de
+// PurgeAfter (ya no salen en la campanita: solo se enseñan los últimos y los resueltos no cuentan).
 internal sealed class SyncLicenseAlertsHandler(
-    IClubStore clubs,
     ILicenseStore licenses,
     IAlertStore alerts,
     LicenseAlertSync sync,
@@ -214,12 +227,11 @@ internal sealed class SyncLicenseAlertsHandler(
     public async Task<LicenseAlertsSynced> Handle(SyncLicenseAlertsCommand command, CancellationToken cancellationToken)
     {
         var purged = await alerts.DeleteResolvedBeforeAsync(clock.GetUtcNow() - PurgeAfter, cancellationToken);
-        var byClub = (await alerts.GetByKindAsync(AlertKind.LicenseExpiring, cancellationToken)).ToLookup(a => a.ClubId);
+        var byHolder = (await alerts.GetByKindAsync(AlertKind.LicenseExpiring, cancellationToken)).ToLookup(a => (a.ClubId, a.PlayerId, a.CoachId));
         int raised = 0, resolved = 0;
         foreach (var license in await licenses.GetAllAsync(cancellationToken))
         {
-            if (await clubs.GetByIdAsync(license.ClubId, cancellationToken) is not { } club) continue;
-            var result = await sync.SyncAsync(club, license, byClub[club.Id].ToList(), cancellationToken);
+            var result = await sync.SyncAsync(license, byHolder[(license.ClubId, license.PlayerId, license.CoachId)].ToList(), cancellationToken);
             raised += result.Raised;
             resolved += result.Resolved;
         }

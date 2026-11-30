@@ -188,7 +188,7 @@ public class ClubInvitationBindingTests
         }),
         Empty<TercerTiempo.Domain.Competitions.ICompetitionStore>(),
         Stub<TercerTiempo.Application.Licensing.ILicenseGate>((method, args) => method == nameof(TercerTiempo.Application.Licensing.ILicenseGate.EnsureForClubAsync)
-            ? Task.FromResult(TercerTiempo.Domain.Licensing.ClubLicense.Start(((Club)args![0]!).Id, DateOnly.FromDateTime(DateTime.UtcNow), 30, DateTimeOffset.UtcNow))
+            ? Task.FromResult(TercerTiempo.Domain.Licensing.AccountLicense.StartForClub(((Club)args![0]!).Id, DateOnly.FromDateTime(DateTime.UtcNow), 30, DateTimeOffset.UtcNow))
             : throw new NotSupportedException(method)),
         TimeProvider.System,
         new NoSeasons());

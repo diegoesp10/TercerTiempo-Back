@@ -2,10 +2,11 @@ using TercerTiempo.Domain.Common;
 
 namespace TercerTiempo.Domain.Licensing;
 
-// Condiciones comerciales de las licencias, editables por el administrador: moneda, prueba (días y técnicos incluidos),
-// tope de técnicos por club, días de antelación de los avisos de caducidad y los precios de la licencia de club y de cada licencia de técnico, con sus precios de
-// Stripe. Una sola fila; sus cambios valen para las altas, pruebas y renovaciones nuevas (lo ya contratado en Stripe
-// sigue con su precio hasta que se cambie su renovación).
+// Condiciones comerciales de las licencias, editables por el administrador: moneda, prueba (días, los mismos para clubes y
+// para la licencia individual, y técnicos incluidos), tope de técnicos por club, días de antelación de los avisos de
+// caducidad y los precios de la licencia de club, de cada licencia de técnico y de las individuales de jugador y de
+// entrenador, con sus precios de Stripe. Una sola fila; sus cambios valen para las altas, pruebas y renovaciones nuevas
+// (lo ya contratado en Stripe sigue con su precio hasta que se cambie su renovación).
 public sealed class LicensingSettings : AggregateRoot
 {
     public static readonly Guid SingletonId = new("01a16f00-0000-7000-8000-000000000001");
@@ -41,6 +42,8 @@ public sealed class LicensingSettings : AggregateRoot
         };
         settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.Club, 990, 9900, null, null));
         settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.StaffSeat, 250, 2500, null, null));
+        settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.IndividualPlayer, 490, 4900, null, null));
+        settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.IndividualCoach, 990, 9900, null, null));
         return settings;
     }
 
@@ -49,9 +52,10 @@ public sealed class LicensingSettings : AggregateRoot
 
     public int PriceCents(LicenseItem item, BillingInterval interval) => For(item).PriceCents(interval);
 
-    // Lo que cuesta cada periodo de una suscripción: la licencia de club más sus técnicos.
-    public int SubscriptionPriceCents(BillingInterval interval, int staffSeats) =>
-        PriceCents(LicenseItem.Club, interval) + staffSeats * PriceCents(LicenseItem.StaffSeat, interval);
+    // Lo que cuesta cada periodo de una suscripción: la licencia (la de club o la individual) más los técnicos, que solo
+    // lleva la de club.
+    public int SubscriptionPriceCents(LicenseItem item, BillingInterval interval, int staffSeats) =>
+        PriceCents(item, interval) + staffSeats * PriceCents(LicenseItem.StaffSeat, interval);
 
     public void EnsureStaffSeatsAllowed(int staffSeats)
     {
@@ -77,7 +81,7 @@ public sealed class LicensingSettings : AggregateRoot
         if (prices.Select(p => p.Item).Distinct().Count() != prices.Count || Enum.GetValues<LicenseItem>().Any(i => prices.All(t => t.Item != i)))
             throw new DomainException(Common.Errors.ErrorCode.LicensePlanInvalid);
 
-        // Se validan los dos precios antes de tocar ninguno: un error en el del técnico no deja el del club a medio cambiar.
+        // Se validan todos los precios antes de tocar ninguno: un error en uno no deja los demás a medio cambiar.
         var validated = prices.Select(LicensePriceSettings.Validate).ToList();
         foreach (var terms in validated)
             For(terms.Item).Apply(terms);

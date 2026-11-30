@@ -2102,6 +2102,72 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "license.staff_seats_club_only",
+                            Language = "es",
+                            Message = "Las licencias de técnico van solo con la licencia de club."
+                        },
+                        new
+                        {
+                            Code = "license.account_required",
+                            Language = "es",
+                            Message = "Necesitas una licencia vigente para usar esto: la de tu club o tu licencia individual."
+                        },
+                        new
+                        {
+                            Code = "license.individual_only",
+                            Language = "es",
+                            Message = "La licencia individual es para cuentas de jugador o de entrenador."
+                        },
+                        new
+                        {
+                            Code = "license.covered_by_club",
+                            Language = "es",
+                            Message = "Ya te cubre la licencia de tu club: no necesitas la individual mientras sigas en un equipo con licencia."
+                        },
+                        new
+                        {
+                            Code = "auth.independent_not_for_clubs",
+                            Language = "es",
+                            Message = "Solo los jugadores y los entrenadores pueden darse de alta sin club."
+                        },
+                        new
+                        {
+                            Code = "follow.not_found",
+                            Language = "es",
+                            Message = "El seguimiento '{0}' no existe."
+                        },
+                        new
+                        {
+                            Code = "follow.limit",
+                            Language = "es",
+                            Message = "Puedes seguir hasta {0} equipos y jugadores. Deja de seguir alguno para añadir otro."
+                        },
+                        new
+                        {
+                            Code = "follow.note_too_long",
+                            Language = "es",
+                            Message = "La nota no puede superar los {0} caracteres."
+                        },
+                        new
+                        {
+                            Code = "planned_session.not_found",
+                            Language = "es",
+                            Message = "La sesión planificada '{0}' no existe."
+                        },
+                        new
+                        {
+                            Code = "follow.account_only",
+                            Language = "es",
+                            Message = "Seguir equipos y jugadores es para las cuentas de jugador y de entrenador."
+                        },
+                        new
+                        {
+                            Code = "personal.coach_only",
+                            Language = "es",
+                            Message = "La biblioteca y la planificación propias son para las cuentas de entrenador."
+                        },
+                        new
+                        {
                             Code = "alert.not_found",
                             Language = "es",
                             Message = "El aviso '{0}' no existe o no es de tu club."
@@ -2925,6 +2991,68 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TercerTiempo.Domain.Follows.Follow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CoachId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("PlayerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("RosterEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RosterEntryId");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("CoachId", "RosterEntryId")
+                        .IsUnique()
+                        .HasFilter("[CoachId] IS NOT NULL AND [RosterEntryId] IS NOT NULL");
+
+                    b.HasIndex("CoachId", "TeamId")
+                        .IsUnique()
+                        .HasFilter("[CoachId] IS NOT NULL AND [RosterEntryId] IS NULL");
+
+                    b.HasIndex("PlayerId", "RosterEntryId")
+                        .IsUnique()
+                        .HasFilter("[PlayerId] IS NOT NULL AND [RosterEntryId] IS NOT NULL");
+
+                    b.HasIndex("PlayerId", "TeamId")
+                        .IsUnique()
+                        .HasFilter("[PlayerId] IS NOT NULL AND [RosterEntryId] IS NULL");
+
+                    b.ToTable("Follows", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Follows_Owner", "([PlayerId] IS NOT NULL AND [CoachId] IS NULL) OR ([PlayerId] IS NULL AND [CoachId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Follows_Target", "([Kind] = 'Team' AND [RosterEntryId] IS NULL) OR ([Kind] = 'Player' AND [RosterEntryId] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("TercerTiempo.Domain.Grounds.Ground", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2975,7 +3103,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.ToTable("Grounds", (string)null);
                 });
 
-            modelBuilder.Entity("TercerTiempo.Domain.Licensing.ClubLicense", b =>
+            modelBuilder.Entity("TercerTiempo.Domain.Licensing.AccountLicense", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
@@ -2983,7 +3111,10 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<bool>("AutoRenew")
                         .HasColumnType("bit");
 
-                    b.Property<Guid>("ClubId")
+                    b.Property<Guid?>("ClubId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CoachId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -2992,6 +3123,11 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<string>("CustomerRef")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Holder")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("Interval")
                         .HasMaxLength(20)
@@ -3006,6 +3142,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly?>("PaidUntil")
                         .HasColumnType("date");
+
+                    b.Property<Guid?>("PlayerId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Provider")
                         .HasMaxLength(40)
@@ -3027,11 +3166,23 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ClubId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[ClubId] IS NOT NULL");
+
+                    b.HasIndex("CoachId")
+                        .IsUnique()
+                        .HasFilter("[CoachId] IS NOT NULL");
+
+                    b.HasIndex("PlayerId")
+                        .IsUnique()
+                        .HasFilter("[PlayerId] IS NOT NULL");
 
                     b.HasIndex("SubscriptionRef");
 
-                    b.ToTable("ClubLicenses", (string)null);
+                    b.ToTable("AccountLicenses", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AccountLicenses_Holder", "([Holder] = 'Club' AND [ClubId] IS NOT NULL AND [PlayerId] IS NULL AND [CoachId] IS NULL) OR ([Holder] = 'Player' AND [PlayerId] IS NOT NULL AND [ClubId] IS NULL AND [CoachId] IS NULL) OR ([Holder] = 'Coach' AND [CoachId] IS NOT NULL AND [ClubId] IS NULL AND [PlayerId] IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Licensing.LicensePayment", b =>
@@ -3041,9 +3192,6 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("AmountCents")
                         .HasColumnType("int");
-
-                    b.Property<Guid>("ClubId")
-                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -3097,8 +3245,6 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("ClubId");
 
                     b.HasIndex("LicenseId");
 
@@ -3158,6 +3304,22 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             MonthlyPriceCents = 250,
                             SettingsId = new Guid("01a16f00-0000-7000-8000-000000000001"),
                             YearlyPriceCents = 2500
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000013"),
+                            Item = "IndividualPlayer",
+                            MonthlyPriceCents = 490,
+                            SettingsId = new Guid("01a16f00-0000-7000-8000-000000000001"),
+                            YearlyPriceCents = 4900
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000014"),
+                            Item = "IndividualCoach",
+                            MonthlyPriceCents = 990,
+                            SettingsId = new Guid("01a16f00-0000-7000-8000-000000000001"),
+                            YearlyPriceCents = 9900
                         });
                 });
 
@@ -8040,6 +8202,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("CoachId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -8065,7 +8230,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
-                    b.Property<Guid>("SquadId")
+                    b.Property<Guid?>("SquadId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Type")
@@ -8078,13 +8243,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CoachId");
+
                     b.HasIndex("CreatedByClubId");
 
                     b.HasIndex("CreatedByCoachId");
 
                     b.HasIndex("SquadId");
 
-                    b.ToTable("Exercises", (string)null);
+                    b.ToTable("Exercises", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Exercises_Owner", "([SquadId] IS NOT NULL AND [CoachId] IS NULL) OR ([SquadId] IS NULL AND [CoachId] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Trainings.MatchCallUp", b =>
@@ -8154,6 +8324,94 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("MatchCallUps", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Trainings.PlannedSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CoachId", "StartsAt");
+
+                    b.ToTable("PlannedSessions", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Trainings.PlannedSessionItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("ExerciseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Groups")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExerciseId");
+
+                    b.HasIndex("SessionId", "Order");
+
+                    b.ToTable("PlannedSessionItems", (string)null);
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Trainings.TrainingAttendance", b =>
@@ -9471,24 +9729,51 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("TercerTiempo.Domain.Licensing.ClubLicense", b =>
+            modelBuilder.Entity("TercerTiempo.Domain.Follows.Follow", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Coaches.Coach", null)
+                        .WithMany()
+                        .HasForeignKey("CoachId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Players.Player", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Teams.RosterEntry", null)
+                        .WithMany()
+                        .HasForeignKey("RosterEntryId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Teams.Team", null)
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Licensing.AccountLicense", b =>
                 {
                     b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
                         .WithMany()
                         .HasForeignKey("ClubId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Coaches.Coach", null)
+                        .WithMany()
+                        .HasForeignKey("CoachId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Players.Player", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Licensing.LicensePayment", b =>
                 {
-                    b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
-                        .WithMany()
-                        .HasForeignKey("ClubId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("TercerTiempo.Domain.Licensing.ClubLicense", null)
+                    b.HasOne("TercerTiempo.Domain.Licensing.AccountLicense", null)
                         .WithMany()
                         .HasForeignKey("LicenseId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -10343,6 +10628,11 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TercerTiempo.Domain.Trainings.Exercise", b =>
                 {
+                    b.HasOne("TercerTiempo.Domain.Coaches.Coach", null)
+                        .WithMany()
+                        .HasForeignKey("CoachId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
                         .WithMany()
                         .HasForeignKey("CreatedByClubId")
@@ -10356,8 +10646,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasOne("TercerTiempo.Domain.Squads.Squad", null)
                         .WithMany()
                         .HasForeignKey("SquadId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Trainings.MatchCallUp", b =>
@@ -10386,6 +10675,29 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasOne("TercerTiempo.Domain.Squads.Squad", null)
                         .WithMany()
                         .HasForeignKey("SquadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Trainings.PlannedSession", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Coaches.Coach", null)
+                        .WithMany()
+                        .HasForeignKey("CoachId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Trainings.PlannedSessionItem", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Trainings.Exercise", null)
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TercerTiempo.Domain.Trainings.PlannedSession", null)
+                        .WithMany("Items")
+                        .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -10594,6 +10906,11 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("TercerTiempo.Domain.Trainings.MatchCallUp", b =>
                 {
                     b.Navigation("Entries");
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Trainings.PlannedSession", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Trainings.TrainingSession", b =>

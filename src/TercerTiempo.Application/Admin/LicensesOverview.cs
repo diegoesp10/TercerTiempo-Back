@@ -2,7 +2,9 @@ using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Domain.Clubs;
+using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Licensing;
+using TercerTiempo.Domain.Players;
 using TercerTiempo.Domain.Teams;
 
 namespace TercerTiempo.Application.Admin;
@@ -49,9 +51,12 @@ public sealed record LicensesSummaryDto(
 
 public sealed record AdminLicenseDto(
     Guid Id,
-    Guid ClubId,
-    string ClubName,
-    [property: System.ComponentModel.Description("Equipos que cubre la licencia: el primer equipo y sus filiales.")]
+    [property: System.ComponentModel.Description("Club, Player o Coach: la licencia de un club o la individual de un jugador o un entrenador.")]
+    LicenseHolder Holder,
+    Guid HolderId,
+    [property: System.ComponentModel.Description("El club, o el jugador o el entrenador de la individual.")]
+    string HolderName,
+    [property: System.ComponentModel.Description("Equipos que cubre la licencia de club: el primer equipo y sus filiales (vacío en la individual).")]
     IReadOnlyList<string> TeamNames,
     string State,
     bool HasAccess,
@@ -75,7 +80,8 @@ public sealed record AdminLicenseDto(
 
 public sealed record AdminLicensePaymentDto(
     Guid Id,
-    string ClubName,
+    LicenseHolder Holder,
+    string HolderName,
     LicensePaymentKind Kind,
     BillingInterval Interval,
     int StaffSeats,
@@ -92,6 +98,8 @@ public sealed record GetLicensesOverviewQuery(int Payments = 100) : IQuery<Licen
 internal sealed class GetLicensesOverviewHandler(
     ILicenseStore licenses,
     IClubStore clubs,
+    IPlayerStore players,
+    ICoachStore coaches,
     ITeamStore teams,
     ILicensingCatalog catalog,
     ILicensePaymentGateway gateway,
@@ -104,16 +112,17 @@ internal sealed class GetLicensesOverviewHandler(
         var all = await licenses.GetAllAsync(cancellationToken);
         var payments = await licenses.GetAllPaymentsAsync(cancellationToken);
 
-        var clubNames = new Dictionary<Guid, string>();
-        var clubTeams = new Dictionary<Guid, IReadOnlyList<Guid>>();
-        var clubIds = all.Select(l => l.ClubId).Concat(payments.Select(p => p.ClubId)).Distinct().ToList();
-        var clubMap = (await clubs.GetByIdsAsync(clubIds, cancellationToken)).ToDictionary(c => c.Id);
-        foreach (var clubId in clubIds)
+        // Nombres de los dueños (clubes, jugadores y entrenadores) y equipos de cada club, en unas pocas consultas.
+        var clubMap = (await clubs.GetByIdsAsync(all.Select(l => l.ClubId).OfType<Guid>(), cancellationToken)).ToDictionary(c => c.Id);
+        var playerNames = (await players.GetByIdsAsync(all.Select(l => l.PlayerId).OfType<Guid>(), cancellationToken)).ToDictionary(p => p.Id, p => p.DisplayName);
+        var coachNames = (await coaches.GetByIdsAsync(all.Select(l => l.CoachId).OfType<Guid>(), cancellationToken)).ToDictionary(c => c.Id, c => c.DisplayName);
+        var holderNames = all.ToDictionary(l => l.Id, l => l.Holder switch
         {
-            var club = clubMap.GetValueOrDefault(clubId);
-            clubNames[clubId] = club?.Name ?? "Club eliminado";
-            clubTeams[clubId] = club?.Teams.OrderBy(t => t.AddedAt).Select(t => t.TeamId).ToList() ?? [];
-        }
+            LicenseHolder.Player => playerNames.GetValueOrDefault(l.HolderId, "Jugador eliminado"),
+            LicenseHolder.Coach => coachNames.GetValueOrDefault(l.HolderId, "Entrenador eliminado"),
+            _ => clubMap.GetValueOrDefault(l.HolderId)?.Name ?? "Club eliminado",
+        });
+        var clubTeams = clubMap.Values.ToDictionary(c => c.Id, c => c.Teams.OrderBy(t => t.AddedAt).Select(t => t.TeamId).ToList());
         var teamNameById = (await teams.GetByIdsAsync(clubTeams.Values.SelectMany(ids => ids).Distinct(), cancellationToken))
             .ToDictionary(t => t.Id, t => t.Name);
         var teamNames = clubTeams.ToDictionary(
@@ -124,16 +133,17 @@ internal sealed class GetLicensesOverviewHandler(
             .ToDictionary(g => g.Key, g => (Total: g.Sum(p => p.AmountCents), Last: g.Max(p => p.PaidAt)));
 
         var rows = all
-            .Select(license => ToDto(license, settings, today, clubNames, teamNames, paidByLicense.GetValueOrDefault(license.Id)))
+            .Select(license => ToDto(license, settings, today, holderNames.GetValueOrDefault(license.Id, "—"),
+                license.ClubId is { } clubId ? teamNames.GetValueOrDefault(clubId, []) : [], paidByLicense.GetValueOrDefault(license.Id)))
             .OrderBy(r => StateOrder(r.State))
-            .ThenBy(r => r.ClubName)
+            .ThenBy(r => r.HolderName)
             .ToList();
 
         var monthly = all
             .Where(l => l.IsRenewing && l.StatusOn(today) == LicenseStatus.Active && l.PaidUntil >= today)
             .Sum(l => l.Interval == BillingInterval.Yearly
-                ? settings.SubscriptionPriceCents(BillingInterval.Yearly, l.StaffSeats) / 12
-                : settings.SubscriptionPriceCents(BillingInterval.Monthly, l.StaffSeats));
+                ? settings.SubscriptionPriceCents(l.Item, BillingInterval.Yearly, l.StaffSeats) / 12
+                : settings.SubscriptionPriceCents(l.Item, BillingInterval.Monthly, l.StaffSeats));
 
         var summary = new LicensesSummaryDto(
             rows.Count,
@@ -147,12 +157,14 @@ internal sealed class GetLicensesOverviewHandler(
             monthly,
             payments.Count(p => p.Status == PaymentStatus.Pending && p.Kind == LicensePaymentKind.Subscription));
 
+        var holderOf = all.ToDictionary(l => l.Id, l => l.Holder);
         var recent = payments
             .OrderByDescending(p => p.PaidAt ?? p.CreatedAt)
             .Take(Math.Clamp(query.Payments, 1, 500))
             .Select(p => new AdminLicensePaymentDto(
                 p.Id,
-                clubNames.GetValueOrDefault(p.ClubId, "Club eliminado"),
+                holderOf.GetValueOrDefault(p.LicenseId, LicenseHolder.Club),
+                holderNames.GetValueOrDefault(p.LicenseId, "Cuenta eliminada"),
                 p.Kind, p.Interval, p.StaffSeats, p.AmountCents, p.PeriodPriceCents, p.Status, p.Provider, p.CreatedAt, p.PaidAt, p.FailureReason))
             .ToList();
 
@@ -160,11 +172,11 @@ internal sealed class GetLicensesOverviewHandler(
     }
 
     internal static AdminLicenseDto ToDto(
-        ClubLicense license,
+        AccountLicense license,
         LicensingSettings settings,
         DateOnly today,
-        IReadOnlyDictionary<Guid, string> clubNames,
-        IReadOnlyDictionary<Guid, IReadOnlyList<string>> teamNames,
+        string holderName,
+        IReadOnlyList<string> teamNames,
         (int Total, DateTimeOffset? Last) paid)
     {
         var status = license.StatusOn(today);
@@ -172,15 +184,16 @@ internal sealed class GetLicensesOverviewHandler(
 
         // Lo que se cobra en la próxima renovación (con los cambios pedidos, si los hay).
         int? nextCharge = license.Interval is { } interval
-            ? settings.SubscriptionPriceCents(license.NextInterval ?? interval, license.RenewalStaffSeats)
+            ? settings.SubscriptionPriceCents(license.Item, license.NextInterval ?? interval, license.RenewalStaffSeats)
             : null;
         var owes = state is LicenseBillingState.Grace or LicenseBillingState.Unpaid;
 
         return new AdminLicenseDto(
             license.Id,
-            license.ClubId,
-            clubNames.GetValueOrDefault(license.ClubId, "Club eliminado"),
-            teamNames.GetValueOrDefault(license.ClubId, []),
+            license.Holder,
+            license.HolderId,
+            holderName,
+            teamNames,
             state,
             status != LicenseStatus.Expired,
             license.IsContracted,
@@ -200,7 +213,7 @@ internal sealed class GetLicensesOverviewHandler(
             license.Provider);
     }
 
-    private static string StateOf(ClubLicense license, LicenseStatus status, DateOnly today) => status switch
+    private static string StateOf(AccountLicense license, LicenseStatus status, DateOnly today) => status switch
     {
         LicenseStatus.Trial => license.IsContracted ? LicenseBillingState.TrialWithPlan : LicenseBillingState.Trial,
         LicenseStatus.Active when license.RenewsOn is { } renews && renews <= today => LicenseBillingState.Grace,

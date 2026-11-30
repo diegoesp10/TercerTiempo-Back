@@ -84,14 +84,33 @@ internal sealed class PaymentEventInbox(AppDbContext db, TimeProvider clock) : I
 
         var rows = await query.OrderByDescending(e => e.ReceivedAt).Take(max).ToListAsync(cancellationToken);
         var licenseIds = rows.Select(r => r.LicenseId).OfType<Guid>().Distinct().ToList();
-        var clubs = await db.ClubLicenses.AsNoTracking()
-            .Where(l => licenseIds.Contains(l.Id))
-            .Join(db.Clubs, l => l.ClubId, c => c.Id, (l, c) => new { l.Id, c.Name })
-            .ToDictionaryAsync(x => x.Id, x => x.Name, cancellationToken);
+        var holders = await HolderNamesAsync(licenseIds, cancellationToken);
 
         return rows.Select(r => new PaymentEventDto(
             r.Id, r.Provider, r.ExternalId, r.Type, r.Status, r.Attempts, r.ReceivedAt, r.ProcessedAt, r.NextAttemptAt, r.Error,
-            r.LicenseId, r.LicenseId is { } l ? clubs.GetValueOrDefault(l) : null, r.Summary)).ToList();
+            r.LicenseId, r.LicenseId is { } l ? holders.GetValueOrDefault(l) : null, r.Summary)).ToList();
+    }
+
+    // Nombre del dueño de cada licencia: el club, o la persona con su tipo de cuenta.
+    private async Task<Dictionary<Guid, string>> HolderNamesAsync(IReadOnlyCollection<Guid> licenseIds, CancellationToken cancellationToken)
+    {
+        if (licenseIds.Count == 0) return [];
+        var owners = await db.AccountLicenses.AsNoTracking()
+            .Where(l => licenseIds.Contains(l.Id))
+            .Select(l => new { l.Id, l.ClubId, l.PlayerId, l.CoachId })
+            .ToListAsync(cancellationToken);
+        var clubIds = owners.Select(o => o.ClubId).OfType<Guid>().ToList();
+        var playerIds = owners.Select(o => o.PlayerId).OfType<Guid>().ToList();
+        var coachIds = owners.Select(o => o.CoachId).OfType<Guid>().ToList();
+        var clubs = await db.Clubs.AsNoTracking().Where(c => clubIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+        var players = await db.Players.AsNoTracking().Where(p => playerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.DisplayName, cancellationToken);
+        var coaches = await db.Coaches.AsNoTracking().Where(c => coachIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.DisplayName, cancellationToken);
+
+        return owners.ToDictionary(o => o.Id, o =>
+            o.ClubId is { } club ? clubs.GetValueOrDefault(club, "Club eliminado")
+            : o.PlayerId is { } player ? $"{players.GetValueOrDefault(player, "Jugador eliminado")} (jugador)"
+            : o.CoachId is { } coach ? $"{coaches.GetValueOrDefault(coach, "Entrenador eliminado")} (entrenador)"
+            : "—");
     }
 
     public async Task<bool> RetryAsync(Guid id, CancellationToken cancellationToken)

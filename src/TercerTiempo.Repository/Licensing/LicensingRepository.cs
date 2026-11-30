@@ -19,6 +19,12 @@ public interface ILicensingRepository
     Task<ClubLicenseDto> ResumeRenewalAsync(CancellationToken cancellationToken = default);
     Task<bool> HandleWebhookAsync(string payload, string? signature, CancellationToken cancellationToken = default);
     Task<SimulatedPaymentDto> SimulatePaymentAsync(string sessionId, SimulatedPaymentRequest request, CancellationToken cancellationToken = default);
+    Task<IndividualLicenseDto> GetMyLicenseAsync(CancellationToken cancellationToken = default);
+    Task<LicenseCheckoutDto> BeginMyCheckoutAsync(LicenseRenewalRequest request, CancellationToken cancellationToken = default);
+    Task<IndividualLicenseDto> ConfirmMyPaymentAsync(string sessionId, CancellationToken cancellationToken = default);
+    Task<IndividualLicenseDto> ChangeMyRenewalAsync(LicenseRenewalRequest request, CancellationToken cancellationToken = default);
+    Task<IndividualLicenseDto> CancelMyRenewalAsync(CancellationToken cancellationToken = default);
+    Task<IndividualLicenseDto> ResumeMyRenewalAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record SimulatedPaymentRequest(
@@ -51,7 +57,13 @@ internal sealed class LicensingRepository(
     ICommandHandler<CancelLicenseRenewalCommand, ClubLicenseDto> cancelRenewal,
     ICommandHandler<ResumeLicenseRenewalCommand, ClubLicenseDto> resumeRenewal,
     ICommandHandler<HandleLicenseWebhookCommand, bool> handleWebhook,
-    ICommandHandler<SimulateCheckoutPaymentCommand, SimulatedPaymentDto> simulatePayment) : ILicensingRepository
+    ICommandHandler<SimulateCheckoutPaymentCommand, SimulatedPaymentDto> simulatePayment,
+    IQueryHandler<GetMyLicenseQuery, IndividualLicenseDto> getMyLicense,
+    ICommandHandler<BeginMyLicenseCheckoutCommand, LicenseCheckoutDto> beginMyCheckout,
+    ICommandHandler<ConfirmMyLicensePaymentCommand, IndividualLicenseDto> confirmMyPayment,
+    ICommandHandler<ChangeMyLicenseRenewalCommand, IndividualLicenseDto> changeMyRenewal,
+    ICommandHandler<CancelMyLicenseRenewalCommand, IndividualLicenseDto> cancelMyRenewal,
+    ICommandHandler<ResumeMyLicenseRenewalCommand, IndividualLicenseDto> resumeMyRenewal) : ILicensingRepository
 {
     public Task<LicensingCatalogDto> GetCatalogAsync(CancellationToken cancellationToken = default) =>
         getCatalog.Handle(new GetLicensingCatalogQuery(), cancellationToken);
@@ -88,4 +100,22 @@ internal sealed class LicensingRepository(
 
     public Task<SimulatedPaymentDto> SimulatePaymentAsync(string sessionId, SimulatedPaymentRequest request, CancellationToken cancellationToken = default) =>
         simulatePayment.Handle(new SimulateCheckoutPaymentCommand(sessionId, request.Outcome), cancellationToken);
+
+    public Task<IndividualLicenseDto> GetMyLicenseAsync(CancellationToken cancellationToken = default) =>
+        getMyLicense.Handle(new GetMyLicenseQuery(), cancellationToken);
+
+    public Task<LicenseCheckoutDto> BeginMyCheckoutAsync(LicenseRenewalRequest request, CancellationToken cancellationToken = default) =>
+        beginMyCheckout.Handle(new BeginMyLicenseCheckoutCommand(request.Interval), cancellationToken);
+
+    public Task<IndividualLicenseDto> ConfirmMyPaymentAsync(string sessionId, CancellationToken cancellationToken = default) =>
+        confirmMyPayment.Handle(new ConfirmMyLicensePaymentCommand(sessionId), cancellationToken);
+
+    public Task<IndividualLicenseDto> ChangeMyRenewalAsync(LicenseRenewalRequest request, CancellationToken cancellationToken = default) =>
+        changeMyRenewal.Handle(new ChangeMyLicenseRenewalCommand(request.Interval), cancellationToken);
+
+    public Task<IndividualLicenseDto> CancelMyRenewalAsync(CancellationToken cancellationToken = default) =>
+        cancelMyRenewal.Handle(new CancelMyLicenseRenewalCommand(), cancellationToken);
+
+    public Task<IndividualLicenseDto> ResumeMyRenewalAsync(CancellationToken cancellationToken = default) =>
+        resumeMyRenewal.Handle(new ResumeMyLicenseRenewalCommand(), cancellationToken);
 }

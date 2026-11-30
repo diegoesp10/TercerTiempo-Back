@@ -10,10 +10,10 @@ public class LicensesOverviewTests
     private static readonly DateOnly Today = new(2026, 10, 24);
     private static readonly LicensingSettings Settings = LicensingSettings.CreateDefault(Now);
 
-    private static AdminLicenseDto Row(ClubLicense license, DateOnly? today = null) =>
-        GetLicensesOverviewHandler.ToDto(license, Settings, today ?? Today, new Dictionary<Guid, string>(), new Dictionary<Guid, IReadOnlyList<string>>(), (0, null));
+    private static AdminLicenseDto Row(AccountLicense license, DateOnly? today = null) =>
+        GetLicensesOverviewHandler.ToDto(license, Settings, today ?? Today, "CD Vallobín", [], (0, null));
 
-    private static ClubLicense Started(int daysAgo) => ClubLicense.Start(Guid.NewGuid(), Today.AddDays(-daysAgo), 30, Now);
+    private static AccountLicense Started(int daysAgo) => AccountLicense.StartForClub(Guid.NewGuid(), Today.AddDays(-daysAgo), 30, Now);
 
     [Fact]
     public void A_trial_owes_nothing_and_shows_whether_the_license_was_contracted()

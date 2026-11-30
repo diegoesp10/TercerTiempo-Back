@@ -42,10 +42,10 @@ public class LicenseGateVideoTests
         pass.Redeem(viewer.UserId!.Value, "Analista", Now);
         _redeemed.Add(pass);
 
-        await Gate(ClubLicense.Start(_club.Id, Today, 30, Now)).EnsureVideoAccessAsync(_video.Id, viewer, default);
+        await Gate(AccountLicense.StartForClub(_club.Id, Today, 30, Now)).EnsureVideoAccessAsync(_video.Id, viewer, default);
 
         var expired = await Assert.ThrowsAsync<ForbiddenException>(() =>
-            Gate(ClubLicense.Start(_club.Id, Today.AddDays(-60), 30, Now)).EnsureVideoAccessAsync(_video.Id, viewer, default));
+            Gate(AccountLicense.StartForClub(_club.Id, Today.AddDays(-60), 30, Now)).EnsureVideoAccessAsync(_video.Id, viewer, default));
         Assert.Equal(ErrorCode.LicenseRequired, expired.Code);
     }
 
@@ -53,7 +53,7 @@ public class LicenseGateVideoTests
     public async Task Without_a_pass_the_viewer_must_belong_to_a_licensed_team()
     {
         var error = await Assert.ThrowsAsync<ForbiddenException>(() =>
-            Gate(ClubLicense.Start(_club.Id, Today, 30, Now)).EnsureVideoAccessAsync(_video.Id, new SignedIn(Guid.NewGuid()), default));
+            Gate(AccountLicense.StartForClub(_club.Id, Today, 30, Now)).EnsureVideoAccessAsync(_video.Id, new SignedIn(Guid.NewGuid()), default));
 
         Assert.Equal(ErrorCode.LicenseViewerRequired, error.Code);
     }
@@ -62,11 +62,11 @@ public class LicenseGateVideoTests
     public async Task Without_a_session_the_answer_is_to_sign_in_not_a_license()
     {
         await Assert.ThrowsAsync<UnauthenticatedException>(() =>
-            Gate(ClubLicense.Start(_club.Id, Today, 30, Now)).EnsureVideoAccessAsync(_video.Id, new Anonymous(), default));
+            Gate(AccountLicense.StartForClub(_club.Id, Today, 30, Now)).EnsureVideoAccessAsync(_video.Id, new Anonymous(), default));
     }
 
-    private LicenseGate Gate(ClubLicense license) => new(
-        Stub<ILicenseStore>((method, _) => method == nameof(ILicenseStore.GetByClubAsync) ? Task.FromResult<ClubLicense?>(license) : throw new NotSupportedException(method)),
+    private LicenseGate Gate(AccountLicense license) => new(
+        Stub<ILicenseStore>((method, _) => method == nameof(ILicenseStore.GetByClubAsync) ? Task.FromResult<AccountLicense?>(license) : throw new NotSupportedException(method)),
         Stub<IClubStore>((method, _) => method switch
         {
             nameof(IClubStore.GetByTeamAsync) or nameof(IClubStore.GetByIdAsync) => Task.FromResult<Club?>(_club),

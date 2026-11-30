@@ -4,11 +4,11 @@ using TercerTiempo.Domain.Licensing;
 
 namespace TercerTiempo.Domain.Tests;
 
-public class ClubLicenseTests
+public class AccountLicenseTests
 {
     private static readonly DateOnly Linked = TestData.Today;
 
-    private static ClubLicense NewLicense() => ClubLicense.Start(Guid.NewGuid(), Linked, 30, TestData.Now);
+    private static AccountLicense NewLicense() => AccountLicense.StartForClub(Guid.NewGuid(), Linked, 30, TestData.Now);
 
     [Fact]
     public void The_trial_admits_its_coaches_until_the_club_license_is_contracted()
@@ -43,8 +43,8 @@ public class ClubLicenseTests
         license.Subscribe(BillingInterval.Monthly, 1, "mock", null, null, TestData.Now);
         var trialEnd = license.TrialEndsOn;
 
-        Assert.Equal(LicenseStatus.Active, license.StatusOn(trialEnd.AddDays(ClubLicense.RenewalGraceDays)));
-        Assert.Equal(LicenseStatus.Expired, license.StatusOn(trialEnd.AddDays(ClubLicense.RenewalGraceDays + 1)));
+        Assert.Equal(LicenseStatus.Active, license.StatusOn(trialEnd.AddDays(AccountLicense.RenewalGraceDays)));
+        Assert.Equal(LicenseStatus.Expired, license.StatusOn(trialEnd.AddDays(AccountLicense.RenewalGraceDays + 1)));
 
         license.CancelRenewal(TestData.Now);
         Assert.Equal(LicenseStatus.Expired, license.StatusOn(trialEnd.AddDays(1)));
@@ -155,5 +155,52 @@ public class ClubLicenseTests
         Assert.Equal(19900, payment.PeriodPriceCents);
         payment.MarkPaid(TestData.Now);
         Assert.Throws<DomainException>(() => payment.MarkPaid(TestData.Now));
+    }
+
+    [Fact]
+    public void An_individual_license_belongs_to_one_player_or_coach_and_bills_its_own_price()
+    {
+        var playerId = Guid.NewGuid();
+        var coachId = Guid.NewGuid();
+
+        var player = AccountLicense.StartForPlayer(playerId, Linked, 30, TestData.Now);
+        var coach = AccountLicense.StartForCoach(coachId, Linked, 30, TestData.Now);
+
+        Assert.Equal((LicenseHolder.Player, playerId, (Guid?)null, (Guid?)null), (player.Holder, player.HolderId, player.ClubId, player.CoachId));
+        Assert.Equal((LicenseHolder.Coach, coachId, (Guid?)null, (Guid?)null), (coach.Holder, coach.HolderId, coach.ClubId, coach.PlayerId));
+        Assert.Equal((LicenseItem.IndividualPlayer, LicenseItem.IndividualCoach), (player.Item, coach.Item));
+        Assert.True(player.IsIndividual && coach.IsIndividual);
+        Assert.False(NewLicense().IsIndividual);
+        Assert.Equal(LicenseItem.Club, NewLicense().Item);
+        Assert.Equal(LicenseStatus.Trial, coach.StatusOn(Linked.AddDays(30)));
+        Assert.Equal(LicenseStatus.Expired, coach.StatusOn(Linked.AddDays(31)));
+    }
+
+    [Fact]
+    public void An_individual_license_never_carries_coaches()
+    {
+        var license = AccountLicense.StartForCoach(Guid.NewGuid(), Linked, 30, TestData.Now);
+
+        Assert.Equal(0, license.StaffLimit(trialStaffSeats: 2));
+        Assert.Equal(ErrorCode.LicenseStaffSeatsClubOnly,
+            Assert.Throws<DomainException>(() => license.Subscribe(BillingInterval.Monthly, 1, "mock", null, null, TestData.Now)).Code);
+        Assert.Equal(ErrorCode.LicenseStaffSeatsClubOnly,
+            Assert.Throws<DomainException>(() => LicensePayment.Begin(license, LicensePaymentKind.Subscription, BillingInterval.Monthly, 2, 0, 990, "EUR", "mock", "mock_2", TestData.Now)).Code);
+
+        license.Subscribe(BillingInterval.Yearly, 0, "mock", null, null, TestData.Now);
+        Assert.Equal(ErrorCode.LicenseStaffSeatsClubOnly, Assert.Throws<DomainException>(() => license.ChangeStaffSeats(1, Linked, TestData.Now)).Code);
+        Assert.Equal(0, license.StaffLimit(trialStaffSeats: 2));
+    }
+
+    [Fact]
+    public void The_catalog_prices_the_individual_licenses_without_coaches()
+    {
+        var settings = LicensingSettings.CreateDefault(TestData.Now);
+
+        Assert.Equal(490, settings.SubscriptionPriceCents(LicenseItem.IndividualPlayer, BillingInterval.Monthly, 0));
+        Assert.Equal(9900, settings.SubscriptionPriceCents(LicenseItem.IndividualCoach, BillingInterval.Yearly, 0));
+        Assert.Equal(
+            settings.PriceCents(LicenseItem.Club, BillingInterval.Monthly) + 2 * settings.PriceCents(LicenseItem.StaffSeat, BillingInterval.Monthly),
+            settings.SubscriptionPriceCents(LicenseItem.Club, BillingInterval.Monthly, 2));
     }
 }

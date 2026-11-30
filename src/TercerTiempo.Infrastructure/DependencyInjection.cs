@@ -180,6 +180,8 @@ public static class DependencyInjection
         services.AddScoped<IVideoUploadStore, VideoUploadStore>();
         services.AddScoped<TercerTiempo.Domain.Trainings.IExerciseStore, ExerciseStore>();
         services.AddScoped<TercerTiempo.Domain.Trainings.ITrainingStore, TrainingStore>();
+        services.AddScoped<TercerTiempo.Domain.Trainings.IPlannedSessionStore, PlannedSessionStore>();
+        services.AddScoped<TercerTiempo.Domain.Follows.IFollowStore, FollowStore>();
         services.AddScoped<TercerTiempo.Domain.Trainings.ICallUpStore, CallUpStore>();
         services.AddScoped<TercerTiempo.Domain.Trainings.ITrialPlayerStore, TrialPlayerStore>();
         services.AddScoped<TercerTiempo.Domain.Passes.IMatchPassStore, MatchPassStore>();

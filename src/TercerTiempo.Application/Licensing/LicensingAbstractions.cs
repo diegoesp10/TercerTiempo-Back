@@ -38,20 +38,23 @@ public sealed class StripeOptions
     public int WebhookToleranceSeconds { get; set; } = 300;
 }
 
+// Alta de una suscripción: la licencia (Item: la de club o la individual) y, solo en la de club, sus técnicos.
 public sealed record CheckoutRequest(
-    Guid ClubId,
     Guid LicenseId,
-    string ClubName,
+    LicenseHolder Holder,
+    Guid HolderId,
+    string HolderName,
+    LicenseItem Item,
     BillingInterval Interval,
     int StaffSeats,
-    int ClubPriceCents,
+    int LicensePriceCents,
     int StaffSeatPriceCents,
     string Currency,
     // Último día ya cubierto (prueba o periodo pagado): el primer cobro es al día siguiente. null = se cobra ya.
     DateOnly? DeferUntil,
     string? CustomerRef)
 {
-    public int PeriodPriceCents => ClubPriceCents + StaffSeats * StaffSeatPriceCents;
+    public int PeriodPriceCents => LicensePriceCents + StaffSeats * StaffSeatPriceCents;
 }
 
 // Técnicos de una suscripción en marcha. ChargeNowCents > 0: se añaden y se cobra ya su parte proporcional hasta
@@ -96,8 +99,8 @@ public sealed record SubscriptionEndedEvent(string SubscriptionRef) : LicenseWeb
 // Aviso recibido y con la firma comprobada: se guarda en la cola de eventos y se aplica después.
 public sealed record ReceivedWebhook(string ExternalId, string Type);
 
-// Pasarela de pago de las licencias: suscripciones mensuales o anuales con dos conceptos, la licencia de club y las
-// licencias de técnico (por cantidad). La simulada confirma todo con un clic y cobra las renovaciones con un trabajo en
+// Pasarela de pago de las licencias: suscripciones mensuales o anuales con la licencia (la de club, con las licencias de
+// técnico aparte por cantidad, o la individual de un jugador o un entrenador). La simulada confirma todo con un clic y cobra las renovaciones con un trabajo en
 // segundo plano; la de Stripe usa Checkout en modo suscripción y sus webhooks.
 public interface ILicensePaymentGateway
 {
@@ -115,7 +118,7 @@ public interface ILicensePaymentGateway
     Task ResumeRenewalAsync(string subscriptionRef, CancellationToken cancellationToken);
 
     // Cambia la facturación y los técnicos de la suscripción a partir de la próxima renovación (sin prorratear).
-    Task ChangeRenewalAsync(string subscriptionRef, BillingInterval interval, int staffSeats, CancellationToken cancellationToken);
+    Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken);
 
     // Cambia los técnicos de la suscripción; si se añaden con un periodo ya pagado, cobra ya su parte proporcional.
     Task ChangeStaffSeatsAsync(StaffSeatsChange change, CancellationToken cancellationToken);
@@ -126,10 +129,24 @@ public interface ILicensePaymentGateway
 }
 
 // Puerta de licencias: decide si una plantilla, un vídeo o el panel de un jugador están accesibles según la licencia
-// del club del equipo (y la del espectador cuando mira datos de otro equipo). No sustituye a los permisos de cada acción.
+// del club del equipo (y la del espectador cuando mira datos de otro equipo), y si una cuenta puede usar sus
+// herramientas propias. No sustituye a los permisos de cada acción.
 public interface ILicenseGate
 {
-    Task<ClubLicense> EnsureForClubAsync(Club club, CancellationToken cancellationToken);
+    Task<AccountLicense> EnsureForClubAsync(Club club, CancellationToken cancellationToken);
+
+    // La licencia individual de un jugador o un entrenador; la primera vez se crea con su prueba, que empieza ese día.
+    Task<AccountLicense> EnsureIndividualAsync(LicenseHolder holder, Guid holderId, CancellationToken cancellationToken);
+
+    // true si la cuenta puede usar sus herramientas propias (biblioteca, planificación, seguimiento y, el entrenador, la
+    // previa): con la licencia de su club o con la individual. La individual nunca abre los datos de ningún equipo.
+    Task<bool> HasAccountLicenseAsync(ICurrentUser user, CancellationToken cancellationToken);
+
+    // true si a ese jugador o entrenador le cubre ahora la licencia de un club (la de su equipo o la de alguno de los
+    // suyos): mientras tanto, su licencia individual no le hace falta.
+    Task<bool> IsCoveredByClubAsync(LicenseHolder holder, Guid holderId, CancellationToken cancellationToken);
+    Task EnsureAccountLicenseAsync(ICurrentUser user, CancellationToken cancellationToken);
+
     Task<LicenseStatus> StatusForTeamAsync(Guid teamId, CancellationToken cancellationToken);
     Task<bool> IsViewerLicensedAsync(ICurrentUser user, CancellationToken cancellationToken);
     Task<bool> CanAccessSquadAsync(Squad squad, ICurrentUser user, CancellationToken cancellationToken);

@@ -10,6 +10,8 @@ public class LicensingSettingsTests
     [
         new(LicenseItem.Club, 590, 5900, stripe, null),
         new(LicenseItem.StaffSeat, 290, 2900, null, null),
+        new(LicenseItem.IndividualPlayer, 390, 3900, null, null),
+        new(LicenseItem.IndividualCoach, 790, 7900, null, null),
     ];
 
     [Fact]
@@ -22,9 +24,12 @@ public class LicensingSettingsTests
         Assert.Equal(990, settings.PriceCents(LicenseItem.Club, BillingInterval.Monthly));
         Assert.Equal(2500, settings.PriceCents(LicenseItem.StaffSeat, BillingInterval.Yearly));
         // El club con 6 técnicos: 9,90 € + 6 × 2,50 € al mes.
-        Assert.Equal(2490, settings.SubscriptionPriceCents(BillingInterval.Monthly, 6));
-        Assert.Equal(24900, settings.SubscriptionPriceCents(BillingInterval.Yearly, 6));
-        Assert.Equal(9900, settings.SubscriptionPriceCents(BillingInterval.Yearly, 0));
+        Assert.Equal(2490, settings.SubscriptionPriceCents(LicenseItem.Club, BillingInterval.Monthly, 6));
+        Assert.Equal(24900, settings.SubscriptionPriceCents(LicenseItem.Club, BillingInterval.Yearly, 6));
+        Assert.Equal(9900, settings.SubscriptionPriceCents(LicenseItem.Club, BillingInterval.Yearly, 0));
+        // Las individuales, sin club: 4,90 € el jugador y 9,90 € el entrenador al mes (diez meses al año).
+        Assert.Equal((490, 4900), (settings.PriceCents(LicenseItem.IndividualPlayer, BillingInterval.Monthly), settings.PriceCents(LicenseItem.IndividualPlayer, BillingInterval.Yearly)));
+        Assert.Equal((990, 9900), (settings.PriceCents(LicenseItem.IndividualCoach, BillingInterval.Monthly), settings.PriceCents(LicenseItem.IndividualCoach, BillingInterval.Yearly)));
     }
 
     [Fact]
@@ -35,7 +40,7 @@ public class LicensingSettingsTests
         settings.Update("eur", 15, 1, 10, [15, 5], Prices(stripe: "price_club_month"), TestData.Now.AddDays(1));
 
         Assert.Equal(("EUR", 15, 1, 10), (settings.Currency, settings.TrialDays, settings.TrialStaffSeats, settings.MaxStaffSeats));
-        Assert.Equal(590 + 2 * 290, settings.SubscriptionPriceCents(BillingInterval.Monthly, 2));
+        Assert.Equal(590 + 2 * 290, settings.SubscriptionPriceCents(LicenseItem.Club, BillingInterval.Monthly, 2));
         Assert.Equal("price_club_month", settings.For(LicenseItem.Club).StripePriceId(BillingInterval.Monthly));
         Assert.Null(settings.For(LicenseItem.Club).StripePriceId(BillingInterval.Yearly));
         Assert.Equal(TestData.Now.AddDays(1), settings.UpdatedAt);

@@ -12,8 +12,11 @@ internal sealed class ExerciseConfiguration : IEntityTypeConfiguration<Exercise>
 {
     public void Configure(EntityTypeBuilder<Exercise> builder)
     {
-        builder.ToTable("Exercises");
+        // De la biblioteca de una plantilla o de la propia de un entrenador, nunca de las dos.
+        builder.ToTable("Exercises", t => t.HasCheckConstraint("CK_Exercises_Owner",
+            "([SquadId] IS NOT NULL AND [CoachId] IS NULL) OR ([SquadId] IS NULL AND [CoachId] IS NOT NULL)"));
         builder.ConfigureAggregate();
+        builder.Ignore(e => e.IsPersonal);
 
         builder.Property(e => e.Name).HasMaxLength(120).IsRequired();
         builder.Property(e => e.Type).HasConversion<string>().HasMaxLength(20);
@@ -21,10 +24,52 @@ internal sealed class ExerciseConfiguration : IEntityTypeConfiguration<Exercise>
         builder.Property(e => e.Material).HasMaxLength(300);
 
         builder.HasOne<Squad>().WithMany().HasForeignKey(e => e.SquadId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Coach>().WithMany().HasForeignKey(e => e.CoachId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Coach>().WithMany().HasForeignKey(e => e.CreatedByCoachId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Club>().WithMany().HasForeignKey(e => e.CreatedByClubId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(e => e.SquadId);
+        builder.HasIndex(e => e.CoachId);
+    }
+}
+
+internal sealed class PlannedSessionConfiguration : IEntityTypeConfiguration<PlannedSession>
+{
+    public void Configure(EntityTypeBuilder<PlannedSession> builder)
+    {
+        builder.ToTable("PlannedSessions");
+        builder.ConfigureAggregate();
+
+        builder.Property(s => s.Kind).HasConversion<string>().HasMaxLength(20);
+        builder.Property(s => s.Title).HasMaxLength(120).IsRequired();
+        builder.Property(s => s.Location).HasMaxLength(150);
+        builder.Property(s => s.Notes).HasMaxLength(2000);
+
+        builder.HasOne<Coach>().WithMany().HasForeignKey(s => s.CoachId).OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(s => s.Items).WithOne().HasForeignKey(i => i.SessionId).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(s => s.Items).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
+
+        builder.HasIndex(s => new { s.CoachId, s.StartsAt });
+    }
+}
+
+internal sealed class PlannedSessionItemConfiguration : IEntityTypeConfiguration<PlannedSessionItem>
+{
+    public void Configure(EntityTypeBuilder<PlannedSessionItem> builder)
+    {
+        builder.ToTable("PlannedSessionItems");
+        builder.HasKey(i => i.Id);
+        builder.Property(i => i.Id).ValueGeneratedNever();
+        builder.Property(i => i.Name).HasMaxLength(120).IsRequired();
+        builder.Property(i => i.Type).HasConversion<string>().HasMaxLength(20);
+        builder.Property(i => i.Notes).HasMaxLength(500);
+
+        // Como en los entrenamientos de una plantilla: borrar el ejercicio de la biblioteca deja la copia entera y sin
+        // enlace; el enlace lo quita el almacén antes de borrar.
+        builder.HasOne<Exercise>().WithMany().HasForeignKey(i => i.ExerciseId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(i => new { i.SessionId, i.Order });
     }
 }
 

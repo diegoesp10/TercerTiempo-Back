@@ -36,7 +36,8 @@ public sealed record PaymentEventDto(
     DateTimeOffset? NextAttemptAt,
     string? Error,
     Guid? LicenseId,
-    string? ClubName,
+    [property: Description("Dueño de la licencia: el club, o la persona con su tipo de cuenta.")]
+    string? HolderName,
     [property: Description("Qué hizo al aplicarse («Renovación cobrada: 9,90 €»...).")]
     string? Summary);
 
@@ -87,8 +88,8 @@ public sealed record SimulatedPaymentDto(
 public interface IPaymentSimulator
 {
     bool Enabled { get; }
-    Task<SimulatedPaymentDto> PayCheckoutAsync(LicensePayment payment, ClubLicense license, SimulatedPaymentOutcome outcome, CancellationToken cancellationToken);
-    Task<string> EmitAsync(ClubLicense license, SimulatedLicenseEvent kind, CancellationToken cancellationToken);
+    Task<SimulatedPaymentDto> PayCheckoutAsync(LicensePayment payment, AccountLicense license, SimulatedPaymentOutcome outcome, CancellationToken cancellationToken);
+    Task<string> EmitAsync(AccountLicense license, SimulatedLicenseEvent kind, CancellationToken cancellationToken);
 }
 
 public sealed record LicenseEventOutcome(bool Applied, Guid? LicenseId, string Summary);
@@ -114,8 +115,8 @@ internal sealed class ApplyLicenseEventHandler(
                 if (await licenses.GetPaymentBySessionAsync(completed.SessionId, cancellationToken) is not { } payment)
                     return new LicenseEventOutcome(false, null, "Sesión de pago desconocida");
                 if (payment.IsPaid) return new LicenseEventOutcome(false, payment.LicenseId, "Alta ya confirmada");
-                await completion.CompleteAsync(payment, cancellationToken);
-                return new LicenseEventOutcome(true, payment.LicenseId, $"Suscripción dada de alta ({SubscriptionText(payment.StaffSeats, payment.Interval)})");
+                var license = await completion.CompleteAsync(payment, cancellationToken);
+                return new LicenseEventOutcome(true, payment.LicenseId, $"Suscripción dada de alta ({SubscriptionText(license, payment.StaffSeats, payment.Interval)})");
             }
 
             case InvoicePaidEvent invoice:
@@ -193,12 +194,12 @@ internal sealed class ApplyLicenseEventHandler(
         }
     }
 
-    private async Task<ClubLicense?> LicenseOfAsync(Guid? licenseId, string subscriptionRef, CancellationToken cancellationToken) =>
+    private async Task<AccountLicense?> LicenseOfAsync(Guid? licenseId, string subscriptionRef, CancellationToken cancellationToken) =>
         (licenseId is { } id ? await licenses.GetByIdAsync(id, cancellationToken) : null)
         ?? await licenses.GetBySubscriptionAsync(subscriptionRef, cancellationToken);
 
-    private static string SubscriptionText(int staffSeats, BillingInterval interval) =>
-        $"{LicenseTexts.Subscription(staffSeats)}, {(interval == BillingInterval.Yearly ? "anual" : "mensual")}";
+    private static string SubscriptionText(AccountLicense license, int staffSeats, BillingInterval interval) =>
+        $"{LicenseTexts.Subscription(license, staffSeats)}, {(interval == BillingInterval.Yearly ? "anual" : "mensual")}";
 
     internal static string Money(int cents, string currency) =>
         $"{cents / 100m:0.00} {(currency == "EUR" ? "€" : currency)}".Replace('.', ',');
@@ -209,23 +210,16 @@ public sealed record SimulateCheckoutPaymentCommand(
     [property: Description("Resultado de la tarjeta de prueba: Succeeded, Declined, InsufficientFunds, ExpiredCard o AuthenticationFailed.")]
     SimulatedPaymentOutcome Outcome) : ICommand<SimulatedPaymentDto>;
 
-// Pago en la página de la pasarela simulada: lo que contestaría Stripe Checkout con cada tarjeta de prueba.
+// Pago en la página de la pasarela simulada: lo que contestaría Stripe Checkout con cada tarjeta de prueba. Solo quien
+// paga (el club o la persona de la licencia individual).
 internal sealed class SimulateCheckoutPaymentHandler(
-    ICurrentUser currentUser,
-    ILicenseStore licenses,
-    IClubStore clubs,
+    LicenseAccounts accounts,
     IPaymentSimulator simulator) : ICommandHandler<SimulateCheckoutPaymentCommand, SimulatedPaymentDto>
 {
     public async Task<SimulatedPaymentDto> Handle(SimulateCheckoutPaymentCommand command, CancellationToken cancellationToken)
     {
         if (!simulator.Enabled) throw new ConflictException(ErrorCode.LicenseSimulatorDisabled);
-        var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
-        var payment = await licenses.GetPaymentBySessionAsync(command.SessionId, cancellationToken);
-        if (payment is null || payment.ClubId != club.Id)
-            throw new NotFoundException(ErrorCode.LicensePaymentNotFound, command.SessionId);
-        var license = await licenses.GetByIdAsync(payment.LicenseId, cancellationToken)
-            ?? throw new NotFoundException(ErrorCode.LicenseNotFound, payment.LicenseId);
-
+        var (payment, license) = await accounts.OwnPaymentAsync(command.SessionId, cancellationToken);
         return await simulator.PayCheckoutAsync(payment, license, command.Outcome, cancellationToken);
     }
 }

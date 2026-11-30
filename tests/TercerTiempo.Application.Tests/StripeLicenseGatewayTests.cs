@@ -89,7 +89,7 @@ public class StripeLicenseGatewayTests
         var stripe = new StripeStub(_ => """{"id":"cs_1","url":"https://checkout.stripe.test/cs_1"}""");
 
         await Gateway(stripe).BeginCheckoutAsync(
-            new CheckoutRequest(Guid.NewGuid(), Guid.NewGuid(), "CD Vallobín", BillingInterval.Monthly, staffSeats, 490, 250, "EUR", null, null), default);
+            new CheckoutRequest(Guid.NewGuid(), LicenseHolder.Club, Guid.NewGuid(), "CD Vallobín", LicenseItem.Club, BillingInterval.Monthly, staffSeats, 490, 250, "EUR", null, null), default);
 
         var form = Assert.Single(stripe.Requests).Form;
         Assert.Equal(("1", "490", "club"), (form["line_items[0][quantity]"], form["line_items[0][price_data][unit_amount]"], form["line_items[0][price_data][product_data][metadata][item]"]));
@@ -101,6 +101,37 @@ public class StripeLicenseGatewayTests
         {
             Assert.Equal(("3", "250", "staff_seat"), (form["line_items[1][quantity]"], form["line_items[1][price_data][unit_amount]"], form["line_items[1][price_data][product_data][metadata][item]"]));
         }
+    }
+
+    [Fact]
+    public async Task An_individual_license_is_one_line_with_its_own_product_and_its_holder_in_the_metadata()
+    {
+        var stripe = new StripeStub(_ => """{"id":"cs_2","url":"https://checkout.stripe.test/cs_2"}""");
+        var coachId = Guid.NewGuid();
+
+        await Gateway(stripe).BeginCheckoutAsync(
+            new CheckoutRequest(Guid.NewGuid(), LicenseHolder.Coach, coachId, "Iván Pérez", LicenseItem.IndividualCoach, BillingInterval.Yearly, 0, 9900, 2500, "EUR", null, null), default);
+
+        var form = Assert.Single(stripe.Requests).Form;
+        Assert.Equal(("1", "9900", "individual_coach", "year"),
+            (form["line_items[0][quantity]"], form["line_items[0][price_data][unit_amount]"], form["line_items[0][price_data][product_data][metadata][item]"], form["line_items[0][price_data][recurring][interval]"]));
+        Assert.DoesNotContain("line_items[1][quantity]", form.Keys);
+        Assert.Equal(("coach", coachId.ToString()), (form["metadata[holder]"], form["metadata[holder_id]"]));
+        Assert.Equal("Licencia individual de entrenador · Iván Pérez", form["subscription_data[description]"]);
+    }
+
+    [Fact]
+    public async Task Changing_the_billing_of_an_individual_license_never_adds_a_coach_line()
+    {
+        var stripe = new StripeStub(request => request.Method == HttpMethod.Get ? Subscription(withSeats: false) : """{"id":"sub_1"}""");
+
+        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.IndividualPlayer, BillingInterval.Yearly, 0, default);
+
+        Assert.Equal(2, stripe.Requests.Count);
+        var update = stripe.Requests.Last().Form;
+        Assert.Equal(("si_club", "4900", "year"), (update["items[0][id]"], update["items[0][price_data][unit_amount]"], update["items[0][price_data][recurring][interval]"]));
+        Assert.DoesNotContain("items[1][id]", update.Keys);
+        Assert.DoesNotContain("items[1][quantity]", update.Keys);
     }
 
     [Fact]
@@ -123,7 +154,7 @@ public class StripeLicenseGatewayTests
             : request.RequestUri!.AbsolutePath.EndsWith("/products") ? """{"id":"prod_new"}"""
             : """{"id":"sub_1"}""");
 
-        await Gateway(stripe).ChangeRenewalAsync("sub_1", BillingInterval.Yearly, 2, default);
+        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.Club, BillingInterval.Yearly, 2, default);
 
         Assert.Equal(("staff_seat", "Tercer Tiempo · Licencia de técnico"), (stripe.Requests[1].Form["metadata[item]"], stripe.Requests[1].Form["name"]));
         var update = stripe.Requests.Last().Form;

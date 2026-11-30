@@ -70,6 +70,23 @@ internal sealed class LicensePriceSettingsConfiguration : IEntityTypeConfigurati
                 Item = LicenseItem.StaffSeat,
                 MonthlyPriceCents = 250,
                 YearlyPriceCents = 2500,
+            },
+            // Licencias individuales de jugador y de entrenador sin club (30-11-2026).
+            new
+            {
+                Id = new Guid("01a16f00-0000-7000-8000-000000000013"),
+                SettingsId = LicensingSettings.SingletonId,
+                Item = LicenseItem.IndividualPlayer,
+                MonthlyPriceCents = 490,
+                YearlyPriceCents = 4900,
+            },
+            new
+            {
+                Id = new Guid("01a16f00-0000-7000-8000-000000000014"),
+                SettingsId = LicensingSettings.SingletonId,
+                Item = LicenseItem.IndividualCoach,
+                MonthlyPriceCents = 990,
+                YearlyPriceCents = 9900,
             });
     }
 }

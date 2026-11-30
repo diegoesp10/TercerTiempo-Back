@@ -300,6 +300,17 @@ public static class ErrorCode
     public const string LicenseStaffSeatsTooFew = "license.staff_seats_too_few";
     public const string LicenseStaffSeatsRange = "license.staff_seats_range";
     public const string LicenseClubRequired = "license.club_required";
+    public const string LicenseStaffSeatsClubOnly = "license.staff_seats_club_only";
+    public const string LicenseAccountRequired = "license.account_required";
+    public const string LicenseIndividualOnly = "license.individual_only";
+    public const string LicenseCoveredByClub = "license.covered_by_club";
+    public const string AuthIndependentNotForClubs = "auth.independent_not_for_clubs";
+    public const string FollowNotFound = "follow.not_found";
+    public const string FollowLimit = "follow.limit";
+    public const string FollowNoteTooLong = "follow.note_too_long";
+    public const string PlannedSessionNotFound = "planned_session.not_found";
+    public const string FollowAccountOnly = "follow.account_only";
+    public const string PersonalToolsCoachOnly = "personal.coach_only";
     public const string AlertNotFound = "alert.not_found";
     public const string RefereeNotFound = "referee.not_found";
     public const string RefereeCategoryNotFound = "referee.category_not_found";

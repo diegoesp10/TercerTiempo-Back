@@ -8,8 +8,17 @@ internal sealed class ExerciseStore(AppDbContext db) : IExerciseStore
     public Task<Exercise?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Exercises.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Exercise>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        var list = ids.Distinct().ToList();
+        return list.Count == 0 ? [] : await db.Exercises.Where(e => list.Contains(e.Id)).ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Exercise>> GetBySquadAsync(Guid squadId, CancellationToken cancellationToken = default) =>
         await db.Exercises.Where(e => e.SquadId == squadId).OrderBy(e => e.Type).ThenBy(e => e.Name).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Exercise>> GetByCoachAsync(Guid coachId, CancellationToken cancellationToken = default) =>
+        await db.Exercises.Where(e => e.CoachId == coachId).OrderBy(e => e.Type).ThenBy(e => e.Name).ToListAsync(cancellationToken);
 
     public void Add(Exercise exercise) => db.Exercises.Add(exercise);
 
@@ -17,8 +26,26 @@ internal sealed class ExerciseStore(AppDbContext db) : IExerciseStore
     {
         await db.Set<TrainingItem>().Where(i => i.ExerciseId == exercise.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(i => i.ExerciseId, (Guid?)null), cancellationToken);
+        await db.Set<PlannedSessionItem>().Where(i => i.ExerciseId == exercise.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.ExerciseId, (Guid?)null), cancellationToken);
         db.Exercises.Remove(exercise);
     }
+}
+
+internal sealed class PlannedSessionStore(AppDbContext db) : IPlannedSessionStore
+{
+    public Task<PlannedSession?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        db.PlannedSessions.FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<PlannedSession>> GetByCoachAsync(Guid coachId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default) =>
+        await db.PlannedSessions
+            .Where(s => s.CoachId == coachId && s.StartsAt >= from && s.StartsAt < to)
+            .OrderBy(s => s.StartsAt)
+            .ToListAsync(cancellationToken);
+
+    public void Add(PlannedSession session) => db.PlannedSessions.Add(session);
+
+    public void Remove(PlannedSession session) => db.PlannedSessions.Remove(session);
 }
 
 internal sealed class TrainingStore(AppDbContext db) : ITrainingStore
