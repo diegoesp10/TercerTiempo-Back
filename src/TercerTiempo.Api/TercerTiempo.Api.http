@@ -49,6 +49,9 @@ Content-Type: application/json
 ### Escudo guardado de un equipo
 GET {{baseUrl}}/api/teams/{{teamId}}/crest
 
+### Miniatura del escudo (PNG de 64, 128 o 192 px, sin el fondo blanco pintado alrededor)
+GET {{baseUrl}}/api/teams/{{teamId}}/crest?size=64
+
 ### Club: cambiar el escudo de uno de sus equipos (multipart, campo file)
 PUT {{baseUrl}}/api/clubs/me/teams/{{teamId}}/crest
 Authorization: Bearer {{token}}

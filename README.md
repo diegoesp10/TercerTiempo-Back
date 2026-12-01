@@ -125,8 +125,12 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   con cada escudo nuevo e invalida la caché). La sincronización de datos descarga el escudo que publica el proveedor al
   crear el equipo; el club puede sustituir el de sus equipos; y para el resto está la importación por URL de
   administración (nunca desde asturfutbol.es). Con `Crests:ClubUploadsOnly` (beta cerrada) solo valen los que suben
-  los clubes: los demás ni se descargan ni se enseñan. Con `size` el escudo sale en miniatura PNG (64, 128 o 192 px) y,
-  con la versión en la URL, se puede guardar un año en caché. Un equipo sin escudo muestra sus iniciales en el frontal.
+  los clubes: los demás ni se descargan ni se enseñan. Con `size` el escudo sale en miniatura PNG (64, 128 o 192 px;
+  nunca se agranda) y sin el fondo blanco pintado alrededor (`CrestBackground`: si casi todo el borde de la imagen es
+  blanco, ese blanco se vuelve transparente y el filo pierde el halo; lo blanco de dentro del escudo, cerrado por su
+  contorno, se queda). Con la versión en la URL se puede guardar un año en caché; `r=` es la revisión de las miniaturas
+  (`TeamCrests`), que se sube cuando cambia cómo se hacen para que el navegador no siga con las que ya tenía. Un equipo
+  sin escudo muestra sus iniciales en el frontal.
 - **Ficha del equipo** (`Team.Profile`): nombre oficial, sede, web, equipación y campo. Se conservan las que se
   descargaron de asturfutbol.es hasta el 22-10-2026; ya no se piden a la federación, de la que solo se leen las actas
   y las sanciones del comité.
@@ -360,7 +364,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/competitions/{id}/matchdays/current`, `/api/competitions/{id}/matchdays/{n}` | Partidos de la jornada en curso (o la próxima) o de cualquier otra, con la lista de jornadas y sus fechas |
 | GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario |
 | GET | `/api/teams/{id}/roster/{entryId}`, `…/roster/{entryId}/photo` | Ficha de un jugador de la plantilla publicada con sus partidos según las actas oficiales (el perfil completo, solo para su club y su plantilla o si es público) y la foto que le puso el club |
-| GET | `/api/teams/{id}/crest` | Escudo guardado; `crestUrl` apunta aquí cuando existe y, con `size`, da una miniatura PNG de 64, 128 o 192 px. Público |
+| GET | `/api/teams/{id}/crest` | Escudo guardado; `crestUrl` apunta aquí cuando existe y, con `size`, da una miniatura PNG de 64, 128 o 192 px sin el fondo blanco pintado alrededor. Público |
 | GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
 | GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Provisional` / `Fetching` / `Unavailable`); con `Provisional` (sin cerrar por el árbitro), `nextCheckAt`: desde cuándo se vuelve a pedir; público |
 | GET | `/api/matches/{id}/videos`, `/api/matches/{id}/videos/progress?id=` | Vídeos del partido con el acceso del usuario a cada uno y su estado de compresión (`status`, `progress`, tamaño original) / solo el estado y el avance de unos vídeos, en una consulta |

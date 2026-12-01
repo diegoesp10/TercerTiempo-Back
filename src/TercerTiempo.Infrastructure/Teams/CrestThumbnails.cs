@@ -7,7 +7,8 @@ using TercerTiempo.Infrastructure.Images;
 namespace TercerTiempo.Infrastructure.Teams;
 
 // Las miniaturas se hacen la primera vez que se piden y se quedan en memoria. La clave del escudo cambia con cada versión,
-// así que nunca hay que invalidarlas. SVG y WebP (y lo que no se pueda leer) se sirven tal cual.
+// así que nunca hay que invalidarlas. Salen sin el fondo blanco pintado (CrestBackground), también las de los escudos que
+// ya son pequeños. SVG y WebP (y lo que no se pueda leer) se sirven tal cual.
 internal sealed class CrestThumbnails(ILogger<CrestThumbnails> logger) : ICrestThumbnails, IDisposable
 {
     private const int MaxSourceBytes = 8 * 1024 * 1024;
@@ -49,17 +50,27 @@ internal sealed class CrestThumbnails(ILogger<CrestThumbnails> logger) : ICrestT
                 info = ImageInfo.FromStream(probe);
             }
 
-            // Sin cabecera legible, con medidas absurdas (una imagen bomba) o ya pequeña: el original.
+            // Sin cabecera legible o con medidas absurdas (una imagen bomba): el original.
             if (info is not { } header || header.Width <= 0 || header.Height <= 0 || header.Width > MaxSourceSide || header.Height > MaxSourceSide) return null;
-            if (Math.Max(header.Width, header.Height) <= size) return null;
 
             var image = ImageResult.FromMemory(bytes, ColorComponents.RedGreenBlueAlpha);
-            var scale = (double)size / Math.Max(image.Width, image.Height);
-            var width = Math.Max(1, (int)Math.Round(image.Width * scale));
-            var height = Math.Max(1, (int)Math.Round(image.Height * scale));
+            var cleared = CrestBackground.Clear(image.Data, image.Width, image.Height);
+            var longest = Math.Max(image.Width, image.Height);
 
-            var png = PngEncoder.Encode(ImageShrink.AreaAverage(image.Data, image.Width, image.Height, width, height), width, height);
-            return png.Length < bytes.Length ? png : null;
+            // Ya pequeño y sin fondo que quitar: el original.
+            if (longest <= size && !cleared) return null;
+
+            var (width, height, pixels) = (image.Width, image.Height, image.Data);
+            if (longest > size)
+            {
+                var scale = (double)size / longest;
+                width = Math.Max(1, (int)Math.Round(image.Width * scale));
+                height = Math.Max(1, (int)Math.Round(image.Height * scale));
+                pixels = ImageShrink.AreaAverage(image.Data, image.Width, image.Height, width, height);
+            }
+
+            var png = PngEncoder.Encode(pixels, width, height);
+            return cleared || png.Length < bytes.Length ? png : null;
         }
         catch (Exception exception)
         {

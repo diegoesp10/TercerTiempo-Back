@@ -30,7 +30,7 @@ internal static class TeamEndpoints
             })
             .WithName("GetTeamCrest")
             .WithSummary("Escudo del equipo")
-            .WithDescription("Escudo descargado de la federación y guardado en la plataforma (crestUrl de las respuestas apunta aquí cuando existe). Con size (en px), una miniatura en PNG cuyo lado mayor es 64, 128 o 192 (lo pedido sube al siguiente; por encima de 192, el original); nunca se agranda y los SVG y WebP se sirven tal cual. Con ?v= (la versión que trae crestUrl) se puede guardar un año. 404 si el equipo no tiene escudo guardado. Público.")
+            .WithDescription("Escudo descargado de la federación y guardado en la plataforma (crestUrl de las respuestas apunta aquí cuando existe). Con size (en px), una miniatura en PNG cuyo lado mayor es 64, 128 o 192 (lo pedido sube al siguiente; por encima de 192, el original); nunca se agranda, sale sin el fondo blanco pintado alrededor del escudo (si casi todo el borde de la imagen es blanco, ese blanco se vuelve transparente) y los SVG y WebP se sirven tal cual. Con ?v= (la versión que trae crestUrl) se puede guardar un año; r= es la revisión de las miniaturas, que cambia la URL cuando cambia cómo se hacen. 404 si el equipo no tiene escudo guardado. Público.")
             .Produces(StatusCodes.Status200OK, contentType: "image/png")
             .ProducesProblem(StatusCodes.Status404NotFound);
 

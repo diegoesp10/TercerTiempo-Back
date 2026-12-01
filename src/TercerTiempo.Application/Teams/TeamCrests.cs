@@ -10,8 +10,15 @@ public static class TeamCrests
 
     public static bool HasVisibleCrest(this Team team) => team.CrestKey is not null && (team.CrestFromClub || !ClubUploadsOnly);
 
-    public static string Route(Guid teamId, string? crestKey = null) =>
-        $"/api/teams/{teamId}/crest{(crestKey is null ? "" : ImageVersions.Query(crestKey))}";
+    // Sube cuando cambia cómo se hacen las miniaturas (2: sin el fondo blanco pintado): así cambia la URL de todos los
+    // escudos y el navegador no sigue enseñando la miniatura que ya tenía guardada (con ?v=, hasta un año).
+    private const int ThumbnailRevision = 2;
+
+    public static string Route(Guid teamId, string? crestKey = null)
+    {
+        var version = crestKey is null ? "" : ImageVersions.Query(crestKey);
+        return $"/api/teams/{teamId}/crest{(version.Length == 0 ? "?" : $"{version}&")}r={ThumbnailRevision}";
+    }
 
     public static string? CrestLink(this Team team) => team.HasVisibleCrest() ? Route(team.Id, team.CrestKey) : null;
 
