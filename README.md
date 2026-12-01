@@ -8,7 +8,8 @@ la pone nadie: se calcula con esos datos. Esa acta se **compara con el acta ofic
 (asturfutbol.es) y, si el equipo graba el partido, el cuerpo técnico puede **subir el vídeo** (lo atiende el
 **servicio de vídeo**, un segundo proceso que lo sirve y lo comprime sin bajar de 1080p; el analizador **Ojeador**
 propone con él el acta interna), que su plantilla ve gratis y quien tenga un pase del partido. El club consulta todo
-lo de sus plantillas, pero no lo escribe: lleva el club (nombramientos, licencia, pases y su saldo, taquilla). Cada
+lo de sus plantillas, pero no lo escribe: lleva el club (nombramientos, licencia, pases y su saldo, taquilla) y ve la
+agenda de todos sus equipos junta. Cada
 **jugador** se da de alta con el código personal de su ficha y ve cuánto aporta: a nivel individual, a su equipo y
 frente al resto de la liga. Jugadores y entrenadores también pueden darse de alta **sin club**, con una licencia
 individual para sus herramientas propias (seguimiento de equipos y jugadores y, el entrenador, su biblioteca, su
@@ -147,7 +148,8 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   club gestiona el club, no las plantillas**: ve todo lo de ellas, como su cuerpo técnico, pero escribir en una
   plantilla (fichas, códigos, agenda, convocatorias, actas, lesiones, vídeos y su análisis) es solo del cuerpo técnico
   vigente (`Resolvers.SquadForStaffAsync`; al club se le responde 403 `squad.club_read_only`). Lleva los nombramientos,
-  la licencia, la visibilidad de sus plantillas, los pases y su saldo, la taquilla y las notas a los árbitros.
+  la licencia, la visibilidad de sus plantillas, los pases y su saldo, la taquilla y las notas a los árbitros, y consulta
+  la agenda de todos sus equipos junta (`GetClubAgendaHandler`).
 - **Squad** (plantilla): el agregado central y el **límite de privacidad**. Es la plantilla de un equipo en una
   temporada (una por equipo y temporada) y agrega:
   - `SquadStaff`: miembros del cuerpo técnico con su rol (`HeadCoach`, `AssistantCoach`, `Delegate`, `Physio`,
@@ -374,6 +376,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET / POST / PUT | `/api/clubs/me/passes/requests[/{requestId}/approve, /{requestId}/reject]`, `/api/clubs/me/passes/prices[/squads/{squadId}/matches/{matchId}]`, `/api/clubs/me/passes/earnings` | Club: solicitudes recibidas (aprobar genera el pase para quien lo pidió), precios por defecto del acta y del vídeo y el propio de un partido, y ventas |
 | GET / POST | `/api/clubs/me/payouts`, `/api/clubs/me/payouts/account` | Club: saldo, cobros y movimientos; alta de la cuenta de cobro en la pasarela; «Cobrar» (`POST`) todo el saldo |
 | GET / PUT / DELETE | `/api/clubs/me/attendance[/matches/{matchId}]`, `/api/clubs/me/attendance/export` | **Taquilla** (solo la cuenta de club, con su licencia vigente): asistentes, entradas por tipo y precio, recaudación y notas de cada partido; exportar a CSV |
+| GET | `/api/clubs/me/agenda?from=&to=[&teamId=]` | **Agenda del club** (solo la cuenta de club, con su licencia vigente): entrenamientos y partidos de las plantillas de todos sus equipos en la temporada que se ve, cada uno con su equipo y su plantilla; como mucho 120 días |
 | GET | `/api/licensing/plans` | Precios de las licencias (club, técnico e individuales de jugador y de entrenador), la prueba y la pasarela en uso. Público |
 | GET | `/api/licensing/status` | Licencia de la cuenta: la de los clubes de sus equipos, si puede usar sus herramientas propias (`accountLicensed`) y, jugador o entrenador, su licencia individual (`individual`, con `coveredByClub`) |
 | GET / POST / PUT | `/api/licensing/club[/checkout, /renewal, /staff-seats, /renewal/cancel, /renewal/resume]` | **Licencia del club**: contratarla, facturación mensual o anual, licencias de técnico, cancelar o reactivar la renovación |
@@ -481,6 +484,14 @@ precio y las vendidas, recaudación y notas de cada partido ya empezado de los e
 club y con su licencia vigente (403 `attendance.license_required`; lo apuntado se conserva). Se exporta a CSV para
 Excel (punto y coma, coma decimal, UTF-8 con BOM; una fila por tipo de entrada y una de totales; `homeOnly=true`, solo
 los partidos en casa).
+
+### Agenda del club
+
+`GetClubAgendaHandler` junta la agenda de la plantilla de cada equipo del club en la temporada que se está viendo (la
+misma consulta que `GET /api/squads/{id}/agenda`, una vez por plantilla, así el club ve lo mismo que entrando en cada
+una) y marca cada evento con su equipo y su plantilla. Un partido entre dos equipos del club sale una vez por equipo.
+Los equipos sin plantilla abierta salen en `teams` con `squadId` nulo. Solo la cuenta de club y con su licencia vigente
+(403 `club_agenda.license_required`). No incluye la Agenda propia de cada entrenador (sus herramientas personales).
 
 ## Ligas, grupos y proveedor de datos
 

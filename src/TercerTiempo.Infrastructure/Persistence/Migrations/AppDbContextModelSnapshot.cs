@@ -2857,6 +2857,12 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "attendance.license_required",
                             Language = "es",
                             Message = "La taquilla necesita la licencia del club vigente. Lo apuntado se conserva: renueva la licencia para volver a verla, apuntarla y exportarla."
+                        },
+                        new
+                        {
+                            Code = "club_agenda.license_required",
+                            Language = "es",
+                            Message = "La agenda del club necesita la licencia del club vigente. Los entrenamientos y partidos se conservan: renueva la licencia para volver a verlos."
                         });
                 });
 

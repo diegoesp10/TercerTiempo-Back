@@ -421,4 +421,7 @@ public static class ErrorCode
     public const string AttendanceDuplicateTicket = "attendance.duplicate_ticket";
     public const string AttendanceMatchNotStarted = "attendance.match_not_started";
     public const string AttendanceLicenseRequired = "attendance.license_required";
+
+    // Agenda de todo el club
+    public const string ClubAgendaLicenseRequired = "club_agenda.license_required";
 }

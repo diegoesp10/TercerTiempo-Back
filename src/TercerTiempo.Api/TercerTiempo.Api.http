@@ -103,6 +103,10 @@ Content-Type: application/json
 GET {{baseUrl}}/api/clubs/me
 Authorization: Bearer {{token}}
 
+### Club: agenda de todos sus equipos (entrenamientos y partidos de cada plantilla; teamId opcional, como mucho 120 días)
+GET {{baseUrl}}/api/clubs/me/agenda?from=2026-12-01&to=2026-12-31
+Authorization: Bearer {{token}}
+
 ### Club: acortar o prorrogar un nombramiento
 PUT {{baseUrl}}/api/clubs/me/appointments/{{appointmentId}}
 Authorization: Bearer {{token}}

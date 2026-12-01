@@ -15,7 +15,23 @@ internal static class TrainingEndpoints
 
         MapSquad(app);
         MapPlayer(app);
+        MapClub(app);
         return app;
+    }
+
+    private static void MapClub(IEndpointRouteBuilder app)
+    {
+        // La agenda de todo el club: sin la puerta de licencias de una plantilla, porque abarca todas; la licencia del club
+        // la comprueba la consulta.
+        app.MapGet("/api/clubs/me/agenda", (DateOnly from, DateOnly to, Guid? teamId, ITrainingsRepository trainings, CancellationToken ct) =>
+                trainings.ClubAgendaAsync(from, to, teamId, ct))
+            .WithTags("Entrenamientos")
+            .RequireAuthorization()
+            .WithName("GetClubAgenda")
+            .WithSummary("Agenda de todos los equipos del club entre dos fechas (ambas incluidas)")
+            .WithDescription("Solo cuentas de club con la licencia vigente (403 club_agenda.license_required sin ella). Junta la agenda de la plantilla de cada equipo del club (o solo la del equipo teamId) en la temporada que se está viendo: entrenamientos y partidos, cada uno con el equipo y la plantilla de los que es y el mismo detalle que en la agenda de la plantilla. teams dice qué equipos tiene el club y si su plantilla está abierta (sin plantilla no hay agenda). Como mucho 120 días por consulta (422 si se pasa).")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static void MapSquad(IEndpointRouteBuilder app)

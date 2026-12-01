@@ -405,6 +405,7 @@ public static class ErrorCatalog
         (ErrorCode.AttendanceDuplicateTicket, "Hay dos tipos de entrada con el mismo nombre: júntalos en una línea o cámbiale el nombre a uno."),
         (ErrorCode.AttendanceMatchNotStarted, "La taquilla se apunta cuando el partido ya ha empezado, y nunca la de un partido cancelado."),
         (ErrorCode.AttendanceLicenseRequired, "La taquilla necesita la licencia del club vigente. Lo apuntado se conserva: renueva la licencia para volver a verla, apuntarla y exportarla."),
+        (ErrorCode.ClubAgendaLicenseRequired, "La agenda del club necesita la licencia del club vigente. Los entrenamientos y partidos se conservan: renueva la licencia para volver a verlos."),
     ];
 
     private static readonly Dictionary<string, string> Defaults = Spanish.ToDictionary(e => e.Code, e => e.Message);

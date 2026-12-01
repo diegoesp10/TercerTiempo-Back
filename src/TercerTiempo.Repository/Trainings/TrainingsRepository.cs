@@ -109,6 +109,7 @@ public interface ITrainingsRepository
     Task<SquadPlayerDto> PromoteTrialPlayerAsync(Guid squadId, Guid trialPlayerId, PromoteTrialPlayerRequest request, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<SquadAgendaItemDto>> AgendaAsync(Guid squadId, DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+    Task<ClubAgendaDto> ClubAgendaAsync(DateOnly from, DateOnly to, Guid? teamId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CallUpSummaryDto>> ListCallUpsAsync(Guid squadId, CancellationToken cancellationToken = default);
     Task<MatchCallUpDto> GetCallUpAsync(Guid squadId, Guid matchId, CancellationToken cancellationToken = default);
     Task<CallUpStampDto> GetCallUpStampAsync(Guid squadId, Guid matchId, CancellationToken cancellationToken = default);
@@ -147,6 +148,7 @@ internal sealed class TrainingsRepository(
     ICommandHandler<DeleteTrialPlayerCommand, bool> deleteTrialPlayer,
     ICommandHandler<PromoteTrialPlayerCommand, SquadPlayerDto> promoteTrialPlayer,
     IQueryHandler<GetSquadAgendaQuery, IReadOnlyList<SquadAgendaItemDto>> agenda,
+    IQueryHandler<GetClubAgendaQuery, ClubAgendaDto> clubAgenda,
     IQueryHandler<ListSquadCallUpsQuery, IReadOnlyList<CallUpSummaryDto>> listCallUps,
     IQueryHandler<GetSquadGroundsQuery, SquadGroundsDto> grounds,
     IQueryHandler<GetMatchCallUpQuery, MatchCallUpDto> getCallUp,
@@ -220,6 +222,9 @@ internal sealed class TrainingsRepository(
 
     public Task<IReadOnlyList<SquadAgendaItemDto>> AgendaAsync(Guid squadId, DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
         agenda.Handle(new GetSquadAgendaQuery(squadId, from, to), cancellationToken);
+
+    public Task<ClubAgendaDto> ClubAgendaAsync(DateOnly from, DateOnly to, Guid? teamId, CancellationToken cancellationToken = default) =>
+        clubAgenda.Handle(new GetClubAgendaQuery(from, to, teamId), cancellationToken);
 
     public Task<IReadOnlyList<CallUpSummaryDto>> ListCallUpsAsync(Guid squadId, CancellationToken cancellationToken = default) =>
         listCallUps.Handle(new ListSquadCallUpsQuery(squadId), cancellationToken);
