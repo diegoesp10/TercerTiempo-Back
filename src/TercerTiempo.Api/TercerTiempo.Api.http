@@ -448,7 +448,7 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/api/passes/mine
 Authorization: Bearer {{token}}
 
-### Cualquier cuenta: ver qué abre un pase antes de canjearlo
+### Cualquier cuenta: ver qué abre un pase antes de canjearlo (y quién lo da; sentByCoach, solo a la cuenta a la que un técnico se lo mandó)
 GET {{baseUrl}}/api/passes/{{passCode}}
 Authorization: Bearer {{token}}
 

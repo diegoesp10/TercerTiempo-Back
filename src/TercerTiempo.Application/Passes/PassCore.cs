@@ -98,7 +98,9 @@ public sealed record PassPreviewDto(
     [property: Description("Es para otra cuenta (salió de la solicitud de otra persona o se lo mandaron a otra cuenta) o ya lo canjeó otra.")]
     bool ForSomeoneElse,
     [property: Description("El club que lo da tiene activa su cuenta de cobro; sin ella, un pase con precio no se puede canjear todavía.")]
-    bool ClubCanCharge);
+    bool ClubCanCharge,
+    [property: Description("Técnico que se lo mandó a la cuenta que pregunta; null si lo mandó el club (ClubName), salió de una solicitud o el pase no es para ella.")]
+    string? SentByCoach);
 
 public sealed record MyPassDto(
     Guid Id,

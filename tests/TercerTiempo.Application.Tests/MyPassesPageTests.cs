@@ -268,6 +268,25 @@ public class MyPassesPageTests
     }
 
     [Fact]
+    public async Task The_redeem_page_tells_only_the_account_it_was_sent_to_which_coach_sent_it()
+    {
+        var f = new Fixture();
+        var byCoach = await f.Send(f.CoachUser, PassRecipientKind.Club, f.RivalClub.Id);
+        var byClub = await f.Send(f.ClubUser, PassRecipientKind.Coach, f.Scout.Id);
+        var scoutUser = new User(AccountType.Coach, CoachId: f.Scout.Id) { UserId = f.Scout.UserId };
+
+        var forRival = await f.Preview(f.RivalClubUser, byCoach.Code);
+        Assert.Equal(("Iván Prieto", "CD Vallobín", false), (forRival.SentByCoach, forRival.ClubName, forRival.ForSomeoneElse));
+
+        var forAnother = await f.Preview(f.ClubUser, byCoach.Code);
+        Assert.Null(forAnother.SentByCoach);
+        Assert.True(forAnother.ForSomeoneElse);
+
+        Assert.Null((await f.Preview(scoutUser, byClub.Code)).SentByCoach);
+        Assert.Null((await f.Preview(f.RivalClubUser, f.ByCoachPending.Code)).SentByCoach);
+    }
+
+    [Fact]
     public async Task Only_the_account_it_was_sent_to_redeems_it_and_redeeming_closes_its_alert()
     {
         var f = new Fixture();
@@ -487,6 +506,9 @@ public class MyPassesPageTests
 
         public Task<MyPassDto> Redeem(ICurrentUser user, string code) =>
             Build<RedeemPassHandler>(user).Handle(new RedeemPassCommand(code), default);
+
+        public Task<PassPreviewDto> Preview(ICurrentUser user, string code) =>
+            Handle<GetPassByCodeHandler, GetPassByCodeQuery, PassPreviewDto>(user, new GetPassByCodeQuery(code));
 
         public Task<MatchPassesDto> Revoke(ICurrentUser user, Guid passId) =>
             Build<RevokeMatchPassHandler>(user).Handle(new RevokeMatchPassCommand(Squad.Id, Played.Id, passId), default);

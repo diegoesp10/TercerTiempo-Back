@@ -216,6 +216,7 @@ internal sealed class GetPassByCodeHandler(
     IMatchStore matches,
     ITeamStore teams,
     IClubStore clubs,
+    ICoachStore coaches,
     IClubPayoutAccountStore accounts,
     TimeProvider clock) : IQueryHandler<GetPassByCodeQuery, PassPreviewDto>
 {
@@ -233,10 +234,17 @@ internal sealed class GetPassByCodeHandler(
         var mine = pass.RedeemedByUserId == userId;
         var someoneElse = (pass.IsRedeemed && !mine) || (pass.ForUserId is { } intended && intended != userId);
 
+        // Quién se lo mandó, como en «Por canjear», solo a la cuenta a la que se lo mandaron: a cualquier otra que abra
+        // el enlace no se le dice qué técnico reparte pases ni a quién.
+        string? sentByCoach = null;
+        if (pass.ForUserId == userId && pass.RequestId is null && pass.CreatedByCoachId is { } coachId)
+            sentByCoach = (await coaches.GetByIdAsync(coachId, cancellationToken))?.DisplayName ?? "Técnico";
+
         return new PassPreviewDto(
             pass.Code, pass.StatusOn(clock.GetUtcNow()), pass.SquadId, pass.TeamId, teamMap.GetValueOrDefault(pass.TeamId)?.Name ?? "Equipo",
             club?.Name ?? "Club", MatchMapper.ToDto(match, teamMap), pass.IncludesSheet, pass.IncludesVideo, pass.AllowsDownload,
-            pass.PriceCents, pass.Currency, pass.ExpiresAt, mine, someoneElse, await PassSelling.CanChargeAsync(pass.ClubId, accounts, cancellationToken));
+            pass.PriceCents, pass.Currency, pass.ExpiresAt, mine, someoneElse, await PassSelling.CanChargeAsync(pass.ClubId, accounts, cancellationToken),
+            sentByCoach);
     }
 }
 

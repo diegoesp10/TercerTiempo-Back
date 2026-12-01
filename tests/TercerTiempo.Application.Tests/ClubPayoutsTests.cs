@@ -282,7 +282,8 @@ public class ClubPayoutsTests
         public int Charges { get; private set; }
 
         public Task<PassPreviewDto> Preview() =>
-            new GetPassByCodeHandler(_visitor, Passes(), Matches(), Teams(), _f.Clubs, _f.Accounts, _f.Clock).Handle(new GetPassByCodeQuery(Pass.Code), default);
+            new GetPassByCodeHandler(_visitor, Passes(), Matches(), Teams(), _f.Clubs, Stub<ICoachStore>((m, _) => throw new NotSupportedException(m)),
+                _f.Accounts, _f.Clock).Handle(new GetPassByCodeQuery(Pass.Code), default);
 
         public Task<MyPassDto> Redeem() =>
             new RedeemPassHandler(
