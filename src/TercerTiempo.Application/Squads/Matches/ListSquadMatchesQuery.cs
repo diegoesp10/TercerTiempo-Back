@@ -4,6 +4,7 @@ using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Matches;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Matches;
+using TercerTiempo.Domain.OfficialSheets;
 using TercerTiempo.Domain.Performances;
 using TercerTiempo.Domain.Squads;
 using TercerTiempo.Domain.Teams;
@@ -20,6 +21,7 @@ internal sealed class ListSquadMatchesHandler(
     ITeamStore teams,
     IPerformanceStore performances,
     IClubStore clubs,
+    IOfficialSheetStore sheets,
     TimeProvider clock) : IQueryHandler<ListSquadMatchesQuery, IReadOnlyList<SquadMatchDto>>
 {
     public async Task<IReadOnlyList<SquadMatchDto>> Handle(ListSquadMatchesQuery query, CancellationToken cancellationToken)
@@ -35,11 +37,12 @@ internal sealed class ListSquadMatchesHandler(
         var teamMap = (await teams.GetByIdsAsync(teamIds, cancellationToken)).ToDictionary(t => t.Id);
 
         var recorded = await performances.CountBySquadPerMatchAsync(squad.Id, cancellationToken);
+        var provisional = await sheets.GetProvisionalMatchIdsAsync(list.Select(m => m.Id), cancellationToken);
 
         return list
             .OrderBy(m => m.Matchday)
             .ThenBy(m => m.KickoffAt)
-            .Select(m => new SquadMatchDto(MatchMapper.ToDto(m, teamMap), recorded.GetValueOrDefault(m.Id)))
+            .Select(m => new SquadMatchDto(MatchMapper.ToDto(m, teamMap, provisional), recorded.GetValueOrDefault(m.Id)))
             .ToList();
     }
 }

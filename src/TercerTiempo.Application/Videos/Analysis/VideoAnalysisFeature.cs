@@ -91,6 +91,7 @@ internal sealed class VideoAnalysisReader(
         return new MatchVideoAnalysisDto(Enabled, scope.CanManage, parts, online, seen)
         {
             OfficialSheetClosed = sheet is { IsAvailable: true },
+            OfficialSheetProvisional = sheet is { IsProvisional: true },
             Stamp = VideoAnalysisStamp.Of(scope.Videos.Select(v => VideoAnalysisStamp.Row(v, scope.Analyses.GetValueOrDefault(v.Id))), online),
         };
     }

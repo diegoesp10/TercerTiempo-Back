@@ -346,6 +346,28 @@ public class TrainingAlertTests
     }
 
     [Fact]
+    public async Task The_agenda_marks_the_played_match_whose_official_sheet_the_referee_has_not_closed()
+    {
+        var f = new Fixture();
+        var sheet = OfficialMatchSheet.Create(f.Played.Id, "test", "1", null, Now);
+        OfficialSheetData Page(int? home, int? away) => new(null, "CD Vallobín", "Real Titánico", home, away,
+            [new OfficialLineData(MatchSide.Home, 9, "CABAL GONZALEZ, IGNACIO", true, 0, null, 90, 0, 0, 0, 0, false)], []);
+        sheet.Apply(Page(null, null), Now, closed: false);
+        f.Sheets.Add(sheet);
+        var from = DateOnly.FromDateTime(Now.AddDays(-7).DateTime);
+        var to = DateOnly.FromDateTime(Now.AddDays(7).DateTime);
+        async Task<bool?> Mark(Match match) =>
+            (await f.Agenda(f.CoachUser).Handle(new(f.Squad.Id, from, to), default)).Single(i => i.Match?.Id == match.Id).Match!.OfficialSheetProvisional;
+
+        Assert.True(await Mark(f.Played));
+        Assert.False(await Mark(f.Upcoming));
+
+        // En cuanto el árbitro la cierra, la marca se quita.
+        sheet.Apply(Page(2, 1), Now.AddHours(6));
+        Assert.False(await Mark(f.Played));
+    }
+
+    [Fact]
     public async Task The_call_up_that_is_due_is_the_next_match_one_and_it_moves_on_at_kickoff()
     {
         var f = new Fixture();
@@ -823,7 +845,7 @@ public class TrainingAlertTests
         public ResendCallUpHandler Resend(ICurrentUser? user = null) =>
             new(user ?? CoachUser, Squads, Clubs, Matches, Teams, CallUpStore, Grounds, AlertStore, Unit, InjuryStore, Suspensions, Clock);
 
-        public GetSquadAgendaHandler Agenda(ICurrentUser user) => new(user, Squads, Clubs, TrainingStore, Matches, Teams, CallUpStore, InjuryStore, Suspensions, Clock);
+        public GetSquadAgendaHandler Agenda(ICurrentUser user) => new(user, Squads, Clubs, TrainingStore, Matches, Teams, CallUpStore, InjuryStore, Suspensions, SheetStore, Clock);
 
         public PlanTrainingHandler Plan() => new(CoachUser, Squads, Coaches, Clubs, TrainingStore, ExerciseStore, AlertStore, Unit, Clock);
 
@@ -878,6 +900,8 @@ public class TrainingAlertTests
         {
             nameof(IOfficialSheetStore.GetAvailableLinesByMatchIdsAsync) => Task.FromResult<IReadOnlyList<OfficialMatchSheet>>(
                 Sheets.Where(s => ((IEnumerable<Guid>)args![0]!).Contains(s.MatchId)).ToList()),
+            nameof(IOfficialSheetStore.GetProvisionalMatchIdsAsync) => Task.FromResult<IReadOnlySet<Guid>>(
+                Sheets.Where(s => s.IsProvisional && ((IEnumerable<Guid>)args![0]!).Contains(s.MatchId)).Select(s => s.MatchId).ToHashSet()),
             _ => throw new NotSupportedException(method),
         });
 

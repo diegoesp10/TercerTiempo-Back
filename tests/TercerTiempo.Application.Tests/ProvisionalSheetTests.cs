@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Abstractions.OfficialSheets;
+using TercerTiempo.Application.Admin;
 using TercerTiempo.Application.OfficialSheets;
 using TercerTiempo.Application.Referees;
 using TercerTiempo.Domain.Common;
@@ -191,6 +192,67 @@ public class ProvisionalSheetTests
         Assert.Contains(second.Events, e => e.Type == OfficialEventType.Substitution);
         Assert.Contains(second.Home.Bench, l => l.Played);
         Assert.Contains(second.Home.Starters, l => l.MinuteOut is not null);
+    }
+
+    // ------------------------------------------------------------------ la marca «sin cerrar por el árbitro»
+
+    [Fact]
+    public async Task A_provisional_sheet_says_when_it_was_checked_and_from_when_the_app_asks_again()
+    {
+        var (competition, match) = VallobinFresneda();
+
+        var open = await SyncOnce(competition, match, NotClosed, FirstDownload);
+        Assert.Equal(OfficialSheetAvailability.Provisional, open.Status);
+        Assert.Equal(FirstDownload, open.CheckedAt);
+        Assert.Equal(FirstDownload + OfficialSheetRefresh.ProvisionalRecheck, open.NextCheckAt);
+
+        var closed = await SyncOnce(competition, match, Closed, Kickoff.AddDays(1));
+        Assert.Equal(OfficialSheetAvailability.Available, closed.Status);
+        Assert.Null(closed.NextCheckAt);
+    }
+
+    [Fact]
+    public void A_finished_download_is_shown_as_its_sheet_is_now()
+    {
+        // La que sigue sin cerrar sale como tal, aunque al pedirla aún no estuviera publicada.
+        Assert.Equal(SheetDownloadStatus.Provisional, SheetDownloadStatus.Effective(SheetDownloadStatus.Provisional, OfficialSheetStatus.Provisional));
+        Assert.Equal(SheetDownloadStatus.Provisional, SheetDownloadStatus.Effective(SheetDownloadStatus.Missing, OfficialSheetStatus.Provisional));
+        // En cuanto el árbitro la cierra, aunque la complete la pasada en segundo plano, deja de estarlo.
+        Assert.Equal(SheetDownloadStatus.Done, SheetDownloadStatus.Effective(SheetDownloadStatus.Provisional, OfficialSheetStatus.Available));
+        Assert.Equal(SheetDownloadStatus.Done, SheetDownloadStatus.Effective(SheetDownloadStatus.Missing, OfficialSheetStatus.Available));
+        // Lo que espera o se descarga, los errores y lo que no tiene acta guardada, como están.
+        Assert.Equal(SheetDownloadStatus.Pending, SheetDownloadStatus.Effective(SheetDownloadStatus.Pending, OfficialSheetStatus.Provisional));
+        Assert.Equal(SheetDownloadStatus.Downloading, SheetDownloadStatus.Effective(SheetDownloadStatus.Downloading, OfficialSheetStatus.Provisional));
+        Assert.Equal(SheetDownloadStatus.Failed, SheetDownloadStatus.Effective(SheetDownloadStatus.Failed, OfficialSheetStatus.Provisional));
+        Assert.Equal(SheetDownloadStatus.Missing, SheetDownloadStatus.Effective(SheetDownloadStatus.Missing, null));
+    }
+
+    [Fact]
+    public void The_queue_row_changes_its_detail_with_the_sheet()
+    {
+        var row = new SheetDownloadRow(Guid.NewGuid(), SheetDownloadStatus.Provisional, 1, FirstDownload, FirstDownload, FirstDownload, SheetDownloadStatus.ProvisionalDetail, 1);
+
+        var closed = GetLiveDownloadsHandler.Current(row, new OfficialSheetState(row.MatchId, OfficialSheetStatus.Available, FirstDownload.AddHours(6), "asturfutbol"));
+        Assert.Equal(SheetDownloadStatus.Done, closed.Status);
+        Assert.Contains("ha cerrado", closed.Detail);
+
+        var stillOpen = GetLiveDownloadsHandler.Current(row, new OfficialSheetState(row.MatchId, OfficialSheetStatus.Provisional, FirstDownload.AddHours(6), "asturfutbol"));
+        Assert.Same(row, stillOpen);
+
+        var missing = row with { Status = SheetDownloadStatus.Missing, Detail = "La federación aún no la ha publicado" };
+        var published = GetLiveDownloadsHandler.Current(missing, new OfficialSheetState(row.MatchId, OfficialSheetStatus.Provisional, FirstDownload, "asturfutbol"));
+        Assert.Equal((SheetDownloadStatus.Provisional, SheetDownloadStatus.ProvisionalDetail), (published.Status, published.Detail));
+    }
+
+    [Fact]
+    public void A_match_says_whether_its_sheet_is_open_only_where_the_list_looks()
+    {
+        var (_, match) = VallobinFresneda();
+        var teams = new Dictionary<Guid, TercerTiempo.Domain.Teams.Team>();
+
+        Assert.Null(TercerTiempo.Application.Matches.MatchMapper.ToDto(match, teams).OfficialSheetProvisional);
+        Assert.True(TercerTiempo.Application.Matches.MatchMapper.ToDto(match, teams, new HashSet<Guid> { match.Id }).OfficialSheetProvisional);
+        Assert.False(TercerTiempo.Application.Matches.MatchMapper.ToDto(match, teams, new HashSet<Guid>()).OfficialSheetProvisional);
     }
 
     // ------------------------------------------------------------------ resultado del acta

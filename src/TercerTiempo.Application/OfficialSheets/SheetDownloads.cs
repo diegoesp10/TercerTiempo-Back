@@ -13,9 +13,22 @@ public static class SheetDownloadStatus
     public const string Downloading = "downloading";
     // Guardada con alineaciones.
     public const string Done = "done";
+    // Guardadas las alineaciones, pero el árbitro aún no ha cerrado el acta: la app la vuelve a pedir cada 6 horas.
+    public const string Provisional = "provisional";
+    public const string ProvisionalDetail = "Alineaciones guardadas, pero el árbitro aún no ha cerrado el acta";
     // La federación aún no la tiene (o el partido no aparece): se volverá a mirar en la pasada diaria.
     public const string Missing = "missing";
     public const string Failed = "failed";
+
+    // Lo que se enseña de una fila terminada según cómo está ahora su acta guardada: la sin cerrar sale como tal (aunque
+    // se pidiera cuando aún no estaba publicada) y deja de estarlo en cuanto el árbitro la cierra, aunque la haya
+    // completado la pasada en segundo plano y no esta cola. Un error se queda como error.
+    public static string Effective(string status, OfficialSheetStatus? sheet) => status switch
+    {
+        Done or Missing or Provisional when sheet == OfficialSheetStatus.Provisional => Provisional,
+        Missing or Provisional when sheet == OfficialSheetStatus.Available => Done,
+        _ => status,
+    };
 }
 
 public sealed record SheetDownloadRow(

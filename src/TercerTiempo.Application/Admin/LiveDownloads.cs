@@ -6,6 +6,7 @@ using TercerTiempo.Application.Sync;
 using TercerTiempo.Application.Teams;
 using TercerTiempo.Domain.Competitions;
 using TercerTiempo.Domain.Matches;
+using TercerTiempo.Domain.OfficialSheets;
 using TercerTiempo.Domain.Teams;
 
 namespace TercerTiempo.Application.Admin;
@@ -40,10 +41,13 @@ public sealed record SheetQueueDto(
     int RequestsNeeded,
     [property: Description("Cuándo terminaría la cola al ritmo que permiten los límites de la federación (aproximado).")]
     DateTimeOffset? EstimatedFinishAt,
-    IReadOnlyList<SheetQueueItemDto> Items);
+    IReadOnlyList<SheetQueueItemDto> Items,
+    [property: Description("Actas guardadas que el árbitro aún no ha cerrado (estado provisional): la app las vuelve a pedir hasta que se cierran.")]
+    int Provisional = 0);
 
 public sealed record SheetQueueItemDto(
     Guid MatchId,
+    [property: Description("pending, downloading, done, provisional (guardada sin cerrar por el árbitro), missing o failed; las terminadas, según cómo está ahora el acta guardada.")]
     string Status,
     string Competition,
     int Matchday,
@@ -56,7 +60,11 @@ public sealed record SheetQueueItemDto(
     int Attempts,
     DateTimeOffset RequestedAt,
     DateTimeOffset? StartedAt,
-    DateTimeOffset? FinishedAt);
+    DateTimeOffset? FinishedAt,
+    [property: Description("Solo en provisional: la última vez que se pidió el acta a la federación.")]
+    DateTimeOffset? SheetCheckedAt = null,
+    [property: Description("Solo en provisional: desde cuándo toca volver a pedirla (última consulta + 6 h).")]
+    DateTimeOffset? SheetNextCheckAt = null);
 
 public sealed record GetLiveDownloadsQuery : IQuery<LiveDownloadsDto>;
 
@@ -68,6 +76,7 @@ internal sealed class GetLiveDownloadsHandler(
     ICompetitionStore competitions,
     IOfficialSheetQueue queue,
     IJobsMonitor monitor,
+    IOfficialSheetStore sheetStore,
     TimeProvider clock) : IQueryHandler<GetLiveDownloadsQuery, LiveDownloadsDto>
 {
     private const string Federation = "asturfutbol";
@@ -77,7 +86,11 @@ internal sealed class GetLiveDownloadsHandler(
     public async Task<LiveDownloadsDto> Handle(GetLiveDownloadsQuery query, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var rows = await downloads.GetAllAsync(cancellationToken);
+        // Cada fila terminada, con el estado de su acta tal como está ahora (la sin cerrar puede haberse cerrado en la
+        // pasada en segundo plano, fuera de esta cola).
+        var stored = await downloads.GetAllAsync(cancellationToken);
+        var states = (await sheetStore.GetStoredStatesAsync(stored.Select(r => r.MatchId), cancellationToken)).ToDictionary(s => s.MatchId);
+        var rows = stored.Select(r => Current(r, states.GetValueOrDefault(r.MatchId))).ToList();
 
         var shown = rows
             .OrderBy(r => r.Status switch { SheetDownloadStatus.Downloading => 0, SheetDownloadStatus.Pending => 1, _ => 2 })
@@ -102,10 +115,12 @@ internal sealed class GetLiveDownloadsHandler(
             .Select(r =>
             {
                 var match = byId[r.MatchId];
+                var open = r.Status == SheetDownloadStatus.Provisional && states.TryGetValue(r.MatchId, out var sheet) ? sheet : null;
                 return new SheetQueueItemDto(
                     match.Id, r.Status, competitionBySeason.GetValueOrDefault(match.SeasonId, "Liga"), match.Matchday, match.KickoffAt,
                     Ref(match.HomeTeamId), Ref(match.AwayTeamId), match.Score?.Home, match.Score?.Away,
-                    r.Detail, r.Attempts, r.RequestedAt, r.StartedAt, r.FinishedAt);
+                    r.Detail, r.Attempts, r.RequestedAt, r.StartedAt, r.FinishedAt,
+                    open?.CheckedAt, open is null ? null : OfficialSheetMapper.NextCheck(open.CheckedAt));
             })
             .ToList();
 
@@ -144,9 +159,25 @@ internal sealed class GetLiveDownloadsHandler(
             source?.MaxPerBurst,
             needed,
             estimated,
-            items);
+            items,
+            rows.Count(r => r.Status == SheetDownloadStatus.Provisional));
 
         return new LiveDownloadsDto(progress.Live(), sheets, now, await monitor.LiveAsync(cancellationToken));
+    }
+
+    // La fila con el estado que toca enseñar; si cambia por el acta guardada, también su detalle (el de la descarga ya no
+    // vale).
+    internal static SheetDownloadRow Current(SheetDownloadRow row, OfficialSheetState? sheet)
+    {
+        var status = SheetDownloadStatus.Effective(row.Status, sheet?.Status);
+        if (status == row.Status) return row;
+        return row with
+        {
+            Status = status,
+            Detail = status == SheetDownloadStatus.Provisional ? SheetDownloadStatus.ProvisionalDetail
+                : row.Status == SheetDownloadStatus.Provisional ? "El árbitro ha cerrado el acta: guardada con sus goles, cambios y tarjetas"
+                : "Guardada después, en la pasada en segundo plano",
+        };
     }
 
     // Recorre las horas que vienen gastando lo que permiten los topes por hora y por día (en UTC, como los contadores).

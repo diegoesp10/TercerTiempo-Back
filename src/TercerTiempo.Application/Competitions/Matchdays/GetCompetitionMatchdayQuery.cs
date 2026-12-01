@@ -3,6 +3,7 @@ using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Matches;
 using TercerTiempo.Domain.Competitions;
 using TercerTiempo.Domain.Matches;
+using TercerTiempo.Domain.OfficialSheets;
 using TercerTiempo.Domain.Teams;
 using TercerTiempo.Domain.Common.Errors;
 
@@ -36,6 +37,7 @@ internal sealed class GetCompetitionMatchdayHandler(
     ITeamStore teams,
     Seasons.ISeasonContext seasons,
     PublicDataCache cache,
+    IOfficialSheetStore sheets,
     TimeProvider clock) : IQueryHandler<GetCompetitionMatchdayQuery, CompetitionMatchdayDto>
 {
     // Los partidos de la temporada y sus equipos, de solo lectura: la jornada en curso se calcula en cada petición.
@@ -74,6 +76,8 @@ internal sealed class GetCompetitionMatchdayHandler(
             .ToList();
 
         var teamMap = seasonMatches.Teams;
+        // Fuera de la caché: un acta pasa de sin cerrar a cerrada sin que cambien los partidos.
+        var provisional = await sheets.GetProvisionalMatchIdsAsync(selected.Select(m => m.Id), cancellationToken);
 
         return new CompetitionMatchdayDto(
             competition.Id,
@@ -82,7 +86,7 @@ internal sealed class GetCompetitionMatchdayHandler(
             matchday,
             current,
             summaries,
-            selected.Select(m => MatchMapper.ToDto(m, teamMap)).ToList(),
+            selected.Select(m => MatchMapper.ToDto(m, teamMap, provisional)).ToList(),
             null);
     }
 }

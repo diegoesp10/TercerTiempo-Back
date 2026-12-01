@@ -20,7 +20,9 @@ public sealed record MatchDto(
     TeamRefDto AwayTeam,
     int? HomeGoals,
     int? AwayGoals,
-    string? Venue);
+    string? Venue,
+    [property: System.ComponentModel.Description("Solo en las listas de partidos (jornada de la liga, partidos del equipo y de la plantilla), en la agenda y en el acta interna: true si el acta oficial ya está publicada pero el árbitro aún no la ha cerrado (sin goles, cambios ni tarjetas); null donde no se mira.")]
+    bool? OfficialSheetProvisional = null);
 
 public sealed record MatchDetailDto(
     MatchDto Match,
@@ -67,10 +69,12 @@ public sealed record MatchSheetAccessDto(
 
 internal static class MatchMapper
 {
-    public static MatchDto ToDto(Match match, IReadOnlyDictionary<Guid, Team> teams) =>
+    // provisionalSheets: los partidos de la lista con el acta sin cerrar por el árbitro; sin ella no se dice nada (null).
+    public static MatchDto ToDto(Match match, IReadOnlyDictionary<Guid, Team> teams, IReadOnlySet<Guid>? provisionalSheets = null) =>
         new(match.Id, match.SeasonId, match.Matchday, match.KickoffAt, match.Status,
             Ref(match.HomeTeamId, teams), Ref(match.AwayTeamId, teams),
-            match.Score?.Home, match.Score?.Away, match.Venue);
+            match.Score?.Home, match.Score?.Away, match.Venue,
+            provisionalSheets?.Contains(match.Id));
 
     public static TeamRefDto Ref(Guid teamId, IReadOnlyDictionary<Guid, Team> teams) =>
         teams.TryGetValue(teamId, out var team)

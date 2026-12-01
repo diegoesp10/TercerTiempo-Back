@@ -37,7 +37,9 @@ public sealed record OfficialSheetDto(
     string? Message,
     OfficialTeamSheetDto? Home,
     OfficialTeamSheetDto? Away,
-    IReadOnlyList<OfficialEventDto> Events);
+    IReadOnlyList<OfficialEventDto> Events,
+    [property: Description("Solo con el acta sin cerrar por el árbitro (Provisional): desde cuándo toca volver a mirarla (CheckedAt + 6 h). La app la vuelve a pedir sola hasta que el árbitro la cierra; null en los demás estados.")]
+    DateTimeOffset? NextCheckAt = null);
 
 public sealed record SheetRefereesDto(
     [property: Description("true: lo que ha designado la federación para un partido por jugar (puede cambiar hasta el día del partido); false: quien lo pitó.")]
@@ -180,7 +182,11 @@ internal static class OfficialSheetMapper
             Shows(sheet, status) ? ToTeamDto(sheet, MatchSide.Away, awayTeamId) : null,
             sheet.Events.OrderBy(e => e.Order)
                 .Select(e => new OfficialEventDto(e.Side, e.Type, e.Minute, e.ExtraMinute, e.PlayerName, e.RelatedPlayerName))
-                .ToList());
+                .ToList(),
+            sheet.IsProvisional && status == OfficialSheetAvailability.Provisional ? NextCheck(sheet.CheckedAt) : null);
+
+    // Cuándo vuelve a tocar pedir un acta sin cerrar (la misma cuenta que OfficialSheetRefresh.IsDue).
+    public static DateTimeOffset NextCheck(DateTimeOffset checkedAt) => checkedAt + OfficialSheetRefresh.ProvisionalRecheck;
 
     // El árbitro que trae el acta; quien la lee completa después con el equipo arbitral entero si ya se ha leído.
     private static SheetRefereesDto? RefereeOf(OfficialMatchSheet sheet) =>

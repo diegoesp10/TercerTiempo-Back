@@ -192,7 +192,8 @@ Authorization: Bearer {{token}}
 ### Ligas disponibles (nivel, categoría, grupo y temporada)
 GET {{baseUrl}}/api/competitions
 
-### Jornada en curso (o la próxima) de una liga
+### Jornada en curso (o la próxima) de una liga; officialSheetProvisional = true en el partido cuya acta oficial está
+### publicada pero sin cerrar por el árbitro
 GET {{baseUrl}}/api/competitions/{{competitionId}}/matchdays/current
 
 ### Una jornada concreta
@@ -267,7 +268,8 @@ Content-Type: application/json
 GET {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/sheet/comparison
 Authorization: Bearer {{token}}
 
-### Acta oficial de un partido (pública)
+### Acta oficial de un partido (pública); con status Provisional (sin cerrar por el árbitro), nextCheckAt dice desde
+### cuándo se vuelve a pedir (la última consulta, checkedAt, + 6 h)
 GET {{baseUrl}}/api/matches/{{matchId}}/official-sheet
 
 ### Servicio de vídeo: subir el vídeo del partido de una vez (multipart, campo file; parte Full por defecto). La app sube

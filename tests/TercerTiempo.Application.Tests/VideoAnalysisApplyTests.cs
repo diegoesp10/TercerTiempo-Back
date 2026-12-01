@@ -430,6 +430,7 @@ public class VideoAnalysisApplyTests
         var empty = await f.GetSheet(f.StaffUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
         Assert.All(empty.Entries, e => Assert.Null(e.Official));
         Assert.Null(empty.OfficialUnmatched);
+        Assert.False(empty.Match.OfficialSheetProvisional);
 
         // Pelayo vio dos amarillas (la roja va con ellas) y marcó de penalti; Manu entró en el 88 y no tiene ficha; el
         // suplente que no salió no tiene línea y lo del rival no es nuestro.
@@ -449,17 +450,21 @@ public class VideoAnalysisApplyTests
         Assert.Equal(new MatchSheetOfficialLineDto(true, 90, 0, 0, false), sheet.Entries.Single(e => e.Player.Id == nel.Id).Official);
         var manu = Assert.Single(sheet.OfficialUnmatched!);
         Assert.Equal(new OfficialUnmatchedPlayerDto("GONZALEZ, MANU", 15, false, 1, 1), manu);
+        Assert.False(sheet.Match.OfficialSheetProvisional);
 
         // El club la lee, pero no la escribe: no se le da para precargar.
         var club = await f.GetSheet(f.ClubUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
         Assert.All(club.Entries, e => Assert.Null(e.Official));
         Assert.Null(club.OfficialUnmatched);
 
-        // Un acta sin cerrar no vale: le pueden faltar los cambios, los goles y las tarjetas.
+        // Un acta sin cerrar no vale: le pueden faltar los cambios, los goles y las tarjetas. La página dice que el árbitro
+        // aún no la ha cerrado, a quien la escribe y a quien la lee.
         f.Sheet = ClosedSheet(f, closed: false);
         var provisional = await f.GetSheet(f.StaffUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default);
         Assert.All(provisional.Entries, e => Assert.Null(e.Official));
         Assert.Null(provisional.OfficialUnmatched);
+        Assert.True(provisional.Match.OfficialSheetProvisional);
+        Assert.True((await f.GetSheet(f.ClubUser).Handle(new GetMatchSheetQuery(f.Squad.Id, f.Played.Id), default)).Match.OfficialSheetProvisional);
     }
 
     private static MatchSheetEntryInput PlayedLine(Guid squadPlayerId) =>

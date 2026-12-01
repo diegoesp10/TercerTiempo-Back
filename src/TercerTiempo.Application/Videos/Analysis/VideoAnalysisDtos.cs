@@ -43,6 +43,9 @@ public sealed record MatchVideoAnalysisDto(
     [Description("El acta oficial del partido está cerrada: al volcar, los minutos (por descarte), la titularidad, los goles y las tarjetas salen de ella.")]
     public bool OfficialSheetClosed { get; init; }
 
+    [Description("El acta oficial ya está publicada pero el árbitro aún no la ha cerrado: hasta que la cierre no se puede completar con ella.")]
+    public bool OfficialSheetProvisional { get; init; }
+
     [Description("Huella de lo que se ve: mientras GET …/video-analysis/stamp devuelva la misma, no hace falta volver a pedir el análisis.")]
     public string Stamp { get; init; } = "";
 }

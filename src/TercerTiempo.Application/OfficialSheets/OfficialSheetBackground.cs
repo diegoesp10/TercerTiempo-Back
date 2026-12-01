@@ -195,8 +195,8 @@ internal sealed class GetOfficialSheetHandler(
 public sealed record PlanOfficialSheetSyncCommand(int Max) : ICommand<IReadOnlyList<PlannedSheet>>;
 
 // FederationAllowed: el partido es de un equipo con plantilla en la app y, si las otras webs no tienen el acta, se
-// puede pedir a la federación.
-public sealed record PlannedSheet(Guid MatchId, bool FederationAllowed);
+// puede pedir a la federación. WasProvisional: lo guardado era un acta sin cerrar por el árbitro.
+public sealed record PlannedSheet(Guid MatchId, bool FederationAllowed, bool WasProvisional = false);
 
 // Planificar solo lee SQL: partidos jugados sin acta o pendientes desde hace al menos un día. Primero los de equipos
 // con plantilla en la app y después todos los demás, de los más recientes a los más antiguos. Los demás solo se buscan
@@ -249,7 +249,8 @@ internal sealed class PlanOfficialSheetSyncHandler(
             .OrderByDescending(d => d.Ours)
             .ThenByDescending(d => d.Match.KickoffAt)
             .Take(command.Max)
-            .Select(d => new PlannedSheet(d.Match.Id, d.Ours))
+            .Select(d => new PlannedSheet(d.Match.Id, d.Ours,
+                stored.TryGetValue(d.Match.Id, out var sheet) && sheet.Status == OfficialSheetStatus.Provisional))
             .ToList();
     }
 }

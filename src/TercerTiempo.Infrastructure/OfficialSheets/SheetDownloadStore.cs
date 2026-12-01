@@ -34,7 +34,7 @@ internal sealed class SheetDownloadConfiguration : IEntityTypeConfiguration<Shee
 
 internal sealed class SheetDownloadStore(AppDbContext db) : ISheetDownloadStore
 {
-    private static readonly string[] Finished = [SheetDownloadStatus.Done, SheetDownloadStatus.Missing, SheetDownloadStatus.Failed];
+    private static readonly string[] Finished = [SheetDownloadStatus.Done, SheetDownloadStatus.Provisional, SheetDownloadStatus.Missing, SheetDownloadStatus.Failed];
 
     public async Task<int> RequestAsync(IReadOnlyList<Guid> matchIds, DateTimeOffset now, CancellationToken cancellationToken)
     {

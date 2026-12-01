@@ -46,7 +46,7 @@ public sealed record GetSquadAgendaQuery(Guid SquadId, DateOnly From, DateOnly T
 
 internal sealed class GetSquadAgendaHandler(
     ICurrentUser currentUser, ISquadStore squads, IClubStore clubs, ITrainingStore trainings, IMatchStore matches, ITeamStore teams, ICallUpStore callUps,
-    IInjuryStore injuries, SuspensionReader suspensions, TimeProvider clock)
+    IInjuryStore injuries, SuspensionReader suspensions, Domain.OfficialSheets.IOfficialSheetStore sheets, TimeProvider clock)
     : IQueryHandler<GetSquadAgendaQuery, IReadOnlyList<SquadAgendaItemDto>>
 {
     // Lo mismo que da el frontal por jugado a un partido sin resultado: tres horas desde el saque.
@@ -85,10 +85,12 @@ internal sealed class GetSquadAgendaHandler(
             var sanctions = inRange.Any(m => !IsPlayed(m, now)) ? await suspensions.LoadAsync(squad, season, cancellationToken) : SuspensionCalendar.Empty;
             // El próximo se busca en toda la temporada: en una semana sin él, ninguno del intervalo lo es.
             var next = CallUps.NextToCallUp(season, now);
+            // Las actas sin cerrar por el árbitro, solo de los partidos que ya han empezado.
+            var provisional = await sheets.GetProvisionalMatchIdsAsync(inRange.Where(m => m.KickoffAt <= now).Select(m => m.Id), cancellationToken);
             items.AddRange(inRange.Select(m =>
             {
                 var done = IsPlayed(m, now);
-                return new SquadAgendaItemDto(SquadEventKind.Match, m.KickoffAt, done, null, MatchMapper.ToDto(m, teamMap), byMatch.GetValueOrDefault(m.Id),
+                return new SquadAgendaItemDto(SquadEventKind.Match, m.KickoffAt, done, null, MatchMapper.ToDto(m, teamMap, provisional), byMatch.GetValueOrDefault(m.Id),
                     done ? null : Unavailable(squad, m, sanctions, injuryView), next?.Id == m.Id);
             }));
         }

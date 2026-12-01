@@ -49,6 +49,18 @@ internal sealed class OfficialSheetStore(AppDbContext db, IOptions<PublicSheetOp
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> GetProvisionalMatchIdsAsync(IEnumerable<Guid> matchIds, CancellationToken cancellationToken = default)
+    {
+        var list = matchIds.Distinct().ToList();
+        if (list.Count == 0) return new HashSet<Guid>();
+
+        var found = await db.OfficialSheets.AsNoTracking()
+            .Where(s => list.Contains(s.MatchId) && s.Status == OfficialSheetStatus.Provisional)
+            .Select(s => new { s.MatchId, s.Provider })
+            .ToListAsync(cancellationToken);
+        return found.Where(s => options.Value.Allows(s.Provider)).Select(s => s.MatchId).ToHashSet();
+    }
+
     public async Task<IReadOnlyList<OfficialMatchSheet>> GetWithoutStaffAsync(string provider, int take, CancellationToken cancellationToken = default) =>
         await db.OfficialSheets
             .IgnoreAutoIncludes()

@@ -8,6 +8,10 @@ using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Abstractions.OfficialSheets;
 using TercerTiempo.Application.Jobs;
 using TercerTiempo.Application.OfficialSheets;
+using TercerTiempo.Application.Sync;
+using TercerTiempo.Application.Teams;
+using TercerTiempo.Domain.Matches;
+using TercerTiempo.Domain.Teams;
 using TercerTiempo.Infrastructure.Jobs;
 using TercerTiempo.Infrastructure.OfficialSheets.Asturfutbol;
 using TercerTiempo.Infrastructure.Persistence;
@@ -275,9 +279,10 @@ internal sealed class OfficialSheetSyncWorker(
             return (SheetDownloadStatus.Missing, "Ya se comprobó hace menos de un día y aún no estaba publicada");
         if (sheet.Status == OfficialSheetAvailability.Pending && sheet.Message?.StartsWith("No se ha podido", StringComparison.Ordinal) == true)
             return (SheetDownloadStatus.Failed, sheet.Message);
-        // Sin cerrar cuenta como «aún sin acta»: una nueva petición de la administración la vuelve a poner en cola.
+        // Sin cerrar: las alineaciones ya están, y se vuelve a pedir sola cada 6 horas hasta que el árbitro la cierra (una
+        // nueva petición de la administración también la vuelve a poner en cola).
         if (sheet.Status == OfficialSheetAvailability.Provisional)
-            return (SheetDownloadStatus.Missing, "Alineaciones guardadas, pero el árbitro aún no ha cerrado el acta; se volverá a mirar en unas horas");
+            return (SheetDownloadStatus.Provisional, SheetDownloadStatus.ProvisionalDetail);
         if (sheet.Status != OfficialSheetAvailability.Available)
             return (SheetDownloadStatus.Missing, sheet.Message ?? "La federación aún no la ha publicado");
 
@@ -332,6 +337,8 @@ internal sealed class OfficialSheetSyncWorker(
         logger.LogInformation("Actas oficiales: {Count} por descargar o refrescar en segundo plano", due.Count);
 
         var done = 0;
+        var open = 0;
+        var closed = 0;
         var errors = new List<string>();
         foreach (var item in due)
         {
@@ -339,27 +346,41 @@ internal sealed class OfficialSheetSyncWorker(
             await DrainQueueAsync(cancellationToken);
             if (queue.IsQueued(item.MatchId)) continue;
             progress.Step(JobNames.OfficialSheets, "Actas que faltan o toca refrescar", done, due.Count);
-            if (await SyncAsync(item.MatchId, cancellationToken, item.FederationAllowed) is { } error)
+            var (sheet, error) = await SyncAsync(item.MatchId, cancellationToken, item.FederationAllowed);
+            if (error is not null)
             {
                 errors.Add(error);
                 progress.Event(JobNames.OfficialSheets, error, JobEventTone.Warning, matchId: item.MatchId);
+            }
+            else if (sheet?.Status == OfficialSheetAvailability.Provisional)
+            {
+                // Que se vea en el panel cada acta que el árbitro aún no ha cerrado y cada una que acaba de cerrar.
+                open++;
+                await ReportAsync(item.MatchId, "Sin cerrar por el árbitro: alineaciones guardadas; se vuelve a pedir en 6 horas", JobEventTone.Warning, cancellationToken);
+            }
+            else if (item.WasProvisional && sheet?.Status == OfficialSheetAvailability.Available)
+            {
+                closed++;
+                await ReportAsync(item.MatchId, "El árbitro ha cerrado el acta: guardada con sus goles, cambios y tarjetas", JobEventTone.Success, cancellationToken);
             }
             done++;
         }
         progress.Step(JobNames.OfficialSheets, null, done, due.Count);
 
         logger.LogInformation("Actas oficiales: pasada terminada, {Done} partidos consultados", done);
-        return new JobOutcome($"{due.Count} actas pendientes, {done} partidos consultados, {done - errors.Count} sin error", errors);
+        var summary = $"{due.Count} actas pendientes, {done} partidos consultados, {done - errors.Count} sin error";
+        if (open > 0) summary += $", {open} sin cerrar por el árbitro";
+        if (closed > 0) summary += closed == 1 ? ", 1 cerrada por el árbitro" : $", {closed} cerradas por el árbitro";
+        return new JobOutcome(summary, errors);
     }
 
-    private async Task<string?> SyncAsync(Guid matchId, CancellationToken cancellationToken, bool federationAllowed = true)
+    private async Task<(OfficialSheetDto? Sheet, string? Error)> SyncAsync(Guid matchId, CancellationToken cancellationToken, bool federationAllowed = true)
     {
         using var scope = scopeFactory.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredService<ICommandHandler<SyncOfficialSheetCommand, OfficialSheetDto>>();
         try
         {
-            await handler.Handle(new SyncOfficialSheetCommand(matchId, Background: true, FederationAllowed: federationAllowed), cancellationToken);
-            return null;
+            return (await handler.Handle(new SyncOfficialSheetCommand(matchId, Background: true, FederationAllowed: federationAllowed), cancellationToken), null);
         }
         catch (ProviderThrottledException)
         {
@@ -368,7 +389,26 @@ internal sealed class OfficialSheetSyncWorker(
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "No se pudo descargar el acta del partido {MatchId}", matchId);
-            return $"Partido {matchId}: {ex.Message}";
+            return (null, $"Partido {matchId}: {ex.Message}");
         }
+    }
+
+    // Un suceso del trabajo con los dos equipos del partido (en el panel, con sus escudos y el enlace al partido).
+    private async Task ReportAsync(Guid matchId, string text, string tone, CancellationToken cancellationToken)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var match = await scope.ServiceProvider.GetRequiredService<IMatchStore>().GetByIdAsync(matchId, cancellationToken);
+        if (match is null)
+        {
+            progress.Event(JobNames.OfficialSheets, text, tone, matchId: matchId);
+            return;
+        }
+
+        var teams = (await scope.ServiceProvider.GetRequiredService<ITeamStore>().GetByIdsAsync([match.HomeTeamId, match.AwayTeamId], cancellationToken))
+            .ToDictionary(t => t.Id);
+        SyncTeamRefDto Ref(Guid id) => teams.TryGetValue(id, out var team)
+            ? new SyncTeamRefDto(team.Id, team.Name, team.CrestLink())
+            : new SyncTeamRefDto(id, "Equipo", null);
+        progress.Event(JobNames.OfficialSheets, text, tone, Ref(match.HomeTeamId), Ref(match.AwayTeamId), matchId);
     }
 }

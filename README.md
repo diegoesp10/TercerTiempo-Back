@@ -360,7 +360,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/teams/{id}/roster/{entryId}`, `…/roster/{entryId}/photo` | Ficha de un jugador de la plantilla publicada con sus partidos según las actas oficiales (el perfil completo, solo para su club y su plantilla o si es público) y la foto que le puso el club |
 | GET | `/api/teams/{id}/crest` | Escudo guardado; `crestUrl` apunta aquí cuando existe y, con `size`, da una miniatura PNG de 64, 128 o 192 px. Público |
 | GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
-| GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Provisional` / `Fetching` / `Unavailable`); público |
+| GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Provisional` / `Fetching` / `Unavailable`); con `Provisional` (sin cerrar por el árbitro), `nextCheckAt`: desde cuándo se vuelve a pedir; público |
 | GET | `/api/matches/{id}/videos`, `/api/matches/{id}/videos/progress?id=` | Vídeos del partido con el acceso del usuario a cada uno y su estado de compresión (`status`, `progress`, tamaño original) / solo el estado y el avance de unos vídeos, en una consulta |
 | — | `/media/squads/{id}/matches/{matchId}/video/uploads`, `/media/squads/{id}/video-uploads/{uploadId}/…`, `/media/videos/{id}/ticket`, `/media/videos/{id}/stream?ticket=`, `/media/videos/{id}/download-ticket`, `/media/videos/{id}/download?ticket=`, `DELETE /media/videos/{id}` | **Servicio de vídeo** (otro proceso, mismo token): subida por trozos, tickets, reproducción y descarga por rangos (206) y borrado. Ver *Vídeos de partido* |
 | GET | `/api/league/table?competitionId=` | Clasificación de una liga (sin parámetro, la de la plantilla del usuario) |
@@ -389,7 +389,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/admin/jobs/{job}/run` | Lanzar ya un trabajo con horario (409 si está en marcha, desactivado o es externo, o si es de los que descargan y el bloqueo de los datos reales lo tiene otro entorno); con la federación en pausa, las actas quedan pedidas para cuando acabe (`pause` en la respuesta) |
 | PUT | `/api/admin/jobs/runs/review` | Errores de unas ejecuciones (hasta 200) vistos (`seen`), solucionados (`solved`) u otra vez pendientes (`null`); dejan de salir en ámbar en /jobs |
 | DELETE | `/api/admin/jobs/runs/{runId}` | Borrar una ejecución del historial (409 si sigue en marcha); sus llamadas siguen en el registro |
-| GET | `/api/admin/live-downloads` | En directo: todos los trabajos con su avance y lo último que han tocado, la sincronización de las ligas y la cola de actas |
+| GET | `/api/admin/live-downloads` | En directo: todos los trabajos con su avance y lo último que han tocado, la sincronización de las ligas y la cola de actas (cada fila terminada, como está ahora su acta: `provisional` si el árbitro aún no la ha cerrado, con la última consulta y la próxima) |
 | GET | `/api/admin/presence?q=` | Gente en sesión: las cuentas con la web abierta en los últimos 30 minutos (nombre, email, equipos, página, dispositivo, en línea o inactivo), con búsqueda |
 | POST/DELETE | `/api/presence` | Latido de la sesión (la web lo manda cada minuto con la página en la que está; devuelve la huella de los avisos para que la campanita solo los pida si cambian) y fin de la sesión al salir; vive en memoria, no se guarda. Sin una sesión de cuenta que valga, 204 |
 | GET/PUT | `/api/admin/football-sync` | Qué descarga la sincronización automática de las ligas (jornada en curso o temporada) |
@@ -721,6 +721,18 @@ se le pide deprisa. Particularidades:
   worker planifica leyendo SQL cada 60 minutos, con lotes de hasta 60 partidos, y descarga progresivamente dentro del
   presupuesto de cada web. `Unavailable` indica que no se localiza el partido (liga sin correspondencia, nombres muy
   distintos).
+- **Acta sin cerrar a la vista**: mientras el árbitro no la cierra, la API lo dice allí donde sale el acta o su
+  resultado, para que la app lo marque («Acta sin cerrar por el árbitro») y la marca se quite sola al cerrarse.
+  `GET /api/matches/{id}/official-sheet` trae con `Provisional` `nextCheckAt` (última consulta + 6 h,
+  `OfficialSheetMapper.NextCheck`); los `MatchDto` de la jornada de la liga, de los partidos del equipo y de la
+  plantilla, de la agenda (solo los ya empezados) y del acta interna traen `officialSheetProvisional`
+  (`IOfficialSheetStore.GetProvisionalMatchIdsAsync`, sin cargar las actas; `null` donde no se mira), y el análisis del
+  vídeo, `officialSheetProvisional`. En «Descargas en directo» la fila terminada sale como está ahora su acta
+  (`SheetDownloadStatus.Effective`): `provisional` («Sin cerrar», con `sheetCheckedAt` y `sheetNextCheckAt`) aunque se
+  descargara como `done`, y `done` en cuanto se cierra; la pasada en segundo plano deja en su registro cada acta que el
+  árbitro aún no ha cerrado y cada una que acaba de cerrar, y lo cuenta en el resumen de la ejecución. La vuelta cada
+  6 horas es automática en los partidos de equipos con plantilla; en los demás, al abrir el partido con sesión cuando
+  ya toca, o con la cola semanal.
 - Comparador (`CompareMatchSheetCommand`, `SheetMatcher`): cada línea oficial del equipo de la plantilla se empareja
   con una ficha por las palabras del nombre (sin orden ni tildes) y, en caso de duda, por el dorsal; se comparan
   presencia, titularidad, minutos, goles y tarjetas (el acta oficial no recoge asistencias, tiros ni paradas) y se

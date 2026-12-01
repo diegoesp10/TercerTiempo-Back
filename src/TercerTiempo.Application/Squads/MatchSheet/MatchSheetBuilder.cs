@@ -87,7 +87,9 @@ internal static class MatchSheetBuilder
         // partidos del equipo; sin ellos, como tras guardar un acta, no se mira).
         var callUpDue = isStaff && season is not null && callUp is not { IsPublished: true } && CallUps.NextToCallUp(season, clock.GetUtcNow())?.Id == match.Id;
 
-        return new MatchSheetDto(summary, matchDto, canEdit, entries, team is null ? null : TeamStats.TeamMatchStatsMapper.ToDto(team), called.Count > 0,
+        // Con el acta oficial publicada pero sin cerrar por el árbitro, la página lo dice: todavía no se precarga con ella.
+        return new MatchSheetDto(summary, matchDto with { OfficialSheetProvisional = official is { IsProvisional: true } }, canEdit, entries,
+            team is null ? null : TeamStats.TeamMatchStatsMapper.ToDto(team), called.Count > 0,
             official is { IsAvailable: true }, callUpDue, unmatched);
     }
 }
