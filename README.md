@@ -248,9 +248,11 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   Entrega de la convocatoria, como en un chat: cada línea lleva `SentAt` (un check: le llegó el aviso; solo con cuenta)
   y `SeenAt` (doble check verde: la abrió; firmarla también cuenta), con recuentos `sent`/`seen`. La app del jugador la
   marca vista al abrirla; el cuerpo técnico puede reenviarla a quien aún no la ha visto (migración `CallUpSeen`).
-  En el frontal la pestaña es **Agenda** (`/plantillas/{id}/agenda`; `/entrenamientos` sigue valiendo para los avisos
-  viejos): calendario y «Lo próximo» con entrenamientos y partidos juntos; el panel del club y del técnico enseña lo
-  próximo de cada plantilla.
+  En el frontal, la agenda de cada plantilla (calendario y «Lo próximo» con entrenamientos y partidos juntos) no es una
+  pestaña de la plantilla: está en la **Agenda** del técnico (`/agenda?plantilla={id}`) y en la del club. Los enlaces
+  de los avisos (`/plantillas/{id}/agenda`, con `?sesion=` si son de un entrenamiento, y `/entrenamientos` en los viejos)
+  siguen valiendo: el frontal los lleva a la agenda de cada cuenta. El panel del club y del técnico enseña lo próximo de
+  cada plantilla.
 - **Árbitros: «No votado».** `RefereeRating.Score` es opcional (migración `RefereeNoVote`): null es «No votado», la
   decisión del equipo de no puntuar, sin comentario pero con quién la tomó (club o técnico). Cuenta como contestado
   (sale de pendientes) y no entra en medias ni recuentos de notas (`noVotes` aparte). `PUT …/officials/{refereeId}/rating`
@@ -536,8 +538,8 @@ de la cuenta de club y con su licencia vigente (403 `attendance.license_required
 ### Agenda del club
 
 `GetClubAgendaHandler` junta la agenda de la plantilla de cada equipo del club en la temporada que se está viendo (la
-misma consulta que `GET /api/squads/{id}/agenda`, una vez por plantilla, así el club ve lo mismo que entrando en cada
-una) y marca cada evento con su equipo y su plantilla. Un partido entre dos equipos del club sale una vez por equipo.
+misma consulta que `GET /api/squads/{id}/agenda`, una vez por plantilla, así el club ve lo mismo que el cuerpo técnico
+de cada una) y marca cada evento con su equipo y su plantilla. Un partido entre dos equipos del club sale una vez por equipo.
 Los equipos sin plantilla abierta salen en `teams` con `squadId` nulo. Solo la cuenta de club y con su licencia vigente
 (403 `club_agenda.license_required`). No incluye la Agenda propia de cada entrenador (sus herramientas personales).
 
