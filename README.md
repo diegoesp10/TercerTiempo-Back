@@ -372,7 +372,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
 | GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Provisional` / `Fetching` / `Unavailable`); con `Provisional` (sin cerrar por el árbitro), `nextCheckAt`: desde cuándo se vuelve a pedir; público |
 | GET | `/api/matches/{id}/videos`, `/api/matches/{id}/videos/progress?id=` | Vídeos del partido con el acceso del usuario a cada uno y su estado de compresión (`status`, `progress`, tamaño original) / solo el estado y el avance de unos vídeos, en una consulta |
-| — | `/media/squads/{id}/matches/{matchId}/video/uploads`, `/media/squads/{id}/video-uploads/{uploadId}/…`, `/media/videos/{id}/ticket`, `/media/videos/{id}/stream?ticket=`, `/media/videos/{id}/download-ticket`, `/media/videos/{id}/download?ticket=`, `DELETE /media/videos/{id}` | **Servicio de vídeo** (otro proceso, mismo token): subida por trozos, tickets, reproducción y descarga por rangos (206) y borrado. Ver *Vídeos de partido* |
+| — | `/media/squads/{id}/matches/{matchId}/video/uploads`, `/media/squads/{id}/video-uploads/{uploadId}/…`, `/media/videos/{id}/ticket`, `/media/videos/{id}/stream?ticket=`, `/media/videos/{id}/download-ticket`, `/media/videos/{id}/download?ticket=`, `DELETE /media/videos/{id}`, `POST`/`GET /media/videos/{id}/views` | **Servicio de vídeo** (otro proceso, mismo token): subida por trozos, tickets, reproducción y descarga por rangos (206), borrado y visualizaciones (apuntar una y quién lo ha visto). Ver *Vídeos de partido* |
 | GET | `/api/league/table?competitionId=` | Clasificación de una liga (sin parámetro, la de la plantilla del usuario) |
 | GET | `/api/league/predictions`, `/api/league/predictions/evolution` | Previsor de resultados de una liga (campeón, ascenso, promoción, descenso y cada puesto, por simulación) y su evolución jornada a jornada. Público |
 | GET | `/api/referees/categories[/{category}]`, `/api/referees/{refereeId}`, `/api/referees/pending` | Árbitros por categoría, ficha de un árbitro con sus notas y equipos arbitrales que la cuenta tiene por puntuar |
@@ -955,6 +955,21 @@ de vida deslizante (`Videos:TicketMinutes`, tope `Videos:TicketMaxHours`, en mem
 `GET /media/videos/{id}/stream?ticket=` sirve el archivo con soporte de rangos (206); la descarga tiene su propio ticket
 (`…/download-ticket` y `…/download?ticket=`). Todas las rutas pasan por la puerta de licencias del equipo que subió el
 vídeo. La retransmisión en directo queda para más adelante.
+
+**Visualizaciones** (`MatchVideoView`, tabla `MatchVideoViews`, 01-12-2026): una fila por persona y vídeo (índice único
+`VideoId` + `UserId`, con el perfil de jugador, técnico o club que lo vio, la primera y la última vez, cuántas veces y si
+lo vio con un pase). El contador de la lista de vídeos (`MatchVideoDto.Views`) son **personas distintas**, y lo ve todo
+el que puede ver el vídeo (`null` para los demás). La reproducción la apunta el servicio de vídeo con
+`POST /media/videos/{id}/views` (cuerpo `{ "ticket": "…" }`): el ticket tiene que ser de reproducción, de ese vídeo y de
+quien llama, y con al menos `Videos:ViewMinSeconds` (5 s) desde que se dio; si no, 403 o 422. El acceso se vuelve a
+mirar en ese momento (un pase revocado ya no cuenta). El frontal la manda cuando el reproductor lleva 10 s de vídeo
+avanzando reproduciéndose (los saltos no cuentan), así que abrirlo no es verlo. Volver a verlo dentro de
+`Videos:ViewRepeatMinutes` (30) desde la última vez solo mueve la última vez; pasado ese margen, suma una en «veces».
+**No cuentan** quien lo subió ni el club del equipo, ni el administrador. Quién lo ha visto
+(`GET /media/videos/{id}/views`, `MatchVideoDto.CanSeeViewers`) solo lo ven la cuenta que lo subió, mientras siga en el
+cuerpo técnico, y el club del equipo; al resto, 403 `video.viewers_owner_only` (y nunca ids ni correos: nombre, tipo de
+cuenta, con pase o no, primera y última vez y veces). Las visualizaciones se borran con el vídeo (y en cascada con su
+perfil); dos primeras reproducciones a la vez de la misma persona chocan con el índice único (409) y cuentan una.
 
 ## Docker
 

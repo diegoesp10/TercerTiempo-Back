@@ -366,6 +366,8 @@ public static class ErrorCode
     public const string VideoStorageFull = "video.storage_full";
     public const string VideoNotPending = "video.not_pending";
     public const string VideoNotProcessing = "video.not_processing";
+    public const string VideoViewTooSoon = "video.view_too_soon";
+    public const string VideoViewersOwnerOnly = "video.viewers_owner_only";
     public const string VideoAnalysisNotFound = "video_analysis.not_found";
     public const string VideoAnalysisNoVideo = "video_analysis.no_video";
     public const string VideoAnalysisVideoNotReady = "video_analysis.video_not_ready";

@@ -37,7 +37,8 @@ public interface IVideoTickets
     VideoPlaybackGrant? Resolve(string ticket);
 }
 
-public sealed record VideoPlaybackGrant(Guid VideoId, bool Download, Guid UserId);
+// IssuedAt: cuándo se emitió; una visualización no puede llegar antes de que haya dado tiempo a reproducir unos segundos.
+public sealed record VideoPlaybackGrant(Guid VideoId, bool Download, Guid UserId, DateTimeOffset IssuedAt);
 
 public sealed class VideoOptions
 {
@@ -65,6 +66,13 @@ public sealed class VideoOptions
     public int TicketMaxHours { get; set; } = 4;
 
     public int DownloadTicketMinutes { get; set; } = 15;
+
+    // Una visualización cuenta tras reproducir unos segundos: la web la manda a los 10 s de vídeo, que a velocidad doble
+    // son 5 s. Antes de esos segundos desde el ticket, la API no la apunta.
+    public int ViewMinSeconds { get; set; } = 5;
+
+    // Volver a ver el vídeo dentro de estos minutos desde la última vez es la misma vez (recargar, seguir al rato).
+    public int ViewRepeatMinutes { get; set; } = 30;
 
     public long MaxSizeBytes => (long)MaxSizeMb * 1024 * 1024;
 

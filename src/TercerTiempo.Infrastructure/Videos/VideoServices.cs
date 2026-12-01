@@ -186,7 +186,7 @@ internal sealed class MemoryVideoTickets(IMemoryCache cache, IOptions<VideoOptio
             ? now.AddMinutes(Math.Max(1, settings.DownloadTicketMinutes))
             : now.AddHours(Math.Max(1, settings.TicketMaxHours));
 
-        cache.Set(Key(ticket), new VideoPlaybackGrant(videoId, download, userId), new MemoryCacheEntryOptions
+        cache.Set(Key(ticket), new VideoPlaybackGrant(videoId, download, userId, now), new MemoryCacheEntryOptions
         {
             SlidingExpiration = TimeSpan.FromMinutes(settings.TicketMinutes),
             AbsoluteExpiration = expiresAt,

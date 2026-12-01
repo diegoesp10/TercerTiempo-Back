@@ -267,7 +267,8 @@ internal sealed class CompleteVideoUploadHandler(
         processing.Wake();
 
         var team = await teams.GetByIdAsync(squad.TeamId, cancellationToken);
-        return VideoMapper.ToDto(video, team?.Name ?? "Equipo", uploader.Name, VideoAccessLevel.Owner, canDownload: true, canDelete: true, uploadedByMe: true);
+        return VideoMapper.ToDto(video, team?.Name ?? "Equipo", uploader.Name, VideoAccessLevel.Owner, canDownload: true, canDelete: true, uploadedByMe: true,
+            views: 0, canSeeViewers: true);
     }
 }
 

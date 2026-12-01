@@ -352,6 +352,8 @@ public static class ErrorCatalog
         (ErrorCode.VideoStorageFull, "No queda espacio para guardar un vídeo de {0}: avisa al administrador."),
         (ErrorCode.VideoNotPending, "Este vídeo no está en cola para comprimir."),
         (ErrorCode.VideoNotProcessing, "Este vídeo no se está comprimiendo."),
+        (ErrorCode.VideoViewTooSoon, "Para contar como visualización hay que reproducir el vídeo unos segundos."),
+        (ErrorCode.VideoViewersOwnerOnly, "Quién ha visto un vídeo solo lo ven quien lo subió y el club del equipo; los demás ven cuántas personas lo han visto."),
         (ErrorCode.VideoAnalysisNotFound, "Este vídeo todavía no se ha analizado."),
         (ErrorCode.VideoAnalysisNoVideo, "Este partido no tiene ningún vídeo de tu plantilla que analizar."),
         (ErrorCode.VideoAnalysisVideoNotReady, "El vídeo todavía se está comprimiendo: el análisis empieza solo cuando termine."),

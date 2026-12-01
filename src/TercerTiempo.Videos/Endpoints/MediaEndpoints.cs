@@ -131,6 +131,23 @@ internal static class MediaEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/{videoId:guid}/views", (Guid videoId, RecordVideoViewRequest request, IVideosRepository videos, CancellationToken ct) => videos.RecordViewAsync(videoId, request, ct))
+            .RequireAuthorization()
+            .WithName("RecordVideoView")
+            .WithSummary("Apuntar una visualización")
+            .WithDescription("La web la manda tras unos segundos de reproducción, no al abrir la página, con el ticket de reproducción con el que se está viendo (tiene que ser de este vídeo y de la propia cuenta; el de descarga no vale). Cuenta personas: una fila por persona y vídeo con la primera y la última vez y cuántas veces; volver a verlo suma una vez a esa persona si han pasado Videos:ViewRepeatMinutes minutos desde la última. Lo que ven la cuenta que lo subió y el club del equipo no se apunta, ni lo del administrador. Devuelve cuántas personas distintas lo han visto. 403 (video.ticket_invalid) si el ticket no vale; 422 (video.view_too_soon) si llega antes de Videos:ViewMinSeconds segundos desde que se emitió el ticket.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{videoId:guid}/views", (Guid videoId, IVideosRepository videos, CancellationToken ct) => videos.GetViewersAsync(videoId, ct))
+            .RequireAuthorization()
+            .WithName("ListVideoViewers")
+            .WithSummary("Quién ha visto un vídeo")
+            .WithDescription("Solo la cuenta que lo subió y el club del equipo (canSeeViewers en la lista de vídeos del partido); para los demás, también el resto del cuerpo técnico, los jugadores, quien lo ve con un pase y el administrador, 403 (video.viewers_owner_only): ellos ven solo el contador (views). Cada persona con su nombre, el tipo de cuenta, si lo vio con un pase, la primera y la última vez y cuántas veces, de la más reciente a la más antigua.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapDelete("/{videoId:guid}", (Guid videoId, IVideosRepository videos, CancellationToken ct) => videos.DeleteAsync(videoId, ct))
             .RequireAuthorization()
             .WithName("DeleteVideo")

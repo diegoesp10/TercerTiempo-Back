@@ -26,6 +26,7 @@ internal sealed class ListMatchVideosHandler(
     ICoachStore coaches,
     IMatchVideoStore videos,
     IMatchPassStore passes,
+    IMatchVideoViewStore views,
     TimeProvider clock) : IQueryHandler<ListMatchVideosQuery, IReadOnlyList<MatchVideoDto>>
 {
     public async Task<IReadOnlyList<MatchVideoDto>> Handle(ListMatchVideosQuery query, CancellationToken cancellationToken)
@@ -46,7 +47,7 @@ internal sealed class ListMatchVideosHandler(
         var insight = await PassAccess.AllAsync(currentUser, passes, cancellationToken);
         var club = currentUser.ClubId is { } clubId ? await clubs.GetByIdAsync(clubId, cancellationToken) : null;
 
-        return list
+        var visible = list
             .OrderBy(v => v.Part)
             .ThenBy(v => v.UploadedAt)
             .Select(v =>
@@ -56,14 +57,21 @@ internal sealed class ListMatchVideosHandler(
                 var clubOwner = club?.Manages(v.TeamId) == true;
                 var level = VideoAccess.LevelFor(v, ownerSquad, currentUser, pass, clock, clubOwner);
                 var manager = ownerSquad is not null && (SquadAccess.IsStaff(ownerSquad, currentUser, clock) || clubOwner);
-
-                return (Level: level, Dto: VideoMapper.ToDto(v,
-                    teamMap.GetValueOrDefault(v.TeamId)?.Name ?? "Equipo",
-                    v.UploadedByClubId is { } id ? clubMap.GetValueOrDefault(id)?.Name ?? "Club" : v.UploadedByCoachId is { } coach ? coachMap.GetValueOrDefault(coach)?.DisplayName ?? "Cuerpo técnico" : "Equipo",
-                    level, VideoAccess.CanDownload(level, manager, pass), manager, VideoMapper.UploadedBy(v, currentUser.CoachId, currentUser.ClubId)));
+                return (Video: v, Level: level, Pass: pass, ClubOwner: clubOwner, Manager: manager);
             })
             .Where(x => x.Level != VideoAccessLevel.None)
-            .Select(x => x.Dto)
+            .ToList();
+
+        // El contador solo para quien puede verlo; a quien solo puede pedirlo no se le dice ni cuánta gente lo ha visto.
+        var watchable = visible.Where(x => VideoAccess.CanWatch(x.Level)).Select(x => x.Video.Id).ToList();
+        var counts = watchable.Count == 0 ? new Dictionary<Guid, int>() : await views.CountByVideosAsync(watchable, cancellationToken);
+
+        return visible
+            .Select(x => VideoMapper.ToDto(x.Video,
+                teamMap.GetValueOrDefault(x.Video.TeamId)?.Name ?? "Equipo",
+                x.Video.UploadedByClubId is { } id ? clubMap.GetValueOrDefault(id)?.Name ?? "Club" : x.Video.UploadedByCoachId is { } coach ? coachMap.GetValueOrDefault(coach)?.DisplayName ?? "Cuerpo técnico" : "Equipo",
+                x.Level, VideoAccess.CanDownload(x.Level, x.Manager, x.Pass), x.Manager, VideoMapper.UploadedBy(x.Video, currentUser.CoachId, currentUser.ClubId),
+                counts.GetValueOrDefault(x.Video.Id), VideoViewers.CanSeeList(x.Video, currentUser, x.Level, x.ClubOwner)))
             .ToList();
     }
 }

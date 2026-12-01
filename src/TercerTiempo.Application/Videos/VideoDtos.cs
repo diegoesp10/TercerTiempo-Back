@@ -47,7 +47,11 @@ public sealed record MatchVideoDto(
     [property: Description("Alto del vídeo en píxeles (1080 = Full HD) cuando se conoce.")]
     int? Height,
     [property: Description("Por qué no se pudo comprimir (solo para el club y el cuerpo técnico).")]
-    string? ProcessingError);
+    string? ProcessingError,
+    [property: Description("Personas distintas que lo han visto (sin quien lo subió ni el club del equipo), como el contador de YouTube; para quien puede verlo (null si no).")]
+    int? Views,
+    [property: Description("Puede ver quién lo ha visto (GET /media/videos/{id}/views): la cuenta que lo subió y el club del equipo.")]
+    bool CanSeeViewers);
 
 public sealed record VideoTicketDto(Guid VideoId, string Ticket, DateTimeOffset ExpiresAt);
 
@@ -58,11 +62,13 @@ public sealed record VideoUpload(string FileName, string ContentType, long Lengt
 internal static class VideoMapper
 {
     // Lo que ocupa el vídeo solo le importa a quien lo subió: a los demás no se les manda.
-    public static MatchVideoDto ToDto(MatchVideo video, string teamName, string uploadedBy, VideoAccessLevel access, bool canDownload, bool canDelete, bool uploadedByMe) =>
+    public static MatchVideoDto ToDto(
+        MatchVideo video, string teamName, string uploadedBy, VideoAccessLevel access, bool canDownload, bool canDelete, bool uploadedByMe,
+        int? views, bool canSeeViewers) =>
         new(video.Id, video.MatchId, video.SquadId, video.TeamId, teamName, video.Part, video.Title, video.FileName, video.ContentType,
             uploadedByMe ? video.SizeBytes : null, video.UploadedAt, uploadedBy, access, VideoAccess.CanWatch(access), canDownload, canDelete,
             video.Status, video.ProcessingProgress, uploadedByMe ? video.OriginalSizeBytes : null, video.DurationSeconds, video.Height,
-            canDelete ? video.ProcessingError : null);
+            canDelete ? video.ProcessingError : null, VideoAccess.CanWatch(access) ? views ?? 0 : null, canSeeViewers);
 
     public static bool UploadedBy(MatchVideo video, Guid? coachId, Guid? clubId) =>
         (video.UploadedByCoachId is { } coach && coach == coachId) || (video.UploadedByClubId is { } club && club == clubId);

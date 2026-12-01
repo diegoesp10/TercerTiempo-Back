@@ -408,6 +408,20 @@ Authorization: Bearer {{token}}
 POST {{mediaUrl}}/media/videos/{{videoId}}/ticket
 Authorization: Bearer {{token}}
 
+### Servicio de vídeo: apuntar que lo has visto (con tu ticket de reproducción de ese vídeo y al menos 5 s después de
+### pedirlo; devuelve cuántas personas lo han visto; quien lo subió y el club del equipo no cuentan)
+POST {{mediaUrl}}/media/videos/{{videoId}}/views
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ticket": "PEGA_AQUI_EL_TICKET_DE_REPRODUCCION"
+}
+
+### Servicio de vídeo: quién lo ha visto, cuándo y cuántas veces (solo quien lo subió y el club del equipo; al resto, 403)
+GET {{mediaUrl}}/media/videos/{{videoId}}/views
+Authorization: Bearer {{token}}
+
 ### Club o cuerpo técnico: generar un pase del partido (acta interna y/o vídeo; sin precio, el del club; 0 = gratis)
 POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/passes
 Authorization: Bearer {{token}}

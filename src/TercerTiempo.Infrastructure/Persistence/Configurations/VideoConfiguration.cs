@@ -4,6 +4,7 @@ using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Competitions;
 using TercerTiempo.Domain.Matches;
+using TercerTiempo.Domain.Players;
 using TercerTiempo.Domain.Squads;
 using TercerTiempo.Domain.Teams;
 using TercerTiempo.Domain.Videos;
@@ -48,6 +49,31 @@ internal sealed class MatchVideoConfiguration : IEntityTypeConfiguration<MatchVi
         // Dos subidas de la misma parte que terminan a la vez: la comprobación de la aplicación las deja pasar a las dos,
         // la base no.
         builder.HasIndex(v => new { v.SquadId, v.MatchId, v.Part }).IsUnique().HasFilter("[DeletedAt] IS NULL");
+    }
+}
+
+internal sealed class MatchVideoViewConfiguration : IEntityTypeConfiguration<MatchVideoView>
+{
+    public void Configure(EntityTypeBuilder<MatchVideoView> builder)
+    {
+        // Cada visualización es de una cuenta de jugador, de técnico o de club (de ahí sale su nombre en la lista).
+        builder.ToTable("MatchVideoViews", t => t.HasCheckConstraint("CK_MatchVideoViews_Viewer",
+            "([PlayerId] IS NOT NULL AND [CoachId] IS NULL AND [ClubId] IS NULL) OR " +
+            "([PlayerId] IS NULL AND [CoachId] IS NOT NULL AND [ClubId] IS NULL) OR " +
+            "([PlayerId] IS NULL AND [CoachId] IS NULL AND [ClubId] IS NOT NULL)"));
+        builder.ConfigureAggregate();
+
+        // Se van con el vídeo y con la cuenta que lo vio.
+        builder.HasOne<MatchVideo>().WithMany().HasForeignKey(v => v.VideoId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Player>().WithMany().HasForeignKey(v => v.PlayerId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Coach>().WithMany().HasForeignKey(v => v.CoachId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Club>().WithMany().HasForeignKey(v => v.ClubId).OnDelete(DeleteBehavior.Cascade);
+
+        // Una fila por persona y vídeo: dos reproducciones que empiezan a la vez no crean dos.
+        builder.HasIndex(v => new { v.VideoId, v.UserId }).IsUnique();
+        builder.HasIndex(v => v.PlayerId);
+        builder.HasIndex(v => v.CoachId);
+        builder.HasIndex(v => v.ClubId);
     }
 }
 

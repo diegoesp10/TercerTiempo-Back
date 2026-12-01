@@ -2592,6 +2592,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "video.view_too_soon",
+                            Language = "es",
+                            Message = "Para contar como visualización hay que reproducir el vídeo unos segundos."
+                        },
+                        new
+                        {
+                            Code = "video.viewers_owner_only",
+                            Language = "es",
+                            Message = "Quién ha visto un vídeo solo lo ven quien lo subió y el club del equipo; los demás ven cuántas personas lo han visto."
+                        },
+                        new
+                        {
                             Code = "video_analysis.not_found",
                             Language = "es",
                             Message = "Este vídeo todavía no se ha analizado."
@@ -9128,6 +9140,55 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.ToTable("MatchVideoAnalyses", (string)null);
                 });
 
+            modelBuilder.Entity("TercerTiempo.Domain.Videos.MatchVideoView", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ClubId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CoachId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("FirstViewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("LastViewedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("PlayerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Times")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("ViaPass")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("VideoId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClubId");
+
+                    b.HasIndex("CoachId");
+
+                    b.HasIndex("PlayerId");
+
+                    b.HasIndex("VideoId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("MatchVideoViews", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MatchVideoViews_Viewer", "([PlayerId] IS NOT NULL AND [CoachId] IS NULL AND [ClubId] IS NULL) OR ([PlayerId] IS NULL AND [CoachId] IS NOT NULL AND [ClubId] IS NULL) OR ([PlayerId] IS NULL AND [CoachId] IS NULL AND [ClubId] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("TercerTiempo.Domain.Videos.VideoAnalysisCrop", b =>
                 {
                     b.Property<Guid>("AnalysisId")
@@ -11171,6 +11232,30 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("TercerTiempo.Domain.Videos.MatchVideoAnalysis", b =>
                 {
+                    b.HasOne("TercerTiempo.Domain.Videos.MatchVideo", null)
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Videos.MatchVideoView", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
+                        .WithMany()
+                        .HasForeignKey("ClubId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Coaches.Coach", null)
+                        .WithMany()
+                        .HasForeignKey("CoachId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("TercerTiempo.Domain.Players.Player", null)
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("TercerTiempo.Domain.Videos.MatchVideo", null)
                         .WithMany()
                         .HasForeignKey("VideoId")

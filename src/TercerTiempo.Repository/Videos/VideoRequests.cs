@@ -15,3 +15,10 @@ public sealed record BeginVideoUploadRequest(
 {
     internal BeginVideoUploadCommand ToCommand(Guid squadId, Guid matchId) => new(squadId, matchId, Part, FileName, ContentType, SizeBytes);
 }
+
+public sealed record RecordVideoViewRequest(
+    [property: Description("El ticket de reproducción con el que se está viendo (POST …/ticket): tiene que ser de este vídeo y de la propia cuenta.")]
+    string Ticket)
+{
+    internal RecordVideoViewCommand ToCommand(Guid videoId) => new(videoId, Ticket);
+}

@@ -74,7 +74,8 @@ internal sealed class UploadMatchVideoHandler(
         processing.Wake();
 
         var team = await teams.GetByIdAsync(squad.TeamId, cancellationToken);
-        return VideoMapper.ToDto(video, team?.Name ?? "Equipo", uploader.Name, VideoAccessLevel.Owner, canDownload: true, canDelete: true, uploadedByMe: true);
+        return VideoMapper.ToDto(video, team?.Name ?? "Equipo", uploader.Name, VideoAccessLevel.Owner, canDownload: true, canDelete: true, uploadedByMe: true,
+            views: 0, canSeeViewers: true);
     }
 }
 
@@ -91,6 +92,7 @@ internal sealed class DeleteVideoHandler(
     IClubStore clubs,
     IMatchVideoStore videos,
     IMatchVideoAnalysisStore analyses,
+    IMatchVideoViewStore views,
     IVideoStorage storage,
     IVideoProcessingSignal processing,
     IVideoAnalysisSignal analysis,
@@ -110,6 +112,9 @@ internal sealed class DeleteVideoHandler(
         // Con el vídeo se va su análisis: la propuesta, los recortes de los jugadores y la carpeta del analizador.
         if (await analyses.GetByVideoAsync(video.Id, cancellationToken) is { } analyzed)
             analyses.Remove(analyzed);
+        // Y quién lo había visto: sin el vídeo ya no hace falta guardarlo.
+        foreach (var view in await views.GetByVideoAsync(video.Id, cancellationToken))
+            views.Remove(view);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         // Si se estaba comprimiendo o analizando, el proceso para y descarta lo suyo; el archivo que se servía se borra aquí.
         processing.Cancel(video.Id);

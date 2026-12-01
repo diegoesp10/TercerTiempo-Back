@@ -176,6 +176,7 @@ public static class DependencyInjection
         services.AddScoped<TercerTiempo.Domain.Squads.IInjuryProposalStore, TercerTiempo.Infrastructure.Squads.InjuryProposalStore>();
         services.AddScoped<IMatchVideoStore, MatchVideoStore>();
         services.AddScoped<IMatchVideoAnalysisStore, MatchVideoAnalysisStore>();
+        services.AddScoped<IMatchVideoViewStore, MatchVideoViewStore>();
         services.AddScoped<IVideoAnalyzerHeartbeatStore, VideoAnalyzerHeartbeatStore>();
         services.AddScoped<IVideoUploadStore, VideoUploadStore>();
         services.AddScoped<TercerTiempo.Domain.Trainings.IExerciseStore, ExerciseStore>();

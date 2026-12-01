@@ -4,12 +4,15 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Repository.Videos;
 
-// Lo que atiende el servicio de vídeo: subida (de una vez o por trozos), tickets, reproducción, descarga y borrado.
+// Lo que atiende el servicio de vídeo: subida (de una vez o por trozos), tickets, reproducción, descarga, visualizaciones y
+// borrado.
 public interface IVideosRepository
 {
     Task<VideoTicketDto> IssueTicketAsync(Guid videoId, bool download, CancellationToken cancellationToken = default);
     Task<VideoStreamDto> OpenStreamAsync(Guid videoId, string ticket, bool download, CancellationToken cancellationToken = default);
     Task<bool> DeleteAsync(Guid videoId, CancellationToken cancellationToken = default);
+    Task<VideoViewCountDto> RecordViewAsync(Guid videoId, RecordVideoViewRequest request, CancellationToken cancellationToken = default);
+    Task<VideoViewersDto> GetViewersAsync(Guid videoId, CancellationToken cancellationToken = default);
 
     Task<MatchVideoDto> UploadAsync(Guid squadId, Guid matchId, VideoPart part, VideoUpload file, CancellationToken cancellationToken = default);
     Task<VideoUploadDto> BeginUploadAsync(Guid squadId, Guid matchId, BeginVideoUploadRequest request, CancellationToken cancellationToken = default);
@@ -23,6 +26,8 @@ internal sealed class VideosRepository(
     ICommandHandler<IssueVideoTicketCommand, VideoTicketDto> issueTicket,
     IQueryHandler<OpenVideoStreamQuery, VideoStreamDto> openStream,
     ICommandHandler<DeleteVideoCommand, bool> delete,
+    ICommandHandler<RecordVideoViewCommand, VideoViewCountDto> recordView,
+    IQueryHandler<ListVideoViewersQuery, VideoViewersDto> listViewers,
     ICommandHandler<UploadMatchVideoCommand, MatchVideoDto> upload,
     ICommandHandler<BeginVideoUploadCommand, VideoUploadDto> beginUpload,
     IQueryHandler<GetVideoUploadQuery, VideoUploadDto> getUpload,
@@ -38,6 +43,12 @@ internal sealed class VideosRepository(
 
     public Task<bool> DeleteAsync(Guid videoId, CancellationToken cancellationToken = default) =>
         delete.Handle(new DeleteVideoCommand(videoId), cancellationToken);
+
+    public Task<VideoViewCountDto> RecordViewAsync(Guid videoId, RecordVideoViewRequest request, CancellationToken cancellationToken = default) =>
+        recordView.Handle(request.ToCommand(videoId), cancellationToken);
+
+    public Task<VideoViewersDto> GetViewersAsync(Guid videoId, CancellationToken cancellationToken = default) =>
+        listViewers.Handle(new ListVideoViewersQuery(videoId), cancellationToken);
 
     public Task<MatchVideoDto> UploadAsync(Guid squadId, Guid matchId, VideoPart part, VideoUpload file, CancellationToken cancellationToken = default) =>
         upload.Handle(new UploadMatchVideoCommand(squadId, matchId, part, file), cancellationToken);
