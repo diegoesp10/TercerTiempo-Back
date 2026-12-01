@@ -78,7 +78,8 @@ internal static class PassRequestAlerts
             ? ("Solicitud de acceso rechazada", $"{club.Name} ha rechazado tu solicitud para ver {Contents(request.WantsSheet, request.WantsVideo)} del {fixture}.")
             : ("Solicitud de acceso aceptada", Granted(pass, club, fixture));
 
-        const string link = "/mis-pases";
+        // Aceptada, a «Por canjear», donde está el pase; rechazada, a sus solicitudes.
+        var link = pass is null ? "/mis-pases?tab=solicitudes" : "/mis-pases?tab=por-canjear";
         var key = AnswerKey(request.Id);
         var userId = request.RequesterUserId;
         var alert = await players.GetByUserIdAsync(userId, cancellationToken) is { } player
@@ -96,8 +97,8 @@ internal static class PassRequestAlerts
         var contents = Contents(pass.IncludesSheet, pass.IncludesVideo);
         var until = SpainTime.Local(pass.ExpiresAt).ToString("dd/MM/yyyy");
         return pass.IsFree
-            ? $"{club.Name} acepta tu solicitud: puedes ver {contents} del {fixture}. Canjea el pase desde «Mis pases» hasta el {until}."
-            : $"{club.Name} acepta tu solicitud: puedes ver {contents} del {fixture} por {PassLedger.Money(pass.PriceCents, pass.Currency)}, que se paga al canjear el pase desde «Mis pases» (hasta el {until}).";
+            ? $"{club.Name} acepta tu solicitud: puedes ver {contents} del {fixture}. Canjea el pase en «Mis pases», en «Por canjear», hasta el {until}."
+            : $"{club.Name} acepta tu solicitud: puedes ver {contents} del {fixture} por {PassLedger.Money(pass.PriceCents, pass.Currency)}, que se paga al canjear el pase en «Mis pases», en «Por canjear» (hasta el {until}).";
     }
 
     private static async Task<string> FixtureAsync(Guid matchId, IMatchStore matches, ITeamStore teams, CancellationToken cancellationToken)

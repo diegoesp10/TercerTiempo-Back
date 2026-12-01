@@ -385,7 +385,7 @@ public class IndependentAccountTests
 
         var alert = Assert.Single(scene.Alerts);
         Assert.Equal((AlertKind.PassRequestAnswered, player.Id, null, null), (alert.Kind, alert.PlayerId, alert.CoachId, alert.ClubId));
-        Assert.Equal(("Solicitud de acceso aceptada", "/mis-pases"), (alert.Title, alert.Link));
+        Assert.Equal(("Solicitud de acceso aceptada", "/mis-pases?tab=por-canjear"), (alert.Title, alert.Link));
         Assert.StartsWith("CD Vallobín acepta tu solicitud: puedes ver el acta interna del CD Vallobín - Real Titánico. Canjea el pase", alert.Message);
     }
 
@@ -400,7 +400,7 @@ public class IndependentAccountTests
 
         var alert = Assert.Single(scene.Alerts);
         Assert.Equal((AlertKind.PassRequestAnswered, null, coach.Id, null), (alert.Kind, alert.PlayerId, alert.CoachId, alert.ClubId));
-        Assert.Equal("Solicitud de acceso rechazada", alert.Title);
+        Assert.Equal(("Solicitud de acceso rechazada", "/mis-pases?tab=solicitudes"), (alert.Title, alert.Link));
         Assert.Equal("CD Vallobín ha rechazado tu solicitud para ver el vídeo del CD Vallobín - Real Titánico.", alert.Message);
     }
 

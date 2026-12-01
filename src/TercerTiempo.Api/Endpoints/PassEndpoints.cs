@@ -43,6 +43,16 @@ internal static class PassEndpoints
             .WithSummary("Mis pases y mis solicitudes")
             .WithDescription("Pases canjeados por la cuenta (con el partido y lo que abren) y sus solicitudes de acceso, con el código listo para canjear de las aprobadas.");
 
+        mine.MapGet("/given", (IPassesRepository passes, CancellationToken ct) => passes.ListGivenAsync(ct))
+            .WithName("ListGivenPasses")
+            .WithSummary("Pases que he dado")
+            .WithDescription("El técnico, los que ha generado él (desde el acta interna o desde «Mis pases»); el club, todos los de sus equipos: los suyos, los de sus solicitudes aprobadas y los de su cuerpo técnico, con quién lo dio. Cada uno con el partido, lo que abre, el precio, el estado y, si se canjeó, quién y cuándo; canRevoke solo si la cuenta sigue llevando esa plantilla. Los 500 más recientes. canGive dice si la cuenta puede dar pases ahora (club con equipos o técnico del cuerpo técnico vigente de alguna plantilla). Las demás cuentas reciben la lista vacía.");
+
+        mine.MapGet("/giveable", (IPassesRepository passes, CancellationToken ct) => passes.ListGiveableAsync(ct))
+            .WithName("ListGiveableMatches")
+            .WithSummary("Partidos de los que puedo dar pases")
+            .WithDescription("Las plantillas que lleva la cuenta (el club, las de sus equipos de cualquier temporada; el técnico, aquellas en cuyo cuerpo técnico está hoy), cada una con sus partidos ya jugados y si tienen acta interna y vídeo, para elegir el partido al generar un pase desde «Mis pases». El pase se genera con POST /api/squads/{squadId}/matches/{matchId}/passes, con las mismas comprobaciones que desde el acta interna. Las demás cuentas reciben la lista vacía.");
+
         mine.MapPost("/requests", (PassAccessRequest request, IPassesRepository passes, CancellationToken ct) => passes.CreateRequestAsync(request, ct))
             .WithName("CreatePassRequest")
             .WithSummary("Solicitar acceso a lo interno de un partido")

@@ -131,7 +131,32 @@ public sealed record MyPassRequestDto(
     bool PassIncludesVideo,
     bool PassRedeemed);
 
-public sealed record MyPassesDto(IReadOnlyList<MyPassDto> Passes, IReadOnlyList<MyPassRequestDto> Requests);
+public sealed record MyPendingPassDto(
+    Guid Id,
+    [property: Description("Código para canjearlo en {frontal}/pase/{code}; solo lo puede canjear esta cuenta.")]
+    string Code,
+    Guid SquadId,
+    Guid TeamId,
+    string TeamName,
+    string ClubName,
+    MatchDto Match,
+    bool IncludesSheet,
+    bool IncludesVideo,
+    bool AllowsDownload,
+    int PriceCents,
+    string Currency,
+    [property: Description("Pending (se puede canjear hasta ExpiresAt), Expired (caducó sin canjearse) o Revoked (el club lo retiró antes).")]
+    MatchPassStatus Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    [property: Description("El club que lo da tiene activa su cuenta de cobro; sin ella, uno con precio no se puede canjear todavía.")]
+    bool ClubCanCharge);
+
+public sealed record MyPassesDto(
+    IReadOnlyList<MyPassDto> Passes,
+    IReadOnlyList<MyPassRequestDto> Requests,
+    [property: Description("Pases que solo puede canjear esta cuenta (los de sus solicitudes aprobadas) y que no ha canjeado: primero los que aún valen.")]
+    IReadOnlyList<MyPendingPassDto> ToRedeem);
 
 public sealed record ClubPassRequestDto(
     Guid Id,

@@ -28,6 +28,15 @@ internal sealed class MatchPassStore(AppDbContext db) : IMatchPassStore
         return await db.MatchPasses.Where(p => list.Contains(p.Id)).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<MatchPass>> GetForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await db.MatchPasses.AsNoTracking().Where(p => p.ForUserId == userId).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<MatchPass>> GetCreatedByCoachAsync(Guid coachId, CancellationToken cancellationToken = default) =>
+        await db.MatchPasses.AsNoTracking().Where(p => p.CreatedByCoachId == coachId).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<MatchPass>> GetByClubAsync(Guid clubId, CancellationToken cancellationToken = default) =>
+        await db.MatchPasses.AsNoTracking().Where(p => p.ClubId == clubId).ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<MatchPass>> GetInRangeAsync(PassHistoryFilter filter, CancellationToken cancellationToken = default)
     {
         var query = db.MatchPasses.AsNoTracking();

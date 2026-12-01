@@ -113,26 +113,14 @@ internal static class ClubPassPrices
         Club club, ISquadStore squads, IMatchStore matches, ITeamStore teams, IPerformanceStore performances, IMatchVideoStore videos,
         IMatchPassPriceStore prices, IClubPayoutAccountStore accounts, PassOptions settings, TimeProvider clock, CancellationToken cancellationToken)
     {
-        var now = clock.GetUtcNow();
         var clubSquads = await squads.GetByTeamIdsAsync(club.Teams.Select(t => t.TeamId), cancellationToken);
         var custom = (await prices.GetByClubAsync(club.Id, cancellationToken)).ToDictionary(p => (p.SquadId, p.MatchId));
-        var videoKeys = (await videos.GetBySquadsAsync(clubSquads.Select(s => s.Id), cancellationToken))
-            .Select(v => (v.SquadId, v.MatchId))
-            .ToHashSet();
-
-        var rows = new List<(Squad Squad, Match Match, bool HasSheet)>();
-        foreach (var squad in clubSquads)
-        {
-            var withSheet = (await performances.GetBySquadAsync(squad.Id, cancellationToken)).Select(p => p.MatchId).ToHashSet();
-            foreach (var match in await matches.GetTeamMatchesAsync(squad.SeasonId, squad.TeamId, cancellationToken))
-                if (match.IsOver(now))
-                    rows.Add((squad, match, withSheet.Contains(match.Id)));
-        }
+        var rows = await GiveableMatches.ListAsync(clubSquads, matches, performances, videos, clock.GetUtcNow(), cancellationToken);
 
         var teamMap = await PassContext.TeamsOfAsync(rows.Select(r => r.Match), teams, cancellationToken);
         var list = rows
             .OrderByDescending(r => r.Match.KickoffAt)
-            .Select(r => Row(club, r.Squad, r.Match, r.HasSheet, videoKeys.Contains((r.Squad.Id, r.Match.Id)), custom.GetValueOrDefault((r.Squad.Id, r.Match.Id)), teamMap))
+            .Select(r => Row(club, r.Squad, r.Match, r.HasSheet, r.HasVideo, custom.GetValueOrDefault((r.Squad.Id, r.Match.Id)), teamMap))
             .ToList();
 
         return new ClubPassPricesDto(club.SheetPassPriceCents, club.VideoPassPriceCents, settings.Currency, settings.ClubSharePercent,

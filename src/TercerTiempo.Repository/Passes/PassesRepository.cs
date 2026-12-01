@@ -12,6 +12,8 @@ public interface IPassesRepository
     Task<PassPreviewDto> GetByCodeAsync(string code, CancellationToken cancellationToken = default);
     Task<MyPassDto> RedeemAsync(string code, CancellationToken cancellationToken = default);
     Task<MyPassesDto> ListMineAsync(CancellationToken cancellationToken = default);
+    Task<GivenPassesDto> ListGivenAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<GiveableSquadDto>> ListGiveableAsync(CancellationToken cancellationToken = default);
     Task<MyPassRequestDto> CreateRequestAsync(PassAccessRequest request, CancellationToken cancellationToken = default);
     Task<bool> CancelRequestAsync(Guid requestId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ClubPassRequestDto>> ListClubRequestsAsync(CancellationToken cancellationToken = default);
@@ -75,6 +77,8 @@ internal sealed class PassesRepository(
     IQueryHandler<GetPassByCodeQuery, PassPreviewDto> getByCode,
     ICommandHandler<RedeemPassCommand, MyPassDto> redeem,
     IQueryHandler<ListMyPassesQuery, MyPassesDto> listMine,
+    IQueryHandler<ListGivenPassesQuery, GivenPassesDto> listGiven,
+    IQueryHandler<ListGiveableMatchesQuery, IReadOnlyList<GiveableSquadDto>> listGiveable,
     ICommandHandler<CreatePassRequestCommand, MyPassRequestDto> createRequest,
     ICommandHandler<CancelPassRequestCommand, bool> cancelRequest,
     IQueryHandler<ListClubPassRequestsQuery, IReadOnlyList<ClubPassRequestDto>> listClubRequests,
@@ -109,6 +113,12 @@ internal sealed class PassesRepository(
 
     public Task<MyPassesDto> ListMineAsync(CancellationToken cancellationToken = default) =>
         listMine.Handle(new ListMyPassesQuery(), cancellationToken);
+
+    public Task<GivenPassesDto> ListGivenAsync(CancellationToken cancellationToken = default) =>
+        listGiven.Handle(new ListGivenPassesQuery(), cancellationToken);
+
+    public Task<IReadOnlyList<GiveableSquadDto>> ListGiveableAsync(CancellationToken cancellationToken = default) =>
+        listGiveable.Handle(new ListGiveableMatchesQuery(), cancellationToken);
 
     public Task<MyPassRequestDto> CreateRequestAsync(PassAccessRequest request, CancellationToken cancellationToken = default) =>
         createRequest.Handle(new CreatePassRequestCommand(request.SquadId, request.MatchId, request.WantsSheet, request.WantsVideo, request.Message), cancellationToken);

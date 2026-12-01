@@ -310,6 +310,18 @@ Content-Type: application/json
   "recipient": "Cuerpo técnico del rival"
 }
 
+### Club o cuerpo técnico: los pases que ha dado (si se han canjeado, quién y cuándo; el club, todos los de sus equipos)
+GET {{baseUrl}}/api/passes/given
+Authorization: Bearer {{token}}
+
+### Club o cuerpo técnico: de qué partidos jugados puede dar pases, por plantilla, con si tienen acta interna y vídeo
+GET {{baseUrl}}/api/passes/giveable
+Authorization: Bearer {{token}}
+
+### Cualquier cuenta: sus pases canjeados, los que tiene por canjear (de sus solicitudes aprobadas) y sus solicitudes
+GET {{baseUrl}}/api/passes/mine
+Authorization: Bearer {{token}}
+
 ### Cualquier cuenta: ver qué abre un pase antes de canjearlo
 GET {{baseUrl}}/api/passes/{{passCode}}
 Authorization: Bearer {{token}}
