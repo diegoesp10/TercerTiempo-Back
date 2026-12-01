@@ -6,6 +6,7 @@ using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Matches;
+using TercerTiempo.Domain.Alerts;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Common;
@@ -30,7 +31,8 @@ public sealed record CreateMatchPassCommand(
     bool IncludesVideo,
     bool AllowsDownload,
     int? PriceCents,
-    string? Recipient) : ICommand<MatchPassDto>;
+    string? Recipient,
+    PassRecipientRef? SendTo = null) : ICommand<MatchPassDto>;
 
 public sealed record RevokeMatchPassCommand(Guid SquadId, Guid MatchId, Guid PassId) : ICommand<MatchPassesDto>;
 
@@ -48,6 +50,11 @@ internal sealed class CreateMatchPassValidator : AbstractValidator<CreateMatchPa
         RuleFor(x => x.MatchId).NotEmpty();
         RuleFor(x => x.PriceCents).InclusiveBetween(0, MatchPass.MaxPriceCents).When(x => x.PriceCents.HasValue);
         RuleFor(x => x.Recipient).MaximumLength(100);
+        When(x => x.SendTo is not null, () =>
+        {
+            RuleFor(x => x.SendTo!.Kind).IsInEnum();
+            RuleFor(x => x.SendTo!.Id).NotEmpty();
+        });
     }
 }
 
@@ -103,16 +110,24 @@ internal sealed class ListMatchPassesHandler(
     }
 }
 
+// Generar un pase, desde el acta interna o desde «Mis pases». Mandado a una cuenta (sendTo), solo ella puede canjearlo:
+// le llega a la campanita y le espera en «Por canjear». La cuenta tiene que salir en el buscador de destinatarios.
 internal sealed class CreateMatchPassHandler(
     ICurrentUser currentUser,
     ISquadStore squads,
     IClubStore clubs,
+    ICoachStore coaches,
+    IPlayerStore players,
+    ICoachAppointmentStore appointments,
     IMatchStore matches,
+    ITeamStore teams,
     IMatchPassStore passes,
+    IMatchPassRequestStore requests,
     IMatchPassPriceStore prices,
     IMatchVideoStore videos,
     IPerformanceStore performances,
     IClubPayoutAccountStore accounts,
+    IAlertStore alerts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<CreateMatchPassCommand, MatchPassDto>
@@ -128,18 +143,33 @@ internal sealed class CreateMatchPassHandler(
         if (command.IncludesSheet && (await performances.GetBySquadAndMatchAsync(squad.Id, match.Id, cancellationToken)).Count == 0)
             throw new ConflictException(ErrorCode.PassNoSheet);
 
+        var recipient = command.SendTo is { } to
+            ? await PassRecipients.CheckAsync(
+                squad, club, to, currentUser, new(clubs, coaches, players, appointments, squads, passes, requests, teams), clock, cancellationToken)
+            : null;
+
         var price = command.PriceCents
             ?? PassContext.Total(await PassContext.PricesAsync(club, squad.Id, match.Id, prices, cancellationToken), command.IncludesSheet, command.IncludesVideo);
         await PassSelling.EnsurePricesAllowedAsync(club.Id, [price], accounts, cancellationToken);
 
         var settings = options.Value;
         var now = clock.GetUtcNow();
+        var coachId = currentUser.ClubId is null ? currentUser.CoachId : null;
         var pass = MatchPass.Create(
             squad.Id, squad.TeamId, match.Id, club.Id, command.IncludesSheet, command.IncludesVideo, command.AllowsDownload,
-            price, settings.Currency, command.Recipient, currentUser.ClubId is null ? currentUser.CoachId : null,
-            currentUser.ClubId, now, TimeSpan.FromDays(settings.RedeemDays));
+            price, settings.Currency, command.Recipient, coachId, currentUser.ClubId, now, TimeSpan.FromDays(settings.RedeemDays),
+            recipient?.UserId, null, recipient?.AccountName);
 
         passes.Add(pass);
+        if (recipient is not null)
+        {
+            // Quien lo manda: el club o el técnico, con su equipo (el que da el pase).
+            var giver = coachId is { } id && await coaches.GetByIdAsync(id, cancellationToken) is { } coach
+                ? $"{coach.DisplayName} ({club.Name})"
+                : club.Name;
+            alerts.Add(PassSentAlerts.For(pass, recipient, giver, await PassSentAlerts.FixtureAsync(match, teams, cancellationToken), now));
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return PassContext.ToDto(pass, now);
@@ -156,6 +186,7 @@ internal sealed class RevokeMatchPassHandler(
     IMatchVideoStore videos,
     IPerformanceStore performances,
     IClubPayoutAccountStore accounts,
+    IAlertStore alerts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<RevokeMatchPassCommand, MatchPassesDto>
@@ -170,7 +201,9 @@ internal sealed class RevokeMatchPassHandler(
         if (pass is null || pass.SquadId != squad.Id || pass.MatchId != match.Id)
             throw new NotFoundException(ErrorCode.PassNotFound);
 
-        pass.Revoke(clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        pass.Revoke(now);
+        await PassSentAlerts.ResolveAsync(pass, alerts, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
@@ -223,6 +256,7 @@ internal sealed class RedeemPassHandler(
     ITeamStore teams,
     ILicenseGate licenses,
     IPaymentGateway payments,
+    IAlertStore alerts,
     IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<RedeemPassCommand, MyPassDto>
@@ -257,6 +291,8 @@ internal sealed class RedeemPassHandler(
             throw new ConflictException(ErrorCode.PassClubCannotCharge);
         }
 
+        // El aviso de «te han mandado un pase» se cierra con el canje: si es de pago, solo cuando el cobro sale.
+        if (pass.IsFree) await PassSentAlerts.ResolveAsync(pass, alerts, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (!pass.IsFree)
@@ -294,6 +330,7 @@ internal sealed class RedeemPassHandler(
         var clubName = (await clubs.GetByIdAsync(pass.ClubId, CancellationToken.None))?.Name ?? "Club";
         sales.Add(sale);
         transactions.Add(PassTransaction.ForSale(sale, pass, clubName, PassLedger.SaleDescription(pass, match, teamMap), pass.RedeemedByName));
+        await PassSentAlerts.ResolveAsync(pass, alerts, now, CancellationToken.None);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
     }
 
@@ -304,8 +341,8 @@ internal sealed class RedeemPassHandler(
     }
 }
 
-// «Mis pases»: lo canjeado, lo que tiene por canjear (los pases que solo puede canjear esta cuenta, los de sus solicitudes
-// aprobadas; los que caducaron o el club retiró antes de canjearlos salen marcados) y sus solicitudes.
+// «Mis pases»: lo canjeado, lo que tiene por canjear (los pases que solo puede canjear esta cuenta: los de sus solicitudes
+// aprobadas y los que le han mandado; los que caducaron o le retiraron antes de canjearlos salen marcados) y sus solicitudes.
 internal sealed class ListMyPassesHandler(
     ICurrentUser currentUser,
     IMatchPassStore passes,
@@ -313,6 +350,7 @@ internal sealed class ListMyPassesHandler(
     IMatchStore matches,
     ITeamStore teams,
     IClubStore clubs,
+    ICoachStore coaches,
     IClubPayoutAccountStore accounts,
     TimeProvider clock) : IQueryHandler<ListMyPassesQuery, MyPassesDto>
 {
@@ -366,6 +404,8 @@ internal sealed class ListMyPassesHandler(
 
         var clubIds = waiting.Select(p => p.ClubId).Distinct().ToList();
         var clubNames = (await clubs.GetByIdsAsync(clubIds, cancellationToken)).ToDictionary(c => c.Id, c => c.Name);
+        var coachNames = (await coaches.GetByIdsAsync(waiting.Where(p => p.CreatedByCoachId != null).Select(p => p.CreatedByCoachId!.Value), cancellationToken))
+            .ToDictionary(c => c.Id, c => c.DisplayName);
         var canCharge = new Dictionary<Guid, bool>();
         foreach (var clubId in waiting.Where(p => !p.IsFree).Select(p => p.ClubId).Distinct())
             canCharge[clubId] = await PassSelling.CanChargeAsync(clubId, accounts, cancellationToken);
@@ -379,7 +419,8 @@ internal sealed class ListMyPassesHandler(
                 x.Pass.Id, x.Pass.Code, x.Pass.SquadId, x.Pass.TeamId, teamMap.GetValueOrDefault(x.Pass.TeamId)?.Name ?? "Equipo",
                 clubNames.GetValueOrDefault(x.Pass.ClubId) ?? "Club", MatchMapper.ToDto(matchMap[x.Pass.MatchId], teamMap),
                 x.Pass.IncludesSheet, x.Pass.IncludesVideo, x.Pass.AllowsDownload, x.Pass.PriceCents, x.Pass.Currency, x.Status,
-                x.Pass.CreatedAt, x.Pass.ExpiresAt, x.Pass.IsFree || canCharge.GetValueOrDefault(x.Pass.ClubId)))
+                x.Pass.CreatedAt, x.Pass.ExpiresAt, x.Pass.IsFree || canCharge.GetValueOrDefault(x.Pass.ClubId), x.Pass.RequestId is not null,
+                x.Pass.RequestId is null && x.Pass.CreatedByCoachId is { } coachId ? coachNames.GetValueOrDefault(coachId) ?? "Técnico" : null))
             .ToList();
     }
 }

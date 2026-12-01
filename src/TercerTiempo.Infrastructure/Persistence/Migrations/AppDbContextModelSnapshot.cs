@@ -2712,7 +2712,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         {
                             Code = "pass.not_for_you",
                             Language = "es",
-                            Message = "Este pase es para la persona que lo solicitó."
+                            Message = "Este pase es para otra cuenta: solo puede canjearlo la persona para la que es."
                         },
                         new
                         {
@@ -2785,6 +2785,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "pass.club_cannot_charge",
                             Language = "es",
                             Message = "El club no puede cobrar pases ahora mismo porque su cuenta de cobro no está activa. Pídele que la revise o que te dé el pase gratis."
+                        },
+                        new
+                        {
+                            Code = "pass.recipient_not_allowed",
+                            Language = "es",
+                            Message = "No puedes mandar el pase a esa cuenta: elige una de las que salen al buscarla."
+                        },
+                        new
+                        {
+                            Code = "pass.recipient_inside",
+                            Language = "es",
+                            Message = "Esa cuenta ya ve todo lo interno de este partido: es del club o de esta plantilla."
                         },
                         new
                         {
@@ -6289,6 +6301,10 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("ForUserId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ForUserName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<bool>("IncludesSheet")
                         .HasColumnType("bit");

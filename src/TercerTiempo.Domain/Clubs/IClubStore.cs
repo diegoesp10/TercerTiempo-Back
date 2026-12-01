@@ -9,6 +9,7 @@ public interface IClubStore
     Task<IReadOnlyList<Club>> GetByTeamsAsync(IEnumerable<Guid> teamIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Club>> GetAllAsync(CancellationToken cancellationToken = default);
     Task<Club?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Club>> GetByUserIdsAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default);
 
     Task<Club?> GetByNormalizedNameAsync(string normalizedName, CancellationToken cancellationToken = default);
 
@@ -25,6 +26,10 @@ public interface ICoachAppointmentStore
     Task<CoachAppointment?> GetByAccessCodeAsync(string accessCode, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CoachAppointment>> GetByClubAsync(Guid clubId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CoachAppointment>> GetByCoachAsync(Guid coachId, CancellationToken cancellationToken = default);
+
+    // Los ya canjeados por un técnico, sin los que el club le retiró antes de empezar: con ellos tiene perfil (sale en el
+    // buscador y se le pueden mandar pases).
+    Task<IReadOnlyList<CoachAppointment>> GetRedeemedAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CoachAppointment>> GetByTeamAndSeasonAsync(Guid teamId, Guid seasonId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CoachAppointment>> GetByTeamsAndSeasonsAsync(IEnumerable<Guid> teamIds, IEnumerable<Guid> seasonIds, CancellationToken cancellationToken = default);
     void Add(CoachAppointment appointment);

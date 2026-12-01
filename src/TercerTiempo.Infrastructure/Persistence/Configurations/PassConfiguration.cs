@@ -23,6 +23,7 @@ internal sealed class MatchPassConfiguration : IEntityTypeConfiguration<MatchPas
         builder.Property(p => p.Currency).HasMaxLength(3).IsRequired();
         builder.Property(p => p.Recipient).HasMaxLength(100);
         builder.Property(p => p.RedeemedByName).HasMaxLength(150);
+        builder.Property(p => p.ForUserName).HasMaxLength(150);
 
         // Dos personas canjeando el mismo código a la vez: la segunda escritura falla en lugar de pisar a la primera.
         builder.Property<byte[]>("Version").IsRowVersion();

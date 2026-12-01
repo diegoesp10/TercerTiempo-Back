@@ -1,13 +1,17 @@
 using System.Reflection;
 using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Abstractions.Identity;
+using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Passes;
+using TercerTiempo.Domain.Alerts;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Common;
 using TercerTiempo.Domain.Common.Errors;
 using TercerTiempo.Domain.Competitions;
+using TercerTiempo.Domain.Licensing;
 using TercerTiempo.Domain.Matches;
 using TercerTiempo.Domain.Passes;
 using TercerTiempo.Domain.Performances;
@@ -196,6 +200,125 @@ public class MyPassesPageTests
         Assert.Equal(valid.Code, mine.Requests.Single(r => r.Id == asked[1].Id).PassCode);
     }
 
+    // ---------------------------------------------------------------- Mandar el pase a una cuenta
+
+    [Fact]
+    public async Task Looking_for_whom_to_send_a_pass_shows_only_who_the_sender_already_sees_and_never_the_squad_itself()
+    {
+        var f = new Fixture();
+        var lucia = f.AddSquadB();
+
+        Assert.Equal([(PassRecipientKind.Club, f.RivalClub.Id, "Real Titánico", "Club")], Rows(await f.Search(f.CoachUser, "titan")));
+        Assert.Equal([(PassRecipientKind.Coach, f.Scout.Id, "Ana Ojeda", "Técnico · Real Titánico")], Rows(await f.Search(f.CoachUser, "ojeda")));
+        Assert.Equal([(PassRecipientKind.Player, lucia.Id, "Lucía Prado", "Jugador · CD Vallobín B")], Rows(await f.Search(f.CoachUser, "prado")));
+        // Canjeó uno de sus pases: su nombre ya sale en su lista, aunque no tenga perfil público.
+        Assert.Equal([(PassRecipientKind.Coach, f.Analyst.Id, "Analista Llanes", "Técnico · canjeó un pase")], Rows(await f.Search(f.CoachUser, "llanes")));
+
+        // Quien ya ve lo interno de la plantilla (su club, su cuerpo técnico y sus jugadores), nunca; ni la propia cuenta.
+        Assert.Empty(await f.Search(f.CoachUser, "vallobin"));
+        Assert.Empty(await f.Search(f.CoachUser, "prieto"));
+        Assert.Empty(await f.Search(f.CoachUser, "blanco"));
+        Assert.Empty(await f.Search(f.CoachUser, "pelayo"));
+        // Ni lo que hoy no ve: un jugador de otro equipo o un técnico sin perfil con el que no ha tratado.
+        Assert.Empty(await f.Search(f.CoachUser, "cuesta"));
+        Assert.Empty(await f.Search(f.CoachUser, "sinperfil"));
+        Assert.Empty(await f.Search(f.CoachUser, "a"));
+    }
+
+    [Fact]
+    public async Task The_club_also_finds_who_asked_it_for_access_and_the_players_of_all_its_squads()
+    {
+        var f = new Fixture();
+        var lucia = f.AddSquadB();
+        var nora = f.AddPlayer("Nora Cimadevilla");
+        f.Requests.Add(MatchPassRequest.Create(f.Squad.Id, f.Team.Id, f.Played.Id, f.Club.Id, nora.UserId, "Nora Cimadevilla (jugador)", true, false, null, Now.AddDays(-1)));
+
+        Assert.Equal([(PassRecipientKind.Player, nora.Id, "Nora Cimadevilla", "Jugador · pidió acceso")], Rows(await f.Search(f.ClubUser, "cimadevilla")));
+        Assert.Equal([lucia.Id], (await f.Search(f.ClubUser, "lucia")).Select(r => r.Id));
+        // Las solicitudes llegan al club: el técnico no las ve.
+        Assert.Empty(await f.Search(f.CoachUser, "cimadevilla"));
+
+        var outsider = await Assert.ThrowsAsync<ForbiddenException>(() => f.Search(f.RivalClubUser, "lucia"));
+        Assert.Equal(ErrorCode.SquadManagersOnly, outsider.Code);
+    }
+
+    [Fact]
+    public async Task A_pass_sent_to_an_account_waits_in_its_to_redeem_with_an_alert_and_says_for_whom_it_is()
+    {
+        var f = new Fixture();
+
+        var sent = await f.Send(f.CoachUser, PassRecipientKind.Club, f.RivalClub.Id);
+
+        var pass = f.Added.Single(p => p.Id == sent.Id);
+        Assert.Equal(f.RivalClub.UserId, pass.ForUserId);
+        Assert.Null(pass.RequestId);
+        Assert.Equal("Real Titánico", sent.ForAccount);
+        Assert.False(sent.FromRequest);
+
+        var alert = Assert.Single(f.Alerts);
+        Assert.Equal((AlertKind.PassReceived, f.RivalClub.Id, "/mis-pases?tab=por-canjear"), (alert.Kind, alert.ClubId!.Value, alert.Link));
+        Assert.StartsWith("Iván Prieto (CD Vallobín) te manda un pase para ver el acta interna del CD Vallobín - Real Titánico.", alert.Message);
+
+        var mine = await f.Handle<ListMyPassesHandler, ListMyPassesQuery, MyPassesDto>(f.RivalClubUser, new());
+        var waiting = Assert.Single(mine.ToRedeem);
+        Assert.Equal((sent.Id, false, "Iván Prieto", MatchPassStatus.Pending), (waiting.Id, waiting.FromRequest, waiting.SentByCoach, waiting.Status));
+
+        var given = await f.Handle<ListGivenPassesHandler, ListGivenPassesQuery, GivenPassesDto>(f.CoachUser, new());
+        Assert.Equal("Real Titánico", given.Passes.Single(p => p.Pass.Id == sent.Id).Pass.ForAccount);
+    }
+
+    [Fact]
+    public async Task Only_the_account_it_was_sent_to_redeems_it_and_redeeming_closes_its_alert()
+    {
+        var f = new Fixture();
+        var lucia = f.AddSquadB();
+        var luciaUser = new User(AccountType.Player, PlayerId: lucia.Id) { UserId = lucia.UserId };
+
+        var sent = await f.Send(f.ClubUser, PassRecipientKind.Player, lucia.Id);
+        Assert.Equal("Lucía Prado (jugador)", sent.ForAccount);
+        Assert.StartsWith("CD Vallobín te manda un pase", Assert.Single(f.Alerts).Message);
+
+        var someoneElse = await Assert.ThrowsAsync<DomainException>(() => f.Redeem(f.RivalClubUser, sent.Code));
+        Assert.Equal(ErrorCode.PassNotForYou, someoneElse.Code);
+        Assert.False(f.Alerts[0].IsResolved);
+
+        var redeemed = await f.Redeem(luciaUser, sent.Code);
+
+        Assert.Equal(sent.Id, redeemed.Id);
+        Assert.Equal("Lucía Prado (jugador)", f.Added.Single(p => p.Id == sent.Id).RedeemedByName);
+        Assert.True(f.Alerts[0].IsResolved);
+    }
+
+    [Fact]
+    public async Task Revoking_a_sent_pass_closes_its_alert()
+    {
+        var f = new Fixture();
+        var sent = await f.Send(f.CoachUser, PassRecipientKind.Coach, f.Scout.Id);
+
+        var passes = await f.Revoke(f.CoachUser, sent.Id);
+
+        Assert.Equal(MatchPassStatus.Revoked, passes.Passes.Single(p => p.Id == sent.Id).Status);
+        Assert.True(Assert.Single(f.Alerts).IsResolved);
+    }
+
+    [Fact]
+    public async Task A_pass_is_not_sent_to_whoever_already_sees_the_squad_nor_to_an_account_the_search_does_not_show()
+    {
+        var f = new Fixture();
+
+        foreach (var (kind, id) in new[] { (PassRecipientKind.Club, f.Club.Id), (PassRecipientKind.Coach, f.OtherCoachId), (PassRecipientKind.Player, f.Member.Id) })
+            Assert.Equal(ErrorCode.PassRecipientInside, (await Assert.ThrowsAsync<ConflictException>(() => f.Send(f.CoachUser, kind, id))).Code);
+
+        foreach (var (kind, id) in new[] { (PassRecipientKind.Player, f.RivalPlayer.Id), (PassRecipientKind.Coach, f.NoProfile.Id), (PassRecipientKind.Club, Guid.NewGuid()) })
+            Assert.Equal(ErrorCode.PassRecipientNotAllowed, (await Assert.ThrowsAsync<ConflictException>(() => f.Send(f.CoachUser, kind, id))).Code);
+
+        Assert.Empty(f.Added);
+        Assert.Empty(f.Alerts);
+    }
+
+    private static IEnumerable<(PassRecipientKind, Guid, string, string)> Rows(IReadOnlyList<PassRecipientDto> found) =>
+        found.Select(r => (r.Kind, r.Id, r.Name, r.Detail));
+
     private sealed record User(AccountType Type, Guid? CoachId = null, Guid? ClubId = null, Guid? PlayerId = null) : ICurrentUser
     {
         public bool IsAuthenticated => true;
@@ -225,18 +348,37 @@ public class MyPassesPageTests
         public MatchPass ByOtherCoach { get; }
         public MatchPass ByClubPaid { get; }
         public MatchPass RivalPass { get; }
+        public Team TeamB { get; } = Team.Create("CD Vallobín B", "VAB", null);
+
+        // Pelayo, de la plantilla del partido; Rubén, del rival. Los dos con cuenta.
+        public Player Member { get; }
+        public Player RivalPlayer { get; }
+
+        // Ana, técnica del rival con perfil (canjeó su nombramiento); Pedro, sin perfil ni trato; el analista canjeó un pase
+        // del técnico.
+        public Coach Scout { get; }
+        public Coach NoProfile { get; }
+        public Coach Analyst { get; }
         public List<MatchPass> Added { get; } = [];
         public List<MatchPassRequest> Requests { get; } = [];
+        public List<Alert> Alerts { get; } = [];
         private readonly List<MatchPass> _passes = [];
         private readonly List<PlayerMatchPerformance> _performances = [];
         private readonly List<MatchVideo> _videos = [];
         private readonly List<Coach> _coaches = [];
+        private readonly List<Player> _players = [];
+        private readonly List<Squad> _squads = [];
+        private readonly List<CoachAppointment> _appointments = [];
+        private readonly Guid _seasonId;
 
         public Fixture()
         {
             var coach = Coach.Register(Guid.NewGuid(), "Iván Prieto", Now);
             var otherCoach = Coach.Register(Guid.NewGuid(), "Marta Blanco", Now);
-            _coaches.AddRange([coach, otherCoach]);
+            Scout = Coach.Register(Guid.NewGuid(), "Ana Ojeda", Now);
+            NoProfile = Coach.Register(Guid.NewGuid(), "Pedro Sinperfil", Now);
+            Analyst = Coach.Register(Guid.NewGuid(), "Analista Llanes", Now);
+            _coaches.AddRange([coach, otherCoach, Scout, NoProfile, Analyst]);
             CoachId = coach.Id;
             OtherCoachId = otherCoach.Id;
             ClubUser = new User(AccountType.Club);
@@ -251,6 +393,7 @@ public class MyPassesPageTests
 
             var season = Competition.AddSeason("2026/2027", new(2026, 8, 1), new(2027, 6, 30), null);
             Competition.MarkCurrent(season.Id);
+            _seasonId = season.Id;
             Earlier = Match.Schedule(season.Id, 1, Rival.Id, Team.Id, Now.AddDays(-9), null, null);
             Earlier.RecordResult(0, 0, Now.AddDays(-9).AddHours(2));
             Played = Match.Schedule(season.Id, 2, Team.Id, Rival.Id, Now.AddDays(-2), null, null);
@@ -267,9 +410,21 @@ public class MyPassesPageTests
                 "video/mp4", 10_000, "videos/partido.mp4", Now));
             RivalSquad = Squad.Open(Rival.Id, season.Id, Now.AddDays(-30));
             RivalSquad.AddStaff(Guid.NewGuid(), StaffRole.HeadCoach, Now.AddDays(-30));
+            _squads.AddRange([Squad, RivalSquad]);
+
+            Member = AddPlayer("Pelayo Fernández");
+            Squad.LinkPlayer(forward.Id, Member.Id);
+            RivalPlayer = AddPlayer("Rubén Cuesta");
+            RivalSquad.LinkPlayer(RivalSquad.AddPlayer("Rubén Cuesta", Position.Defender, null, null, Now.AddDays(-30)).Id, RivalPlayer.Id);
+
+            var today = Squad.Today(Now);
+            _appointments.AddRange([
+                Appointment(RivalClub, Rival, Scout, today),
+                Appointment(Club, Team, coach, today),
+                Appointment(Club, Team, otherCoach, today)]);
 
             ByCoachRedeemed = Give(Squad, Played, Club, coachId: CoachId, price: 0, at: Now.AddDays(-2));
-            ByCoachRedeemed.Redeem(Guid.NewGuid(), "Analista del Llanes (técnico)", Now.AddDays(-1));
+            ByCoachRedeemed.Redeem(Analyst.UserId, "Analista del Llanes (técnico)", Now.AddDays(-1));
             ByCoachPending = Give(Squad, Played, Club, coachId: CoachId, price: 0, at: Now.AddHours(-5));
             ByOtherCoach = Give(Squad, Earlier, Club, coachId: OtherCoachId, price: 0, at: Now.AddDays(-8));
             ByClubPaid = Give(Squad, Played, Club, coachId: null, price: 500, at: Now.AddHours(-1));
@@ -294,8 +449,47 @@ public class MyPassesPageTests
             return pass;
         }
 
+        // Otra plantilla del club, la del filial, con el mismo técnico y una jugadora con cuenta.
+        public Player AddSquadB()
+        {
+            Club.AddTeam(TeamB.Id, Now);
+            var squadB = Squad.Open(TeamB.Id, _seasonId, Now.AddDays(-30));
+            squadB.AddStaff(CoachId, StaffRole.HeadCoach, Now.AddDays(-30));
+            var lucia = AddPlayer("Lucía Prado");
+            squadB.LinkPlayer(squadB.AddPlayer("Lucía Prado", Position.Midfielder, null, null, Now.AddDays(-30)).Id, lucia.Id);
+            _squads.Add(squadB);
+            return lucia;
+        }
+
+        public Player AddPlayer(string name)
+        {
+            var player = Player.Register(Guid.NewGuid(), name, Position.Midfielder, null, Now);
+            _players.Add(player);
+            return player;
+        }
+
+        private static CoachAppointment Appointment(Club club, Team team, Coach coach, DateOnly today)
+        {
+            var appointment = CoachAppointment.Create(club.Id, team.Id, Guid.NewGuid(), coach.DisplayName, null, StaffRole.HeadCoach,
+                today.AddDays(-30), today.AddDays(200), Now.AddDays(-30));
+            appointment.Redeem(coach.Id, Now.AddDays(-29));
+            return appointment;
+        }
+
         public async Task<MatchPassDto> Create(ICurrentUser user, Match match, bool sheet, bool video = false) =>
             await Build<CreateMatchPassHandler>(user).Handle(new(Squad.Id, match.Id, sheet, video, false, 0, null), default);
+
+        public Task<IReadOnlyList<PassRecipientDto>> Search(ICurrentUser user, string q) =>
+            Handle<SearchPassRecipientsHandler, SearchPassRecipientsQuery, IReadOnlyList<PassRecipientDto>>(user, new(Squad.Id, q));
+
+        public Task<MatchPassDto> Send(ICurrentUser user, PassRecipientKind kind, Guid id) =>
+            Build<CreateMatchPassHandler>(user).Handle(new(Squad.Id, Played.Id, true, false, false, 0, null, new PassRecipientRef(kind, id)), default);
+
+        public Task<MyPassDto> Redeem(ICurrentUser user, string code) =>
+            Build<RedeemPassHandler>(user).Handle(new RedeemPassCommand(code), default);
+
+        public Task<MatchPassesDto> Revoke(ICurrentUser user, Guid passId) =>
+            Build<RevokeMatchPassHandler>(user).Handle(new RevokeMatchPassCommand(Squad.Id, Played.Id, passId), default);
 
         public Task<TResult> Handle<THandler, TQuery, TResult>(ICurrentUser user, TQuery query)
             where THandler : Abstractions.Messaging.IQueryHandler<TQuery, TResult>
@@ -306,14 +500,19 @@ public class MyPassesPageTests
         // prueba al montarla.
         private THandler Build<THandler>(ICurrentUser user)
         {
-            var squads = new[] { Squad, RivalSquad };
+            var squads = _squads;
             var clubs = new[] { Club, RivalClub };
             var matches = new[] { Played, Earlier, Upcoming };
+            var teams = new[] { Team, Rival, TeamB };
             var services = new Dictionary<Type, object>
             {
                 [typeof(ICurrentUser)] = user,
                 [typeof(IMatchPassStore)] = Stub<IMatchPassStore>((method, args) => method switch
                 {
+                    nameof(IMatchPassStore.GetByIdAsync) => Task.FromResult(_passes.FirstOrDefault(p => p.Id == (Guid)args![0]!)),
+                    nameof(IMatchPassStore.GetByCodeAsync) => Task.FromResult(_passes.FirstOrDefault(p => p.Code == (string)args![0]!)),
+                    nameof(IMatchPassStore.GetBySquadMatchAsync) => Task.FromResult<IReadOnlyList<MatchPass>>(
+                        _passes.Where(p => p.SquadId == (Guid)args![0]! && p.MatchId == (Guid)args[1]!).ToList()),
                     nameof(IMatchPassStore.GetCreatedByCoachAsync) => Task.FromResult<IReadOnlyList<MatchPass>>(_passes.Where(p => p.CreatedByCoachId == (Guid)args![0]!).ToList()),
                     nameof(IMatchPassStore.GetByClubAsync) => Task.FromResult<IReadOnlyList<MatchPass>>(_passes.Where(p => p.ClubId == (Guid)args![0]!).ToList()),
                     nameof(IMatchPassStore.GetForUserAsync) => Task.FromResult<IReadOnlyList<MatchPass>>(_passes.Where(p => p.ForUserId == (Guid)args![0]!).ToList()),
@@ -336,15 +535,48 @@ public class MyPassesPageTests
                 {
                     nameof(IClubStore.GetByIdAsync) => Task.FromResult(clubs.FirstOrDefault(c => c.Id == (Guid)args![0]!)),
                     nameof(IClubStore.GetByIdsAsync) => Task.FromResult<IReadOnlyList<Club>>(clubs.Where(c => ((IEnumerable<Guid>)args![0]!).Contains(c.Id)).ToList()),
+                    nameof(IClubStore.GetAllAsync) => Task.FromResult<IReadOnlyList<Club>>(clubs),
                     nameof(IClubStore.GetByUserIdAsync) => Task.FromResult(clubs.FirstOrDefault(c => c.UserId == (Guid)args![0]!)),
+                    nameof(IClubStore.GetByUserIdsAsync) => Task.FromResult<IReadOnlyList<Club>>(clubs.Where(c => ((IEnumerable<Guid>)args![0]!).Contains(c.UserId)).ToList()),
                     nameof(IClubStore.GetByTeamAsync) => Task.FromResult(clubs.FirstOrDefault(c => c.Manages((Guid)args![0]!))),
                     _ => throw new NotSupportedException(method),
                 }),
                 [typeof(ICoachStore)] = Stub<ICoachStore>((method, args) => method switch
                 {
+                    nameof(ICoachStore.GetByIdAsync) => Task.FromResult(_coaches.FirstOrDefault(c => c.Id == (Guid)args![0]!)),
                     nameof(ICoachStore.GetByIdsAsync) => Task.FromResult<IReadOnlyList<Coach>>(_coaches.Where(c => ((IEnumerable<Guid>)args![0]!).Contains(c.Id)).ToList()),
+                    nameof(ICoachStore.GetByUserIdAsync) => Task.FromResult(_coaches.FirstOrDefault(c => c.UserId == (Guid)args![0]!)),
+                    nameof(ICoachStore.GetByUserIdsAsync) => Task.FromResult<IReadOnlyList<Coach>>(_coaches.Where(c => ((IEnumerable<Guid>)args![0]!).Contains(c.UserId)).ToList()),
                     _ => throw new NotSupportedException(method),
                 }),
+                [typeof(IPlayerStore)] = Stub<IPlayerStore>((method, args) => method switch
+                {
+                    nameof(IPlayerStore.GetByIdsAsync) => Task.FromResult<IReadOnlyList<Player>>(_players.Where(p => ((IEnumerable<Guid>)args![0]!).Contains(p.Id)).ToList()),
+                    nameof(IPlayerStore.GetByUserIdAsync) => Task.FromResult(_players.FirstOrDefault(p => p.UserId == (Guid)args![0]!)),
+                    nameof(IPlayerStore.GetByUserIdsAsync) => Task.FromResult<IReadOnlyList<Player>>(_players.Where(p => ((IEnumerable<Guid>)args![0]!).Contains(p.UserId)).ToList()),
+                    _ => throw new NotSupportedException(method),
+                }),
+                [typeof(ICoachAppointmentStore)] = Stub<ICoachAppointmentStore>((method, _) => method switch
+                {
+                    nameof(ICoachAppointmentStore.GetRedeemedAsync) => Task.FromResult<IReadOnlyList<CoachAppointment>>(
+                        _appointments.Where(a => a.CoachId != null && (a.RevokedAt == null || a.RevokedAt > a.RedeemedAt)).ToList()),
+                    _ => throw new NotSupportedException(method),
+                }),
+                [typeof(IAlertStore)] = Stub<IAlertStore>((method, args) => method switch
+                {
+                    nameof(IAlertStore.Add) => RecordAlert((Alert)args![0]!),
+                    nameof(IAlertStore.GetAllByKeyPrefixAsync) => Task.FromResult<IReadOnlyList<Alert>>(
+                        Alerts.Where(a => a.Key.StartsWith((string)args![0]!, StringComparison.Ordinal)).ToList()),
+                    _ => throw new NotSupportedException(method),
+                }),
+                [typeof(ILicenseGate)] = Stub<ILicenseGate>((method, _) => method switch
+                {
+                    nameof(ILicenseGate.StatusForTeamAsync) => Task.FromResult(LicenseStatus.Active),
+                    _ => throw new NotSupportedException(method),
+                }),
+                [typeof(IPaymentGateway)] = Stub<IPaymentGateway>((method, _) => throw new NotSupportedException(method)),
+                [typeof(IPassSaleStore)] = Stub<IPassSaleStore>((method, _) => throw new NotSupportedException(method)),
+                [typeof(IPassTransactionStore)] = Stub<IPassTransactionStore>((method, _) => throw new NotSupportedException(method)),
                 [typeof(IMatchStore)] = Stub<IMatchStore>((method, args) => method switch
                 {
                     nameof(IMatchStore.GetByIdAsync) => Task.FromResult(matches.FirstOrDefault(m => m.Id == (Guid)args![0]!)),
@@ -352,9 +584,9 @@ public class MyPassesPageTests
                     nameof(IMatchStore.GetTeamMatchesAsync) => Task.FromResult<IReadOnlyList<Match>>(matches.Where(m => m.SeasonId == (Guid)args![0]! && m.Involves((Guid)args[1]!)).ToList()),
                     _ => throw new NotSupportedException(method),
                 }),
-                [typeof(ITeamStore)] = Stub<ITeamStore>((method, _) => method switch
+                [typeof(ITeamStore)] = Stub<ITeamStore>((method, args) => method switch
                 {
-                    nameof(ITeamStore.GetByIdsAsync) => Task.FromResult<IReadOnlyList<Team>>([Team, Rival]),
+                    nameof(ITeamStore.GetByIdsAsync) => Task.FromResult<IReadOnlyList<Team>>(teams.Where(t => ((IEnumerable<Guid>)args![0]!).Contains(t.Id)).ToList()),
                     _ => throw new NotSupportedException(method),
                 }),
                 [typeof(ICompetitionStore)] = Stub<ICompetitionStore>((method, _) => method switch
@@ -378,6 +610,7 @@ public class MyPassesPageTests
                 [typeof(IMatchPassRequestStore)] = Stub<IMatchPassRequestStore>((method, args) => method switch
                 {
                     nameof(IMatchPassRequestStore.GetByRequesterAsync) => Task.FromResult<IReadOnlyList<MatchPassRequest>>(Requests.Where(r => r.RequesterUserId == (Guid)args![0]!).ToList()),
+                    nameof(IMatchPassRequestStore.GetByClubAsync) => Task.FromResult<IReadOnlyList<MatchPassRequest>>(Requests.Where(r => r.ClubId == (Guid)args![0]!).ToList()),
                     _ => throw new NotSupportedException(method),
                 }),
                 [typeof(IMatchPassPriceStore)] = Stub<IMatchPassPriceStore>((method, _) => method switch
@@ -406,6 +639,13 @@ public class MyPassesPageTests
         private object? Record(MatchPass pass)
         {
             Added.Add(pass);
+            _passes.Add(pass);
+            return null;
+        }
+
+        private object? RecordAlert(Alert alert)
+        {
+            Alerts.Add(alert);
             return null;
         }
     }

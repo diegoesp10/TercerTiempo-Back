@@ -41,6 +41,13 @@ internal sealed class ClubStore(AppDbContext db) : IClubStore
     public Task<Club?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
         db.Clubs.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
 
+    public async Task<IReadOnlyList<Club>> GetByUserIdsAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        var list = userIds.Distinct().ToList();
+        if (list.Count == 0) return [];
+        return await db.Clubs.AsNoTracking().Where(c => list.Contains(c.UserId)).ToListAsync(cancellationToken);
+    }
+
     public Task<Club?> GetByNormalizedNameAsync(string normalizedName, CancellationToken cancellationToken = default) =>
         db.Clubs.FirstOrDefaultAsync(c => c.NormalizedName == normalizedName, cancellationToken);
 
@@ -72,6 +79,11 @@ internal sealed class CoachAppointmentStore(AppDbContext db) : ICoachAppointment
 
     public async Task<IReadOnlyList<CoachAppointment>> GetByCoachAsync(Guid coachId, CancellationToken cancellationToken = default) =>
         await db.CoachAppointments.Where(a => a.CoachId == coachId).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CoachAppointment>> GetRedeemedAsync(CancellationToken cancellationToken = default) =>
+        await db.CoachAppointments.AsNoTracking()
+            .Where(a => a.CoachId != null && (a.RevokedAt == null || a.RevokedAt > a.RedeemedAt))
+            .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<CoachAppointment>> GetByTeamAndSeasonAsync(Guid teamId, Guid seasonId, CancellationToken cancellationToken = default) =>
         await db.CoachAppointments.Where(a => a.TeamId == teamId && a.SeasonId == seasonId).ToListAsync(cancellationToken);

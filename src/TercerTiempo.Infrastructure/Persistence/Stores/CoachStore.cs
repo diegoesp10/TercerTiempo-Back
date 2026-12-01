@@ -19,5 +19,13 @@ internal sealed class CoachStore(AppDbContext db) : ICoachStore
         return await db.Coaches.Where(c => list.Contains(c.Id)).ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Coach>> GetByUserIdsAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        var list = userIds.Distinct().ToList();
+        if (list.Count == 0) return [];
+
+        return await db.Coaches.AsNoTracking().Where(c => list.Contains(c.UserId)).ToListAsync(cancellationToken);
+    }
+
     public void Add(Coach coach) => db.Coaches.Add(coach);
 }

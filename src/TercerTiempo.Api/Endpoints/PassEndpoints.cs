@@ -21,7 +21,7 @@ internal static class PassEndpoints
                 passes.CreateMatchPassAsync(squadId, matchId, request, ct))
             .WithName("CreateMatchPass")
             .WithSummary("Generar un pase para un partido")
-            .WithDescription("Solo el club propietario o el cuerpo técnico vigente, para partidos ya jugados. Devuelve un código de un solo uso (también como enlace {frontal}/pase/{código}) que abre el acta interna, los vídeos o ambos de ese partido a la cuenta que lo canjee; con allowsDownload también puede descargar los vídeos. Sin precio se aplica el del club para ese partido. Caduca si no se canjea en Passes:RedeemDays días.")
+            .WithDescription("Solo el club propietario o el cuerpo técnico vigente, para partidos ya jugados. Devuelve un código de un solo uso (también como enlace {frontal}/pase/{código}) que abre el acta interna, los vídeos o ambos de ese partido a la cuenta que lo canjee; con allowsDownload también puede descargar los vídeos. Sin precio se aplica el del club para ese partido. Caduca si no se canjea en Passes:RedeemDays días. Con sendTo va a esa cuenta: solo ella puede canjearlo, le llega un aviso y le espera en «Mis pases» (409 si la cuenta no sale en el buscador de destinatarios o ya ve lo interno de la plantilla).")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -32,6 +32,18 @@ internal static class PassEndpoints
             .WithName("RevokeMatchPass")
             .WithSummary("Revocar un pase")
             .WithDescription("Solo el club propietario o el cuerpo técnico vigente. Un pase gratuito se puede revocar aunque ya se haya canjeado (quita el acceso); uno de pago ya canjeado no (409).")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        app.MapGet("/api/squads/{squadId:guid}/pass-recipients", (Guid squadId, string? q, IPassesRepository passes, CancellationToken ct) =>
+                passes.SearchRecipientsAsync(squadId, q, ct))
+            .WithTags("Pases")
+            .RequireAuthorization()
+            .WithName("SearchPassRecipients")
+            .WithSummary("Buscar a qué cuenta mandar un pase")
+            .WithDescription("Solo el club propietario o el cuerpo técnico vigente de la plantilla. Con al menos 2 letras, hasta 20 cuentas cuyo nombre se parece a q (con la tolerancia del buscador): los clubes y los técnicos con perfil (los mismos que da el buscador a cualquiera), los jugadores con cuenta de las plantillas que lleva quien busca y quien ya trató con él (pidió acceso al club, o canjeó o recibió uno de sus pases). Nunca quien ya ve lo interno de esta plantilla (su club, su cuerpo técnico de hoy y sus jugadores) ni la propia cuenta. Sin correos ni fotos.")
+            .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

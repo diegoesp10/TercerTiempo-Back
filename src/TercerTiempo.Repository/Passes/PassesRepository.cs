@@ -8,6 +8,7 @@ public interface IPassesRepository
 {
     Task<MatchPassesDto> ListMatchPassesAsync(Guid squadId, Guid matchId, CancellationToken cancellationToken = default);
     Task<MatchPassDto> CreateMatchPassAsync(Guid squadId, Guid matchId, CreateMatchPassRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PassRecipientDto>> SearchRecipientsAsync(Guid squadId, string? q, CancellationToken cancellationToken = default);
     Task<MatchPassesDto> RevokeMatchPassAsync(Guid squadId, Guid matchId, Guid passId, CancellationToken cancellationToken = default);
     Task<PassPreviewDto> GetByCodeAsync(string code, CancellationToken cancellationToken = default);
     Task<MyPassDto> RedeemAsync(string code, CancellationToken cancellationToken = default);
@@ -41,7 +42,9 @@ public sealed record CreateMatchPassRequest(
     [property: Description("Precio en céntimos; si no se indica, el del club para este partido. 0 = gratis.")]
     int? PriceCents,
     [property: Description("Para quién es (nota interna del club); no limita quién lo canjea.")]
-    string? Recipient);
+    string? Recipient,
+    [property: Description("Mandarlo a una cuenta de la app (kind Club, Coach o Player, con el id que da GET /api/squads/{squadId}/pass-recipients): solo ella podrá canjearlo y le llega un aviso. Sin él, lo canjea quien tenga el código.")]
+    PassRecipientRef? SendTo = null);
 
 public sealed record PassAccessRequest(
     Guid SquadId,
@@ -73,6 +76,7 @@ public sealed record MatchPassPriceRequest(
 internal sealed class PassesRepository(
     IQueryHandler<ListMatchPassesQuery, MatchPassesDto> listMatchPasses,
     ICommandHandler<CreateMatchPassCommand, MatchPassDto> createMatchPass,
+    IQueryHandler<SearchPassRecipientsQuery, IReadOnlyList<PassRecipientDto>> searchRecipients,
     ICommandHandler<RevokeMatchPassCommand, MatchPassesDto> revokeMatchPass,
     IQueryHandler<GetPassByCodeQuery, PassPreviewDto> getByCode,
     ICommandHandler<RedeemPassCommand, MyPassDto> redeem,
@@ -100,7 +104,11 @@ internal sealed class PassesRepository(
 
     public Task<MatchPassDto> CreateMatchPassAsync(Guid squadId, Guid matchId, CreateMatchPassRequest request, CancellationToken cancellationToken = default) =>
         createMatchPass.Handle(new CreateMatchPassCommand(
-            squadId, matchId, request.IncludesSheet, request.IncludesVideo, request.AllowsDownload, request.PriceCents, request.Recipient), cancellationToken);
+            squadId, matchId, request.IncludesSheet, request.IncludesVideo, request.AllowsDownload, request.PriceCents, request.Recipient,
+            request.SendTo), cancellationToken);
+
+    public Task<IReadOnlyList<PassRecipientDto>> SearchRecipientsAsync(Guid squadId, string? q, CancellationToken cancellationToken = default) =>
+        searchRecipients.Handle(new SearchPassRecipientsQuery(squadId, q), cancellationToken);
 
     public Task<MatchPassesDto> RevokeMatchPassAsync(Guid squadId, Guid matchId, Guid passId, CancellationToken cancellationToken = default) =>
         revokeMatchPass.Handle(new RevokeMatchPassCommand(squadId, matchId, passId), cancellationToken);

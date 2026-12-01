@@ -16,6 +16,7 @@
 @appointmentId = PEGA_AQUI_EL_ID_DE_UN_NOMBRAMIENTO
 @videoId = PEGA_AQUI_EL_ID_DE_UN_VIDEO
 @passCode = PEGA_AQUI_EL_CODIGO_DE_UN_PASE
+@recipientId = PEGA_AQUI_EL_ID_DE_UNA_CUENTA_DE_GET_PASS_RECIPIENTS
 
 ### Alta como club (nombre tal y como sale en GET /api/clubs/catalog; con la beta cerrada, el código es la invitación de club)
 POST {{baseUrl}}/api/auth/register
@@ -310,6 +311,24 @@ Content-Type: application/json
   "recipient": "Cuerpo técnico del rival"
 }
 
+### Club o cuerpo técnico: a qué cuenta puede mandar un pase de esa plantilla (q con 2 letras o más; hasta 20)
+GET {{baseUrl}}/api/squads/{{squadId}}/pass-recipients?q=vallo
+Authorization: Bearer {{token}}
+
+### Club o cuerpo técnico: generar un pase y mandarlo a una cuenta (kind e id de una fila del buscador; solo la canjea ella)
+POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/passes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "includesSheet": true,
+  "includesVideo": false,
+  "allowsDownload": false,
+  "priceCents": 0,
+  "recipient": "Para preparar la vuelta",
+  "sendTo": { "kind": "Coach", "id": "{{recipientId}}" }
+}
+
 ### Club o cuerpo técnico: los pases que ha dado (si se han canjeado, quién y cuándo; el club, todos los de sus equipos)
 GET {{baseUrl}}/api/passes/given
 Authorization: Bearer {{token}}
@@ -318,7 +337,7 @@ Authorization: Bearer {{token}}
 GET {{baseUrl}}/api/passes/giveable
 Authorization: Bearer {{token}}
 
-### Cualquier cuenta: sus pases canjeados, los que tiene por canjear (de sus solicitudes aprobadas) y sus solicitudes
+### Cualquier cuenta: sus pases canjeados, los que tiene por canjear (de sus solicitudes aprobadas y los que le han mandado) y sus solicitudes
 GET {{baseUrl}}/api/passes/mine
 Authorization: Bearer {{token}}
 

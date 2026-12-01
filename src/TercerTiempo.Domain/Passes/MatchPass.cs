@@ -37,9 +37,12 @@ public sealed class MatchPass : AggregateRoot
     // Para quién es, como nota del club («Analista del Llanes»).
     public string? Recipient { get; private set; }
 
-    // Si sale de una solicitud, solo puede canjearlo quien la hizo.
+    // Si sale de una solicitud o se mandó a una cuenta, solo puede canjearlo esa cuenta.
     public Guid? ForUserId { get; private set; }
     public Guid? RequestId { get; private set; }
+
+    // Nombre de esa cuenta tal como era al darle el pase, para la lista de quien lo dio.
+    public string? ForUserName { get; private set; }
 
     public Guid? CreatedByCoachId { get; private set; }
     public Guid? CreatedByClubId { get; private set; }
@@ -63,7 +66,7 @@ public sealed class MatchPass : AggregateRoot
     public static MatchPass Create(
         Guid squadId, Guid teamId, Guid matchId, Guid clubId, bool includesSheet, bool includesVideo, bool allowsDownload,
         int priceCents, string currency, string? recipient, Guid? createdByCoachId, Guid? createdByClubId,
-        DateTimeOffset now, TimeSpan redeemWindow, Guid? forUserId = null, Guid? requestId = null)
+        DateTimeOffset now, TimeSpan redeemWindow, Guid? forUserId = null, Guid? requestId = null, string? forUserName = null)
     {
         if (!includesSheet && !includesVideo)
             throw new DomainException(ErrorCode.PassEmpty);
@@ -90,6 +93,7 @@ public sealed class MatchPass : AggregateRoot
             Recipient = string.IsNullOrWhiteSpace(recipient) ? null : Guard.NotEmpty(recipient, "destinatario", 100),
             ForUserId = forUserId,
             RequestId = requestId,
+            ForUserName = forUserId is null || string.IsNullOrWhiteSpace(forUserName) ? null : Guard.NotEmpty(forUserName, "nombre", 150),
             CreatedByCoachId = createdByCoachId,
             CreatedByClubId = createdByClubId,
             CreatedAt = now,
@@ -310,7 +314,7 @@ public interface IMatchPassStore
     Task<IReadOnlyList<MatchPass>> GetRedeemedByAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MatchPass>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
 
-    // Los que solo puede canjear esa cuenta: los de sus solicitudes aprobadas.
+    // Los que solo puede canjear esa cuenta: los de sus solicitudes aprobadas y los que le han mandado.
     Task<IReadOnlyList<MatchPass>> GetForUserAsync(Guid userId, CancellationToken cancellationToken = default);
 
     // Los que ha dado un técnico, desde el acta interna o desde «Mis pases».

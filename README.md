@@ -371,8 +371,9 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET / PUT / POST | `/api/matches/{id}/officials`, `…/officials/{refereeId}/rating`, `…/officials/no-vote` | Equipo arbitral de un partido / puntuar a uno (0-10, comentario opcional) o «No votado», en nombre del club o del cuerpo técnico; `POST /api/referees/comments/check` comprueba antes el comentario |
 | GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver |
 | GET / POST | `/api/cookies`, `/api/cookies/consent`, `/api/analytics/events` | Cookies y analítica propia (ver *Cookies y analítica propia*) |
-| GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga), ver los generados y revocar. Ver *Licencias, pases y cobros* |
-| GET / POST / DELETE | `/api/passes/mine`, `/api/passes/requests[/{requestId}]`, `/api/passes/{code}[/redeem]` | Mis pases (los canjeados, los que tiene por canjear de sus solicitudes aprobadas y sus solicitudes); pedir al club el acceso a un partido jugado de una plantilla pública / retirar la petición; ver un pase y canjearlo (si tiene precio, se cobra) |
+| GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga; con `sendTo`, mandado a una cuenta), ver los generados y revocar. Ver *Licencias, pases y cobros* |
+| GET | `/api/squads/{id}/pass-recipients?q=` | Club o cuerpo técnico: a qué cuenta puede mandar un pase de esa plantilla (desde 2 letras; hasta 20). Ver *Pases* |
+| GET / POST / DELETE | `/api/passes/mine`, `/api/passes/requests[/{requestId}]`, `/api/passes/{code}[/redeem]` | Mis pases (los canjeados, los que tiene por canjear —de sus solicitudes aprobadas y los que le han mandado— y sus solicitudes); pedir al club el acceso a un partido jugado de una plantilla pública / retirar la petición; ver un pase y canjearlo (si tiene precio, se cobra) |
 | GET | `/api/passes/given`, `/api/passes/giveable` | Club o cuerpo técnico: los pases que ha dado (si se han canjeado, quién y cuándo) y de qué partidos puede darlos, para «Mis pases» y «Pases del club». Ver *Pases* |
 | GET / POST / PUT | `/api/clubs/me/passes/requests[/{requestId}/approve, /{requestId}/reject]`, `/api/clubs/me/passes/prices[/squads/{squadId}/matches/{matchId}]`, `/api/clubs/me/passes/earnings` | Club: solicitudes recibidas (aprobar genera el pase para quien lo pidió), precios por defecto del acta y del vídeo y el propio de un partido, y ventas |
 | GET / POST | `/api/clubs/me/payouts`, `/api/clubs/me/payouts/account` | Club: saldo, cobros y movimientos; alta de la cuenta de cobro en la pasarela; «Cobrar» (`POST`) todo el saldo |
@@ -458,11 +459,21 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
 - **Solicitudes** (`MatchPassRequest`): sobre una plantilla pública, una cuenta de fuera pide el acceso a un partido
   jugado; al club le llega un aviso y, si la aprueba, se genera el pase que solo puede canjear quien lo pidió. Una
   plantilla privada no acepta solicitudes (`pass_request.squad_private`).
+- **Mandar a una cuenta**: al generar el pase, `sendTo` (`kind` = `Club`, `Coach` o `Player` y el `id` de su perfil, no
+  el de su cuenta de acceso) lo liga a esa cuenta (`ForUserId`, con el nombre en `ForUserName`): solo ella puede
+  canjearlo (`pass.not_for_you`), le espera en «Por canjear» y le llega un aviso a la campanita (`PassReceived`, que se
+  resuelve al canjearlo o al revocarlo). `GET /api/squads/{id}/pass-recipients?q=` dice a quién, sin enseñar a nadie
+  nada que hoy no vea: los clubes y los técnicos con perfil (los que encuentra cualquiera en el buscador), los jugadores
+  con cuenta de las plantillas que lleva quien lo manda (sin los que causaron baja) y quien ya trató con él (pidió
+  acceso al club, o canjeó o recibió uno de sus pases); nunca la propia cuenta ni quien ya ve lo interno de esa
+  plantilla. Al generar se comprueba con la misma lista (409 `pass.recipient_inside` o `pass.recipient_not_allowed`).
+  Migración `PassSentToAccount` (rellena el nombre de los pases de solicitudes que ya había).
 - **Mis pases**: `GET /api/passes/mine` da los canjeados (`passes`), los que la cuenta tiene por canjear (`toRedeem`:
-  los pases de sus solicitudes aprobadas sin canjear, primero los que aún valen; los caducados y revocados, para saber
-  qué pasó) y sus solicitudes. `GET /api/passes/given` da los pases que ha dado quien pregunta (hasta 500, del más
-  reciente): el técnico, los que generó él (`CreatedByCoachId`); el club, todos los de sus equipos, con quién dio cada
-  uno; `canRevoke` solo si aún lleva esa plantilla y `canGive` si ahora puede dar pases. `GET /api/passes/giveable` da
+  los pases de sus solicitudes aprobadas y los que le han mandado, sin canjear, primero los que aún valen; los caducados
+  y revocados, para saber qué pasó; `fromRequest` y `sentByCoach` dicen de dónde viene) y sus solicitudes.
+  `GET /api/passes/given` da los pases que ha dado quien pregunta (hasta 500, del más reciente): el técnico, los que
+  generó él (`CreatedByCoachId`); el club, todos los de sus equipos, con quién dio cada uno y, si va ligado a una
+  cuenta, cuál (`forAccount`); `canRevoke` solo si aún lleva esa plantilla y `canGive` si ahora puede dar pases. `GET /api/passes/giveable` da
   las plantillas que lleva (el club, las de sus equipos; el técnico, aquellas en cuyo cuerpo técnico está hoy) con sus
   partidos ya jugados y si tienen acta interna y vídeo. Generar sigue siendo `POST /api/squads/{id}/matches/{matchId}/passes`,
   con las mismas comprobaciones que desde el acta interna.

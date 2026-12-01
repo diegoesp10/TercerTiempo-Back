@@ -54,6 +54,8 @@ public sealed record MatchPassDto(
     [property: Description("Pending (sin canjear), Redeemed, Revoked o Expired (caducó sin canjearse).")]
     MatchPassStatus Status,
     bool FromRequest,
+    [property: Description("Cuenta a la que va ligado (la de la solicitud o la elegida al mandarlo), como era entonces: solo ella puede canjearlo. Null si lo puede canjear cualquiera con el código.")]
+    string? ForAccount,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
     DateTimeOffset? RedeemedAt,
@@ -93,7 +95,7 @@ public sealed record PassPreviewDto(
     DateTimeOffset ExpiresAt,
     [property: Description("Lo canjeó la cuenta que pregunta.")]
     bool Mine,
-    [property: Description("Es para otra persona (salió de una solicitud ajena) o ya lo canjeó otra.")]
+    [property: Description("Es para otra cuenta (salió de la solicitud de otra persona o se lo mandaron a otra cuenta) o ya lo canjeó otra.")]
     bool ForSomeoneElse,
     [property: Description("El club que lo da tiene activa su cuenta de cobro; sin ella, un pase con precio no se puede canjear todavía.")]
     bool ClubCanCharge);
@@ -150,12 +152,16 @@ public sealed record MyPendingPassDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
     [property: Description("El club que lo da tiene activa su cuenta de cobro; sin ella, uno con precio no se puede canjear todavía.")]
-    bool ClubCanCharge);
+    bool ClubCanCharge,
+    [property: Description("Salió de una solicitud suya que el club aprobó; si no, se lo mandaron sin pedirlo.")]
+    bool FromRequest,
+    [property: Description("Técnico que se lo mandó; null si lo mandó el club (ClubName) o salió de una solicitud.")]
+    string? SentByCoach);
 
 public sealed record MyPassesDto(
     IReadOnlyList<MyPassDto> Passes,
     IReadOnlyList<MyPassRequestDto> Requests,
-    [property: Description("Pases que solo puede canjear esta cuenta (los de sus solicitudes aprobadas) y que no ha canjeado: primero los que aún valen.")]
+    [property: Description("Pases que solo puede canjear esta cuenta (los de sus solicitudes aprobadas y los que le han mandado) y que no ha canjeado: primero los que aún valen.")]
     IReadOnlyList<MyPendingPassDto> ToRedeem);
 
 public sealed record ClubPassRequestDto(
@@ -233,24 +239,31 @@ internal static class PassContext
         if (user.UserId is not { } userId) throw new UnauthenticatedException();
 
         if (user.ClubId is not null && await clubs.GetByUserIdAsync(userId, cancellationToken) is { } club)
-            return club.Name;
+            return AccountName(PassRecipientKind.Club, club.Name);
 
         if (user.CoachId is not null && await coaches.GetByUserIdAsync(userId, cancellationToken) is { } coach)
-            return $"{coach.DisplayName} (técnico)";
+            return AccountName(PassRecipientKind.Coach, coach.DisplayName);
 
         if (user.PlayerId is not null && await players.GetByUserIdAsync(userId, cancellationToken) is { } player)
-            return $"{player.DisplayName} (jugador)";
+            return AccountName(PassRecipientKind.Player, player.DisplayName);
 
         return "Cuenta de Tercer Tiempo";
     }
+
+    public static string AccountName(PassRecipientKind kind, string name) => kind switch
+    {
+        PassRecipientKind.Coach => $"{name} (técnico)",
+        PassRecipientKind.Player => $"{name} (jugador)",
+        _ => name,
+    };
 
     public static async Task<IReadOnlyDictionary<Guid, Team>> TeamsOfAsync(IEnumerable<Match> matches, ITeamStore teams, CancellationToken cancellationToken) =>
         (await teams.GetByIdsAsync(matches.SelectMany(m => new[] { m.HomeTeamId, m.AwayTeamId }).Distinct(), cancellationToken)).ToDictionary(t => t.Id);
 
     public static MatchPassDto ToDto(MatchPass pass, DateTimeOffset now) =>
         new(pass.Id, pass.Code, pass.IncludesSheet, pass.IncludesVideo, pass.AllowsDownload, pass.PriceCents, pass.Currency,
-            pass.Recipient, pass.StatusOn(now), pass.RequestId is not null, pass.CreatedAt, pass.ExpiresAt, pass.RedeemedAt,
-            pass.RedeemedByName, !pass.IsRevoked && (!pass.IsRedeemed || pass.IsFree));
+            pass.Recipient, pass.StatusOn(now), pass.RequestId is not null, pass.ForUserName, pass.CreatedAt, pass.ExpiresAt,
+            pass.RedeemedAt, pass.RedeemedByName, !pass.IsRevoked && (!pass.IsRedeemed || pass.IsFree));
 
     public static MyPassDto ToMine(MatchPass pass, IReadOnlyDictionary<Guid, Match> matchMap, IReadOnlyDictionary<Guid, Team> teamMap) =>
         new(pass.Id, pass.Code, pass.SquadId, pass.TeamId, teamMap.GetValueOrDefault(pass.TeamId)?.Name ?? "Equipo",

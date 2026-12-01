@@ -300,7 +300,7 @@ internal sealed class ApprovePassRequestHandler(
         var pass = MatchPass.Create(
             squad.Id, squad.TeamId, request.MatchId, club.Id, command.IncludesSheet, command.IncludesVideo, command.AllowsDownload,
             price, settings.Currency, request.RequesterName, null, club.Id, now, TimeSpan.FromDays(settings.RedeemDays),
-            request.RequesterUserId, request.Id);
+            request.RequesterUserId, request.Id, request.RequesterName);
 
         request.Approve(pass.Id, now);
         passes.Add(pass);

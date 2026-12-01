@@ -6,6 +6,7 @@ using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Passes;
+using TercerTiempo.Domain.Alerts;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Common;
@@ -297,6 +298,7 @@ public class ClubPayoutsTests
                     nameof(IPaymentGateway.ChargeAsync) => Charge(),
                     _ => throw new NotSupportedException(m),
                 }),
+                Stub<IAlertStore>((m, _) => throw new NotSupportedException(m)),
                 Options.Create(new PassOptions()), new NoSaves(), _f.Clock).Handle(new RedeemPassCommand(Pass.Code), default);
 
         private Task<PaymentResult> Charge()

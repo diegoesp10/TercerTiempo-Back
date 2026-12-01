@@ -55,6 +55,25 @@ public class PassTests
     }
 
     [Fact]
+    public void A_pass_sent_to_an_account_keeps_its_name_and_only_that_account_redeems_it()
+    {
+        var account = Guid.NewGuid();
+        var sent = MatchPass.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), true, false, false, 0, "EUR", null,
+            Guid.NewGuid(), null, TestData.Now, Window, account, null, "Real Titánico");
+
+        Assert.Equal("Real Titánico", sent.ForUserName);
+        Assert.Null(sent.RequestId);
+        Assert.Equal(ErrorCode.PassNotForYou, Assert.Throws<DomainException>(() => sent.Redeem(Guid.NewGuid(), "Otro", TestData.Now)).Code);
+        sent.Redeem(account, "Real Titánico", TestData.Now);
+        Assert.True(sent.Grants(account));
+
+        // Sin cuenta, el nombre no se guarda: el pase lo canjea quien tenga el código.
+        var open = MatchPass.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), true, false, false, 0, "EUR", null,
+            null, Guid.NewGuid(), TestData.Now, Window, null, null, "Nadie");
+        Assert.Null(open.ForUserName);
+    }
+
+    [Fact]
     public void Free_pass_can_be_revoked_but_a_paid_and_redeemed_one_cannot()
     {
         var buyer = Guid.NewGuid();
