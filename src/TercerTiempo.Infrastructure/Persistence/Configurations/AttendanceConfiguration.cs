@@ -13,10 +13,11 @@ internal sealed class MatchAttendanceConfiguration : IEntityTypeConfiguration<Ma
     {
         builder.ToTable("MatchAttendances");
         builder.ConfigureAggregate();
-        builder.Ignore(a => a.TicketsSold);
-        builder.Ignore(a => a.RevenueCents);
+        builder.Ignore(a => a.IsOpen);
+        builder.Ignore(a => a.IsRecorded);
 
         builder.Property(a => a.Notes).HasMaxLength(MatchAttendance.MaxNotesLength);
+        builder.Property(a => a.DoorToken).HasMaxLength(MatchAttendance.DoorTokenLength).IsUnicode(false);
 
         builder.HasOne<Club>().WithMany().HasForeignKey(a => a.ClubId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Team>().WithMany().HasForeignKey(a => a.TeamId).OnDelete(DeleteBehavior.Restrict);
@@ -26,6 +27,7 @@ internal sealed class MatchAttendanceConfiguration : IEntityTypeConfiguration<Ma
         builder.Navigation(a => a.Tickets).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
 
         builder.HasIndex(a => new { a.ClubId, a.MatchId }).IsUnique();
+        builder.HasIndex(a => a.DoorToken).IsUnique().HasFilter("[DoorToken] IS NOT NULL");
     }
 }
 
@@ -36,9 +38,25 @@ internal sealed class MatchTicketSaleConfiguration : IEntityTypeConfiguration<Ma
         builder.ToTable("MatchTicketSales");
         builder.HasKey(t => t.Id);
         builder.Property(t => t.Id).ValueGeneratedNever();
-        builder.Ignore(t => t.AmountCents);
         builder.Property(t => t.Name).HasMaxLength(MatchAttendance.MaxTicketNameLength).IsRequired();
 
         builder.HasIndex(t => new { t.AttendanceId, t.Order });
+    }
+}
+
+// Los toques de la puerta: se borran con su taquilla. El tipo de entrada va sin clave ajena (SQL Server no admite dos
+// caminos de borrado en cascada hasta aquí): al quitar un tipo o corregir la taquilla, la aplicación se ocupa de sus toques.
+internal sealed class MatchAttendanceEntryConfiguration : IEntityTypeConfiguration<MatchAttendanceEntry>
+{
+    public void Configure(EntityTypeBuilder<MatchAttendanceEntry> builder)
+    {
+        builder.ToTable("MatchAttendanceEntries");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();
+
+        builder.HasOne<MatchAttendance>().WithMany().HasForeignKey(e => e.AttendanceId).OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(e => new { e.AttendanceId, e.TicketId });
+        builder.HasIndex(e => new { e.AttendanceId, e.RecordedAt });
     }
 }

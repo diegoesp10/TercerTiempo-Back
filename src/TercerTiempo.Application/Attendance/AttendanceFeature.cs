@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using FluentValidation;
 using TercerTiempo.Application.Abstractions.Identity;
@@ -19,26 +20,46 @@ using TercerTiempo.Domain.Teams;
 
 namespace TercerTiempo.Application.Attendance;
 
-public sealed record TicketSaleDto(string Name, int PriceCents, int Sold, long AmountCents);
+[Description("Un tipo de entrada de la taquilla con su precio en céntimos, las vendidas (a mano y en la puerta) y lo que suman.")]
+public sealed record TicketSaleDto(Guid Id, string Name, int PriceCents, int Sold, long AmountCents);
+
+[Description("Un tipo de entrada y su precio, para proponerlo en la siguiente taquilla.")]
+public sealed record TicketTypeDto(string Name, int PriceCents);
 
 public sealed record MatchAttendanceDto(
     Guid MatchId,
     Guid TeamId,
     string TeamName,
     MatchDto Match,
-    [property: Description("El equipo del club juega en casa: es su taquilla.")]
-    bool IsHome,
-    [property: Description("El partido ya ha empezado: se puede apuntar su taquilla.")]
+    [property: Description("El partido ya ha empezado.")]
     bool Started,
-    [property: Description("Ya tiene taquilla apuntada.")]
+    [property: Description("Hoy es el día del partido (hora de España).")]
+    bool IsToday,
+    [property: Description("Ahora se puede abrir (o volver a abrir) la taquilla en directo: el día del partido, sin estar ya abierta y sin estar aplazado ni cancelado.")]
+    bool CanOpen,
+    [property: Description("Ahora se puede apuntar o corregir a mano: desde el día del partido y con la taquilla cerrada.")]
+    bool CanRecord,
+    [property: Description("Ya tiene taquilla: se abrió en directo o se apuntó a mano.")]
     bool Recorded,
-    [property: Description("Personas que vinieron al partido (con o sin entrada); null si no se ha apuntado.")]
+    [property: Description("Preparada (tipos, precios o el enlace de la puerta) pero todavía sin abrir ni apuntar.")]
+    bool Prepared,
+    [property: Description("La taquilla en directo está abierta.")]
+    bool IsOpen,
+    DateTimeOffset? OpenedAt,
+    DateTimeOffset? ClosedAt,
+    [property: Description("Personas que entraron (con entrada y sin ella); null si no se ha apuntado.")]
     int? Spectators,
+    [property: Description("Personas que entraron sin entrada (socios, invitados...).")]
+    int FreeEntries,
     int TicketsSold,
     long RevenueCents,
     IReadOnlyList<TicketSaleDto> Tickets,
     string? Notes,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    [property: Description("Tiene un enlace para la puerta.")]
+    bool HasDoorLink,
+    [property: Description("Huella de lo apuntado: se manda al corregir para no pisar lo que haya entrado entretanto.")]
+    string Stamp);
 
 public sealed record ClubAttendanceTeamDto(Guid TeamId, string TeamName, string? CrestUrl);
 
@@ -47,30 +68,31 @@ public sealed record ClubAttendanceDto(
     string? SeasonLabel,
     string Currency,
     IReadOnlyList<ClubAttendanceTeamDto> Teams,
-    [property: Description("Los partidos de los equipos del club en la temporada, del más reciente al más antiguo, sin los cancelados.")]
+    [property: Description("Los partidos en casa de los equipos del club en la temporada, del más reciente al más antiguo, sin los cancelados (salvo que tengan taquilla).")]
     IReadOnlyList<MatchAttendanceDto> Matches,
-    [property: Description("Los tipos de entrada y precios de la última taquilla apuntada, para proponerlos en la siguiente.")]
-    IReadOnlyList<TicketSaleDto> LastTickets);
+    [property: Description("Los tipos de entrada y precios de la última taquilla, para proponerlos en la siguiente.")]
+    IReadOnlyList<TicketTypeDto> LastTickets);
 
-public sealed record TicketSaleInput(string Name, int PriceCents, int Sold);
+[Description("Una línea al apuntar a mano: con el id de una que ya estaba se conserva (y sus toques de la puerta); sin él, es nueva.")]
+public sealed record TicketSaleInput(Guid? Id, string Name, int PriceCents, int Sold);
 
 public sealed record AttendanceExportDto(string FileName, byte[] Content);
 
 public sealed record GetClubAttendanceQuery(Guid? TeamId) : IQuery<ClubAttendanceDto>;
 
-public sealed record ExportClubAttendanceQuery(Guid? TeamId, bool HomeOnly) : IQuery<AttendanceExportDto>;
+public sealed record ExportClubAttendanceQuery(Guid? TeamId) : IQuery<AttendanceExportDto>;
 
-public sealed record RecordMatchAttendanceCommand(Guid MatchId, Guid? TeamId, int? Spectators, IReadOnlyList<TicketSaleInput>? Tickets, string? Notes)
+public sealed record RecordMatchAttendanceCommand(Guid MatchId, int FreeEntries, IReadOnlyList<TicketSaleInput>? Tickets, string? Notes, string? Stamp)
     : ICommand<MatchAttendanceDto>;
 
-public sealed record DeleteMatchAttendanceCommand(Guid MatchId, Guid? TeamId) : ICommand<MatchAttendanceDto>;
+public sealed record DeleteMatchAttendanceCommand(Guid MatchId) : ICommand<MatchAttendanceDto>;
 
 internal sealed class RecordMatchAttendanceValidator : AbstractValidator<RecordMatchAttendanceCommand>
 {
     public RecordMatchAttendanceValidator()
     {
         RuleFor(x => x.MatchId).NotEmpty();
-        RuleFor(x => x.Spectators).InclusiveBetween(0, MatchAttendance.MaxSpectators).When(x => x.Spectators.HasValue);
+        RuleFor(x => x.FreeEntries).InclusiveBetween(0, MatchAttendance.MaxPeople);
         RuleFor(x => x.Notes).MaximumLength(MatchAttendance.MaxNotesLength);
         RuleFor(x => x.Tickets!.Count).LessThanOrEqualTo(MatchAttendance.MaxTicketTypes).When(x => x.Tickets is not null).OverridePropertyName("tickets");
         RuleForEach(x => x.Tickets).ChildRules(ticket =>
@@ -82,8 +104,8 @@ internal sealed class RecordMatchAttendanceValidator : AbstractValidator<RecordM
     }
 }
 
-// La taquilla es solo de la cuenta de club, con su licencia vigente: la de los partidos de sus equipos en la temporada que
-// se está viendo. Sin licencia no se ve ni se exporta, pero lo apuntado se conserva para cuando la renueve.
+// La taquilla es solo de la cuenta de club, con su licencia vigente, y solo de los partidos en casa de sus equipos: fuera
+// no se cobra entrada. Sin licencia no se ve ni se exporta, pero lo apuntado se conserva para cuando la renueve.
 internal static class ClubAttendance
 {
     public const string Currency = "EUR";
@@ -92,14 +114,21 @@ internal static class ClubAttendance
         ICurrentUser currentUser, IClubStore clubs, ILicenseGate licenses, TimeProvider clock, CancellationToken cancellationToken)
     {
         var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        await EnsureLicensedAsync(club, licenses, clock, cancellationToken);
+        return club;
+    }
+
+    public static async Task EnsureLicensedAsync(Club club, ILicenseGate licenses, TimeProvider clock, CancellationToken cancellationToken)
+    {
         if (!(await licenses.EnsureForClubAsync(club, cancellationToken)).IsActiveOn(SquadAccess.Today(clock)))
             throw new ForbiddenException(ErrorCode.AttendanceLicenseRequired);
-        return club;
     }
 
     public sealed record TeamSeason(Team Team, IReadOnlyList<Match> Matches);
 
-    public static async Task<IReadOnlyList<TeamSeason>> SeasonsAsync(
+    // Los partidos en casa de cada equipo del club en la temporada que se está viendo (también los cancelados: quien llama
+    // decide si se enseñan).
+    public static async Task<IReadOnlyList<TeamSeason>> HomeSeasonsAsync(
         Club club, Guid? teamId, ITeamStore teams, IMatchStore matches, ICompetitionStore competitions, ISeasonContext seasons, CancellationToken cancellationToken)
     {
         var ids = club.Teams.Select(t => t.TeamId).Where(id => teamId is null || id == teamId).ToList();
@@ -121,37 +150,90 @@ internal static class ClubAttendance
             {
                 list = [];
             }
-            result.Add(new TeamSeason(team, list.Where(m => m.Status != MatchStatus.Cancelled).ToList()));
+            result.Add(new TeamSeason(team, list.Where(m => m.IsHome(id)).ToList()));
         }
         return result;
     }
 
-    // El equipo del club en ese partido; si se enfrentan dos del club (primer equipo y filial), el que se pida o el local.
-    public static Guid TeamOf(Club club, Match match, Guid? teamId)
+    // El equipo del club que juega en casa ese partido. Si el del club juega fuera, no hay taquilla que apuntar.
+    public static Guid HomeTeamOf(Club club, Match match)
     {
         var ours = club.Teams.Select(t => t.TeamId).Where(match.Involves).ToList();
-        if (ours.Count == 0 || (teamId is { } asked && !ours.Contains(asked)))
-            throw new ForbiddenException(ErrorCode.ClubTeamNotLinked);
-        return teamId ?? (ours.Contains(match.HomeTeamId) ? match.HomeTeamId : ours[0]);
+        if (ours.Count == 0) throw new ForbiddenException(ErrorCode.ClubTeamNotLinked);
+        if (!ours.Contains(match.HomeTeamId)) throw new ConflictException(ErrorCode.AttendanceAwayMatch);
+        return match.HomeTeamId;
     }
 
-    public static MatchAttendanceDto Row(Team team, Match match, MatchAttendance? attendance, IReadOnlyDictionary<Guid, Team> teamMap, DateTimeOffset now) =>
-        new(match.Id, team.Id, team.Name, MatchMapper.ToDto(match, teamMap), match.IsHome(team.Id), match.KickoffAt <= now,
-            attendance is not null, attendance?.Spectators, attendance?.TicketsSold ?? 0, attendance?.RevenueCents ?? 0,
-            attendance is null ? [] : Tickets(attendance), attendance?.Notes, attendance?.UpdatedAt);
+    public sealed record Figures(IReadOnlyList<TicketSaleDto> Tickets, int Free, int TicketsSold, long RevenueCents)
+    {
+        public int People => Free + TicketsSold;
+    }
 
-    public static IReadOnlyList<TicketSaleDto> Tickets(MatchAttendance attendance) =>
-        attendance.Tickets.OrderBy(t => t.Order).Select(t => new TicketSaleDto(t.Name, t.PriceCents, t.Sold, t.AmountCents)).ToList();
+    // Lo apuntado a mano más los toques de la puerta, tipo por tipo.
+    public static Figures FiguresOf(MatchAttendance? attendance, AttendanceEntryTotals entries)
+    {
+        if (attendance is null) return new([], 0, 0, 0);
+        var tickets = attendance.Tickets
+            .OrderBy(t => t.Order)
+            .Select(t =>
+            {
+                var sold = t.Sold + entries.Of(t.Id);
+                return new TicketSaleDto(t.Id, t.Name, t.PriceCents, sold, (long)t.PriceCents * sold);
+            })
+            .ToList();
+        return new(tickets, attendance.FreeEntries + entries.Free, tickets.Sum(t => t.Sold), tickets.Sum(t => t.AmountCents));
+    }
+
+    // Cambia con cualquier cosa que se vea de la taquilla: abrirla, cerrarla, corregirla, los tipos, el enlace de la puerta y
+    // cada toque o «Deshacer» de cualquier móvil.
+    public static string StampOf(MatchAttendance? attendance, AttendanceEntryStamp entries)
+    {
+        if (attendance is null) return "0";
+        var text = string.Join('|',
+            attendance.Id, attendance.UpdatedAt.UtcTicks, attendance.OpenedAt?.UtcTicks, attendance.ClosedAt?.UtcTicks,
+            attendance.CorrectedAt?.UtcTicks, entries.Recorded, entries.Undone, entries.LastRecordedAt?.UtcTicks, entries.LastUndoneAt?.UtcTicks);
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
+    }
+
+    public static MatchAttendanceDto Row(
+        Team team, Match match, MatchAttendance? attendance, AttendanceEntryTotals entries, IReadOnlyDictionary<Guid, Team> teamMap, DateTimeOffset now)
+    {
+        var figures = FiguresOf(attendance, entries);
+        var recorded = attendance?.IsRecorded ?? false;
+        var open = attendance?.IsOpen ?? false;
+        return new(match.Id, team.Id, team.Name, MatchMapper.ToDto(match, teamMap),
+            match.KickoffAt <= now,
+            SpainTime.Today(match.KickoffAt) == SpainTime.Today(now),
+            MatchAttendance.OpensFor(match, now) && !open,
+            MatchAttendance.RecordsFor(match, now) && !open,
+            recorded,
+            attendance is not null && !recorded,
+            open,
+            attendance?.OpenedAt,
+            attendance?.ClosedAt,
+            recorded ? figures.People : null,
+            figures.Free,
+            figures.TicketsSold,
+            figures.RevenueCents,
+            figures.Tickets,
+            attendance?.Notes,
+            attendance?.UpdatedAt,
+            attendance?.DoorToken is not null,
+            StampOf(attendance, entries.Stamp));
+    }
 
     public static async Task<IReadOnlyDictionary<Guid, Team>> TeamsOfAsync(IEnumerable<Match> list, ITeamStore teams, CancellationToken cancellationToken) =>
         (await teams.GetByIdsAsync(list.SelectMany(m => new[] { m.HomeTeamId, m.AwayTeamId }).Distinct(), cancellationToken)).ToDictionary(t => t.Id);
 
     public static async Task<MatchAttendanceDto> RowAsync(
-        Club club, Match match, Guid teamId, MatchAttendance? attendance, ITeamStore teams, TimeProvider clock, CancellationToken cancellationToken)
+        Match match, Guid teamId, MatchAttendance? attendance, IMatchAttendanceStore attendances, ITeamStore teams, TimeProvider clock, CancellationToken cancellationToken)
     {
         var teamMap = await TeamsOfAsync([match], teams, cancellationToken);
         var team = teamMap.GetValueOrDefault(teamId) ?? throw new NotFoundException(ErrorCode.TeamNotFound, teamId);
-        return Row(team, match, attendance, teamMap, clock.GetUtcNow());
+        var entries = attendance is null
+            ? AttendanceEntryTotals.None
+            : (await attendances.EntryTotalsAsync([attendance.Id], null, cancellationToken)).GetValueOrDefault(attendance.Id, AttendanceEntryTotals.None);
+        return Row(team, match, attendance, entries, teamMap, clock.GetUtcNow());
     }
 }
 
@@ -169,17 +251,26 @@ internal sealed class GetClubAttendanceHandler(
     public async Task<ClubAttendanceDto> Handle(GetClubAttendanceQuery query, CancellationToken cancellationToken)
     {
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
-        var seasonsOfTeams = await ClubAttendance.SeasonsAsync(club, query.TeamId, teams, matches, competitions, seasons, cancellationToken);
+        var seasonsOfTeams = await ClubAttendance.HomeSeasonsAsync(club, query.TeamId, teams, matches, competitions, seasons, cancellationToken);
         var all = await attendances.GetByClubAsync(club.Id, cancellationToken);
-        var recorded = all.ToDictionary(a => (a.TeamId, a.MatchId));
-        var teamMap = await ClubAttendance.TeamsOfAsync(seasonsOfTeams.SelectMany(s => s.Matches), teams, cancellationToken);
+        var byMatch = all.ToDictionary(a => a.MatchId);
+        // Un partido cancelado no se enseña, salvo que ya tuviera taquilla (se suspendió con la gente dentro).
+        var listed = seasonsOfTeams
+            .SelectMany(s => s.Matches
+                .Select(m => (s.Team, Match: m, Attendance: byMatch.GetValueOrDefault(m.Id)))
+                .Where(x => x.Match.Status != MatchStatus.Cancelled || x.Attendance?.IsRecorded == true))
+            .ToList();
+        var entries = await attendances.EntryTotalsAsync(
+            listed.Where(x => x.Attendance is not null).Select(x => x.Attendance!.Id).ToList(), null, cancellationToken);
+        var teamMap = await ClubAttendance.TeamsOfAsync(listed.Select(x => x.Match), teams, cancellationToken);
         var now = clock.GetUtcNow();
 
-        var rows = seasonsOfTeams
-            .SelectMany(s => s.Matches.Select(m => ClubAttendance.Row(s.Team, m, recorded.GetValueOrDefault((s.Team.Id, m.Id)), teamMap, now)))
+        var rows = listed
+            .Select(x => ClubAttendance.Row(x.Team, x.Match, x.Attendance,
+                x.Attendance is null ? AttendanceEntryTotals.None : entries.GetValueOrDefault(x.Attendance.Id, AttendanceEntryTotals.None), teamMap, now))
             .OrderByDescending(r => r.Match.KickoffAt)
             .ToList();
-        // Los precios de la última taquilla de cualquier temporada: lo normal es que se repitan.
+        // Los tipos y precios de la última taquilla de cualquier temporada: lo normal es que se repitan.
         var last = all.Where(a => a.Tickets.Count > 0).OrderByDescending(a => a.UpdatedAt).FirstOrDefault();
         var allTeams = seasonsOfTeams.Count == club.Teams.Count || query.TeamId is null
             ? seasonsOfTeams.Select(s => s.Team)
@@ -190,10 +281,13 @@ internal sealed class GetClubAttendanceHandler(
             ClubAttendance.Currency,
             allTeams.OrderBy(t => t.Name).Select(t => new ClubAttendanceTeamDto(t.Id, t.Name, t.CrestLink())).ToList(),
             rows,
-            last is null ? [] : ClubAttendance.Tickets(last).Select(t => t with { Sold = 0, AmountCents = 0 }).ToList());
+            last is null ? [] : last.Tickets.OrderBy(t => t.Order).Select(t => new TicketTypeDto(t.Name, t.PriceCents)).ToList());
     }
 }
 
+// Apuntar o corregir a mano: las cifras quedan como se escriben. Los toques que llevaba de la puerta ya estaban sumados en
+// lo que se corrige, así que pasan a formar parte de ellas y se borran. Si mientras se corregía entró más gente (o se
+// corrigió en otro sitio), la huella ya no coincide y se avisa en vez de pisarlo.
 internal sealed class RecordMatchAttendanceHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
@@ -209,28 +303,34 @@ internal sealed class RecordMatchAttendanceHandler(
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
         var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.MatchNotFound, command.MatchId);
-        var teamId = ClubAttendance.TeamOf(club, match, command.TeamId);
+        var teamId = ClubAttendance.HomeTeamOf(club, match);
         var now = clock.GetUtcNow();
-        if (match.Status == MatchStatus.Cancelled || match.KickoffAt > now)
+        if (!MatchAttendance.RecordsFor(match, now))
             throw new ConflictException(ErrorCode.AttendanceMatchNotStarted);
 
         var attendance = await attendances.GetAsync(club.Id, match.Id, cancellationToken);
-        if (attendance is null)
-        {
-            attendance = MatchAttendance.Create(club.Id, teamId, match.Id, now);
-            attendances.Add(attendance);
-        }
+        if (attendance?.IsOpen == true)
+            throw new ConflictException(ErrorCode.AttendanceBoxOfficeOpen);
+        var entries = attendance is null ? [] : await attendances.GetAllEntriesAsync(attendance.Id, cancellationToken);
+        if (command.Stamp is { } stamp && stamp != ClubAttendance.StampOf(attendance, AttendanceEntryStamp.Of(entries)))
+            throw new ConflictException(ErrorCode.AttendanceChanged);
+
+        var isNew = attendance is null;
+        attendance ??= MatchAttendance.Create(club.Id, teamId, match.Id, now);
         attendance.Record(
-            command.Spectators,
-            (command.Tickets ?? []).Select(t => new TicketSaleDraft(t.Name, t.PriceCents, t.Sold)).ToList(),
+            command.FreeEntries,
+            (command.Tickets ?? []).Select(t => new TicketSaleDraft(t.Name, t.PriceCents, t.Sold, t.Id)).ToList(),
             command.Notes,
             now);
+        if (isNew) attendances.Add(attendance);
+        attendances.RemoveEntries(entries);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await ClubAttendance.RowAsync(club, match, attendance.TeamId, attendance, teams, clock, cancellationToken);
+        return await ClubAttendance.RowAsync(match, attendance.TeamId, attendance, attendances, teams, clock, cancellationToken);
     }
 }
 
+// Borrar la taquilla entera (lo apuntado, los toques de la puerta y su enlace). Abierta no se borra: primero se cierra.
 internal sealed class DeleteMatchAttendanceHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
@@ -246,19 +346,21 @@ internal sealed class DeleteMatchAttendanceHandler(
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
         var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.MatchNotFound, command.MatchId);
-        var teamId = ClubAttendance.TeamOf(club, match, command.TeamId);
+        var teamId = ClubAttendance.HomeTeamOf(club, match);
 
         if (await attendances.GetAsync(club.Id, match.Id, cancellationToken) is { } attendance)
         {
+            if (attendance.IsOpen) throw new ConflictException(ErrorCode.AttendanceBoxOfficeOpen);
             teamId = attendance.TeamId;
             attendances.Remove(attendance);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        return await ClubAttendance.RowAsync(club, match, teamId, null, teams, clock, cancellationToken);
+        return await ClubAttendance.RowAsync(match, teamId, null, attendances, teams, clock, cancellationToken);
     }
 }
 
-// Hoja para Excel: punto y coma, coma decimal y BOM UTF-8, que es lo que abre bien un Excel en español.
+// Hoja para Excel: punto y coma, coma decimal y BOM UTF-8, que es lo que abre bien un Excel en español. Solo los partidos en
+// casa con taquilla (abierta en directo o apuntada a mano).
 internal sealed class ExportClubAttendanceHandler(
     GetClubAttendanceHandler attendance) : IQueryHandler<ExportClubAttendanceQuery, AttendanceExportDto>
 {
@@ -268,12 +370,12 @@ internal sealed class ExportClubAttendanceHandler(
     {
         var data = await attendance.Handle(new GetClubAttendanceQuery(query.TeamId), cancellationToken);
         var rows = data.Matches
-            .Where(r => r.Recorded && (!query.HomeOnly || r.IsHome))
+            .Where(r => r.Recorded)
             .OrderBy(r => r.Match.KickoffAt)
             .ToList();
 
         var csv = new StringBuilder();
-        csv.AppendLine(Line("Fecha", "Jornada", "Equipo", "Local", "Visitante", "Resultado", "En casa", "Asistentes", "Tipo de entrada",
+        csv.AppendLine(Line("Fecha", "Jornada", "Equipo", "Local", "Visitante", "Resultado", "Asistentes", "Sin entrada", "Tipo de entrada",
             "Precio (€)", "Vendidas", "Importe (€)", "Notas"));
         foreach (var row in rows)
         {
@@ -285,8 +387,8 @@ internal sealed class ExportClubAttendanceHandler(
                 row.Match.HomeTeam.Name,
                 row.Match.AwayTeam.Name,
                 row.Match.HomeGoals is { } home && row.Match.AwayGoals is { } away ? $"{home}-{away}" : string.Empty,
-                row.IsHome ? "Sí" : "No",
-                row.Spectators?.ToString(Spanish) ?? string.Empty,
+                (row.Spectators ?? 0).ToString(Spanish),
+                row.FreeEntries.ToString(Spanish),
             };
             if (row.Tickets.Count == 0)
                 csv.AppendLine(Line([.. common, string.Empty, string.Empty, string.Empty, string.Empty, row.Notes ?? string.Empty]));
@@ -295,9 +397,9 @@ internal sealed class ExportClubAttendanceHandler(
         }
 
         csv.AppendLine();
-        csv.AppendLine(Line("Total", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, $"{rows.Count} {(rows.Count == 1 ? "partido" : "partidos")}",
-            rows.Sum(r => r.Spectators ?? 0).ToString(Spanish), string.Empty, string.Empty, rows.Sum(r => r.TicketsSold).ToString(Spanish),
-            Euros(rows.Sum(r => r.RevenueCents)), string.Empty));
+        csv.AppendLine(Line("Total", string.Empty, string.Empty, string.Empty, string.Empty, $"{rows.Count} {(rows.Count == 1 ? "partido" : "partidos")}",
+            rows.Sum(r => r.Spectators ?? 0).ToString(Spanish), rows.Sum(r => r.FreeEntries).ToString(Spanish), string.Empty, string.Empty,
+            rows.Sum(r => r.TicketsSold).ToString(Spanish), Euros(rows.Sum(r => r.RevenueCents)), string.Empty));
 
         var season = (data.SeasonLabel ?? "temporada").Replace('/', '-');
         var team = query.TeamId is { } id ? data.Teams.FirstOrDefault(t => t.TeamId == id)?.TeamName : null;

@@ -423,6 +423,16 @@ public static class ErrorCode
     public const string AttendanceDuplicateTicket = "attendance.duplicate_ticket";
     public const string AttendanceMatchNotStarted = "attendance.match_not_started";
     public const string AttendanceLicenseRequired = "attendance.license_required";
+    public const string AttendanceAwayMatch = "attendance.away_match";
+    public const string AttendanceNotMatchDay = "attendance.not_match_day";
+    public const string AttendanceNotOpened = "attendance.not_opened";
+    public const string AttendanceBoxOfficeOpen = "attendance.box_office_open";
+    public const string AttendanceBoxOfficeClosed = "attendance.box_office_closed";
+    public const string AttendanceTicketInUse = "attendance.ticket_in_use";
+    public const string AttendanceUnknownTicket = "attendance.unknown_ticket";
+    public const string AttendanceUnknownEntry = "attendance.unknown_entry";
+    public const string AttendanceChanged = "attendance.changed";
+    public const string AttendanceDoorLinkInvalid = "attendance.door_link_invalid";
 
     // Agenda de todo el club
     public const string ClubAgendaLicenseRequired = "club_agenda.license_required";

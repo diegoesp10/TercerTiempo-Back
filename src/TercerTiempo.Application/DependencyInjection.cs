@@ -28,6 +28,8 @@ public static class DependencyInjection
         services.AddSingleton<Search.SearchIndexHolder>();
         services.AddSingleton<Common.PhotoAccessMemo>();
         services.AddScoped<AppointmentRedemption>();
+        services.AddScoped<Attendance.BoxOfficeAccess>();
+        services.AddScoped<Attendance.BoxOfficeView>();
         services.AddScoped<Personal.FollowCards>();
         services.AddScoped<Licensing.ILicenseGate, Licensing.LicenseGate>();
         services.AddSingleton<Licensing.LicensingCatalogCache>();

@@ -230,11 +230,25 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("ClubId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("CorrectedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("DoorToken")
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<int>("FreeEntries")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("MatchId")
                         .HasColumnType("uniqueidentifier");
@@ -243,8 +257,8 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<int?>("Spectators")
-                        .HasColumnType("int");
+                    b.Property<DateTimeOffset?>("OpenedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("TeamId")
                         .HasColumnType("uniqueidentifier");
@@ -254,6 +268,10 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DoorToken")
+                        .IsUnique()
+                        .HasFilter("[DoorToken] IS NOT NULL");
+
                     b.HasIndex("MatchId");
 
                     b.HasIndex("TeamId");
@@ -262,6 +280,38 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("MatchAttendances", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchAttendanceEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AttendanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("MadeAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("TicketId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UndoneAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttendanceId", "RecordedAt");
+
+                    b.HasIndex("AttendanceId", "TicketId");
+
+                    b.ToTable("MatchAttendanceEntries", (string)null);
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchTicketSale", b =>
@@ -2862,13 +2912,73 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         {
                             Code = "attendance.match_not_started",
                             Language = "es",
-                            Message = "La taquilla se apunta cuando el partido ya ha empezado, y nunca la de un partido cancelado."
+                            Message = "La taquilla de un partido se apunta desde el día del partido, y nunca la de un partido cancelado."
                         },
                         new
                         {
                             Code = "attendance.license_required",
                             Language = "es",
                             Message = "La taquilla necesita la licencia del club vigente. Lo apuntado se conserva: renueva la licencia para volver a verla, apuntarla y exportarla."
+                        },
+                        new
+                        {
+                            Code = "attendance.away_match",
+                            Language = "es",
+                            Message = "La taquilla es la de los partidos en casa: fuera no se cobra entrada."
+                        },
+                        new
+                        {
+                            Code = "attendance.not_match_day",
+                            Language = "es",
+                            Message = "La taquilla en directo se abre el día del partido, y nunca la de un partido aplazado o cancelado."
+                        },
+                        new
+                        {
+                            Code = "attendance.not_opened",
+                            Language = "es",
+                            Message = "La taquilla de este partido todavía no se ha abierto."
+                        },
+                        new
+                        {
+                            Code = "attendance.box_office_open",
+                            Language = "es",
+                            Message = "La taquilla está abierta: ciérrala antes de corregirla o de borrarla."
+                        },
+                        new
+                        {
+                            Code = "attendance.box_office_closed",
+                            Language = "es",
+                            Message = "La taquilla ya está cerrada."
+                        },
+                        new
+                        {
+                            Code = "attendance.ticket_in_use",
+                            Language = "es",
+                            Message = "«{0}» ya tiene entradas apuntadas y no se puede quitar: déjala o corrígela cuando cierres la taquilla."
+                        },
+                        new
+                        {
+                            Code = "attendance.unknown_ticket",
+                            Language = "es",
+                            Message = "Ese tipo de entrada ya no está en la taquilla de este partido."
+                        },
+                        new
+                        {
+                            Code = "attendance.unknown_entry",
+                            Language = "es",
+                            Message = "Esa entrada no es de la taquilla de este partido."
+                        },
+                        new
+                        {
+                            Code = "attendance.changed",
+                            Language = "es",
+                            Message = "La taquilla ha cambiado mientras la corregías (han entrado más personas o se ha corregido en otro sitio): vuelve a abrirla para ver las cifras al día."
+                        },
+                        new
+                        {
+                            Code = "attendance.door_link_invalid",
+                            Language = "es",
+                            Message = "Este enlace de la taquilla ya no vale: el club lo ha quitado o el partido ya pasó. Pídele al club uno nuevo."
                         },
                         new
                         {
@@ -7346,6 +7456,17 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Purpose = "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Tercer Tiempo: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.",
                             SortOrder = 15,
                             Storage = "Cookie"
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000119"),
+                            Category = "Necessary",
+                            Duration = "Lo apuntado, hasta que llega al servidor; lo que distingue al móvil, hasta que lo borres",
+                            Name = "tt.box-office.*",
+                            Provider = "Tercer Tiempo",
+                            Purpose = "En la taquilla en directo de un partido: distingue este móvil de las otras puertas y guarda los que entran mientras no hay cobertura, para mandarlos en cuanto vuelva y no perder ninguno.",
+                            SortOrder = 80,
+                            Storage = "LocalStorage"
                         });
                 });
 
@@ -9767,6 +9888,15 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TeamId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchAttendanceEntry", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Attendance.MatchAttendance", null)
+                        .WithMany()
+                        .HasForeignKey("AttendanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
