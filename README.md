@@ -377,7 +377,9 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/passes/given`, `/api/passes/giveable` | Club o cuerpo técnico: los pases que ha dado (si se han canjeado, quién y cuándo) y de qué partidos puede darlos, para «Mis pases» y «Pases del club». Ver *Pases* |
 | GET / POST / PUT | `/api/clubs/me/passes/requests[/{requestId}/approve, /{requestId}/reject]`, `/api/clubs/me/passes/prices[/squads/{squadId}/matches/{matchId}]`, `/api/clubs/me/passes/earnings` | Club: solicitudes recibidas (aprobar genera el pase para quien lo pidió), precios por defecto del acta y del vídeo y el propio de un partido, y ventas |
 | GET / POST | `/api/clubs/me/payouts`, `/api/clubs/me/payouts/account` | Club: saldo, cobros y movimientos; alta de la cuenta de cobro en la pasarela; «Cobrar» (`POST`) todo el saldo |
-| GET / PUT / DELETE | `/api/clubs/me/attendance[/matches/{matchId}]`, `/api/clubs/me/attendance/export` | **Taquilla** (solo la cuenta de club, con su licencia vigente): asistentes, entradas por tipo y precio, recaudación y notas de cada partido; exportar a CSV |
+| GET / PUT / DELETE | `/api/clubs/me/attendance[/matches/{matchId}]`, `/api/clubs/me/attendance/export` | **Taquilla** (solo la cuenta de club, con su licencia vigente): los partidos en casa de sus equipos en la temporada con lo apuntado de cada uno; apuntar o corregir a mano con la taquilla cerrada (con `stamp`: 409 `attendance.changed` si ha entrado algo entretanto), borrarla y exportar a CSV. Ver *Taquilla* |
+| GET / PUT / POST / DELETE | `/api/clubs/me/attendance/matches/{matchId}/box-office[/stamp, /tickets, /open, /entries, /close, /door-link]` | **Taquilla en directo** de la cuenta del club: verla (con `deviceId`) y su huella, tipos de entrada y precios, abrirla el día del partido (o volver a abrirla), apuntar los toques de la puerta, cerrarla y sacar o quitar el enlace de la puerta |
+| GET / POST | `/api/box-office/{token}[/stamp, /open, /entries, /close]` | **Taquilla con el enlace de la puerta**, sin cuenta: solo la de ese partido; abrirla (solo si nadie la ha abierto), apuntar y cerrarla. Vale hasta el final del día siguiente al del partido |
 | GET | `/api/clubs/me/agenda?from=&to=[&teamId=]` | **Agenda del club** (solo la cuenta de club, con su licencia vigente): entrenamientos y partidos de las plantillas de todos sus equipos en la temporada que se ve, cada uno con su equipo y su plantilla; como mucho 120 días |
 | GET | `/api/licensing/plans` | Precios de las licencias (club, técnico e individuales de jugador y de entrenador), la prueba y la pasarela en uso. Público |
 | GET | `/api/licensing/status` | Licencia de la cuenta: la de los clubes de sus equipos, si puede usar sus herramientas propias (`accountLicensed`) y, jugador o entrenador, su licencia individual (`individual`, con `coveredByClub`) |
@@ -499,11 +501,33 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
 
 ### Taquilla
 
-`MatchAttendance` (`MatchAttendances`, con sus entradas en `MatchTicketSales`): asistentes, tipos de entrada con su
-precio y las vendidas, recaudación y notas de cada partido ya empezado de los equipos del club. Es solo de la cuenta de
-club y con su licencia vigente (403 `attendance.license_required`; lo apuntado se conserva). Se exporta a CSV para
-Excel (punto y coma, coma decimal, UTF-8 con BOM; una fila por tipo de entrada y una de totales; `homeOnly=true`, solo
-los partidos en casa).
+Solo de los partidos **en casa** de los equipos del club (fuera no se cobra entrada: 409 `attendance.away_match`), solo
+de la cuenta de club y con su licencia vigente (403 `attendance.license_required`; lo apuntado se conserva).
+
+- **Modelo**: `MatchAttendance` (`MatchAttendances`) con `FreeEntries` (personas sin entrada), `OpenedAt`, `ClosedAt`,
+  `CorrectedAt`, `DoorToken` y notas; sus tipos de entrada en `MatchTicketSales` (nombre, precio y `Sold`, lo apuntado a
+  mano), y cada toque de la puerta en `MatchAttendanceEntries` (`Id` que pone el móvil, `TicketId` o nada si es sin
+  entrada, `DeviceId`, `MadeAt` del móvil, `RecordedAt` y `UndoneAt` si se deshizo). Las cifras son lo de a mano más los
+  toques sin deshacer; un partido está apuntado si se abrió en directo o se apuntó a mano (`CorrectedAt`).
+- **En directo**: se abre el día del partido (hora de España) y nunca uno aplazado o cancelado (409
+  `attendance.not_match_day`); la cuenta del club la abre con sus tipos de entrada (`/open`, o los cambia con
+  `/tickets`; uno con toques no se quita: 422 `attendance.ticket_in_use`) y la vuelve a abrir si se cerró. Cada toque
+  (`/entries`, hasta 500 por lote, en orden) es `Enter` (una persona) o `Undo` (el toque con ese id): un id que ya está
+  no cuenta otra vez, así que los reintentos y la cola de un móvil sin cobertura no duplican nada; lo que no se puede
+  guardar vuelve en `rejected` con su código y el resto se guarda. Con la taquilla cerrada todavía entra un toque hecho
+  antes del cierre (o hasta 2 minutos después) si nadie la ha corregido a mano desde entonces; la hora de un móvil
+  adelantado se recorta a la del servidor. La huella (`/stamp`) cambia con cada toque, «Deshacer» o cambio de la taquilla.
+- **Enlace de la puerta**: `POST …/door-link` saca un código de 24 caracteres (único; uno nuevo deja sin valor el
+  anterior) y `DELETE` lo quita. Con `/api/box-office/{token}`, sin cuenta, solo se ve y se lleva esa taquilla: abrirla
+  si nadie la ha abierto, apuntar y cerrarla; vale hasta el final del día siguiente al del partido (404 después). Cambiar
+  los tipos, volver a abrirla, corregirla y el enlace son solo de la cuenta del club.
+- **A mano** (`PUT /api/clubs/me/attendance/matches/{matchId}`): desde el día del partido y con la taquilla cerrada
+  (409 `attendance.box_office_open`). Guarda las cifras como vienen (con los toques ya dentro: se suman a `Sold` y
+  `FreeEntries` y se borran) y, con `stamp`, comprueba que no ha entrado nada entretanto (409 `attendance.changed`).
+- **CSV** para Excel (punto y coma, coma decimal, UTF-8 con BOM): una fila por tipo de entrada, con las personas sin
+  entrada, y una de totales; solo los partidos en casa.
+- La migración `AttendanceBoxOffice` pasó las filas de antes a «sin entrada» = asistentes − vendidas y las dejó como
+  apuntadas.
 
 ### Agenda del club
 
@@ -1181,7 +1205,8 @@ tras `StrikeMemoryHours` sin incidencias vuelve al primer escalón. Mientras dur
 `Retry-After` y ProblemDetails (`throttle.too_many_requests` / `throttle.banned`). Las rutas de `ExemptRoutes` no
 cuentan para el límite por endpoint (sí para el de la IP): en la API, escudos, fotos, recortes del análisis y las
 huellas y el avance que la web consulta cada pocos segundos (`…/callup/stamp`, `…/video-analysis/stamp`,
-`…/videos/progress`); en el servicio de vídeo, los trozos de una subida, la reproducción y la descarga. La IP es la que
+`…/videos/progress`, `…/box-office/stamp`) y los toques de la taquilla en directo (`…/box-office/entries` y
+`/api/box-office/{token}/entries`, también la huella del enlace de la puerta); en el servicio de vídeo, los trozos de una subida, la reproducción y la descarga. La IP es la que
 deja `UseForwardedHeaders` con
 `ReverseProxy:ForwardLimit` proxies de confianza delante (1 con Nginx solo, 2 con un túnel o un Caddy delante).
 Es por proceso: con varias instancias haría falta compartir los contadores (Redis).

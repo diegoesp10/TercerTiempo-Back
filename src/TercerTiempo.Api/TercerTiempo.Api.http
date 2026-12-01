@@ -17,6 +17,10 @@
 @videoId = PEGA_AQUI_EL_ID_DE_UN_VIDEO
 @passCode = PEGA_AQUI_EL_CODIGO_DE_UN_PASE
 @recipientId = PEGA_AQUI_EL_ID_DE_UNA_CUENTA_DE_GET_PASS_RECIPIENTS
+@doorToken = PEGA_AQUI_EL_CODIGO_DEL_ENLACE_DE_LA_PUERTA
+@ticketId = PEGA_AQUI_EL_ID_DE_UN_TIPO_DE_ENTRADA_DE_LA_TAQUILLA
+# Un identificador por móvil (lo crea la web la primera vez): con él la taquilla da las cifras de cada puerta.
+@deviceId = 0b0e4a52-6f1d-4f43-9a55-2a8c41d1c001
 
 ### Alta como club (nombre tal y como sale en GET /api/clubs/catalog; con la beta cerrada, el código es la invitación de club)
 POST {{baseUrl}}/api/auth/register
@@ -107,6 +111,109 @@ Authorization: Bearer {{token}}
 ### Club: agenda de todos sus equipos (entrenamientos y partidos de cada plantilla; teamId opcional, como mucho 120 días)
 GET {{baseUrl}}/api/clubs/me/agenda?from=2026-12-01&to=2026-12-31
 Authorization: Bearer {{token}}
+
+### Club: taquilla de la temporada (solo los partidos en casa de sus equipos; teamId opcional)
+GET {{baseUrl}}/api/clubs/me/attendance
+Authorization: Bearer {{token}}
+
+### Club: taquilla en directo de un partido (cifras de todas las puertas y las de este móvil)
+GET {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office?deviceId={{deviceId}}
+Authorization: Bearer {{token}}
+
+### Club: iniciar la recaudación (el día del partido) con sus tipos de entrada y precios en céntimos
+POST {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/open
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "deviceId": "{{deviceId}}",
+  "tickets": [
+    { "id": null, "name": "General", "priceCents": 500 },
+    { "id": null, "name": "Socios", "priceCents": 300 }
+  ]
+}
+
+### Club: cambiar tipos y precios antes o durante (con el id de uno que ya estaba se cambia ese; uno con toques no se quita)
+PUT {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/tickets
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "tickets": [
+    { "id": "{{ticketId}}", "name": "General", "priceCents": 600 }
+  ]
+}
+
+### Club: apuntar toques (Enter: una persona, con ticketId o null si es sin entrada; Undo: deshace el toque con ese id). Un id repetido no cuenta dos veces
+POST {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/entries
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "deviceId": "{{deviceId}}",
+  "operations": [
+    { "id": "5d1c9e4a-1f6b-4c7e-8a2d-0e5f6a7b8c01", "kind": "Enter", "ticketId": "{{ticketId}}", "at": "2026-12-13T10:30:00Z" },
+    { "id": "5d1c9e4a-1f6b-4c7e-8a2d-0e5f6a7b8c02", "kind": "Enter", "ticketId": null, "at": "2026-12-13T10:30:05Z" },
+    { "id": "5d1c9e4a-1f6b-4c7e-8a2d-0e5f6a7b8c02", "kind": "Undo", "ticketId": null, "at": "2026-12-13T10:30:09Z" }
+  ]
+}
+
+### Club: la huella de la taquilla (cambia con cada toque; la web pregunta cada pocos segundos y pide lo entero si cambia)
+GET {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/stamp
+Authorization: Bearer {{token}}
+
+### Club: sacar el enlace de la puerta (uno nuevo deja sin valor el anterior; vale hasta el día siguiente al del partido)
+POST {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/door-link
+Authorization: Bearer {{token}}
+
+### Club: quitar el enlace de la puerta
+DELETE {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/door-link
+Authorization: Bearer {{token}}
+
+### Club: cerrar la taquilla (también para las otras puertas; el partido queda apuntado)
+POST {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}/box-office/close?deviceId={{deviceId}}
+Authorization: Bearer {{token}}
+
+### Club: corregir a mano con la taquilla cerrada (las cifras quedan como vienen; con stamp, 409 attendance.changed si entró algo entretanto)
+PUT {{baseUrl}}/api/clubs/me/attendance/matches/{{matchId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "freeEntries": 40,
+  "tickets": [
+    { "id": "{{ticketId}}", "name": "General", "priceCents": 500, "sold": 120 }
+  ],
+  "notes": "Se contaron las entradas en papel",
+  "stamp": "PEGA_AQUI_EL_STAMP_DE_GET_ATTENDANCE"
+}
+
+### Club: la taquilla de la temporada en CSV (para Excel)
+GET {{baseUrl}}/api/clubs/me/attendance/export
+Authorization: Bearer {{token}}
+
+### Enlace de la puerta, sin cuenta: la taquilla de ese partido
+GET {{baseUrl}}/api/box-office/{{doorToken}}?deviceId={{deviceId}}
+
+### Enlace de la puerta: iniciar la recaudación (solo si nadie la ha abierto; los tipos los prepara el club)
+POST {{baseUrl}}/api/box-office/{{doorToken}}/open?deviceId={{deviceId}}
+
+### Enlace de la puerta: apuntar toques
+POST {{baseUrl}}/api/box-office/{{doorToken}}/entries
+Content-Type: application/json
+
+{
+  "deviceId": "{{deviceId}}",
+  "operations": [
+    { "id": "7a3f2b1c-9d8e-4f6a-b5c4-d3e2f1a0b901", "kind": "Enter", "ticketId": "{{ticketId}}", "at": "2026-12-13T10:31:00Z" }
+  ]
+}
+
+### Enlace de la puerta: la huella
+GET {{baseUrl}}/api/box-office/{{doorToken}}/stamp
+
+### Enlace de la puerta: cerrar la taquilla (volver a abrirla es cosa del club)
+POST {{baseUrl}}/api/box-office/{{doorToken}}/close?deviceId={{deviceId}}
 
 ### Club: acortar o prorrogar un nombramiento
 PUT {{baseUrl}}/api/clubs/me/appointments/{{appointmentId}}
