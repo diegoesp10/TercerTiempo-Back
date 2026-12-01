@@ -249,7 +249,8 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   y `SeenAt` (doble check verde: la abrió; firmarla también cuenta), con recuentos `sent`/`seen`. La app del jugador la
   marca vista al abrirla; el cuerpo técnico puede reenviarla a quien aún no la ha visto (migración `CallUpSeen`).
   En el frontal, la agenda de cada plantilla (calendario y «Lo próximo» con entrenamientos y partidos juntos) no es una
-  pestaña de la plantilla: está en la **Agenda** del técnico (`/agenda?plantilla={id}`) y en la del club. Los enlaces
+  pestaña de la plantilla: está en la **Agenda** del técnico (`/agenda?plantilla={id}`), en la del club y en la del
+  jugador (`/mi-agenda`, la de su plantilla). Los enlaces
   de los avisos (`/plantillas/{id}/agenda`, con `?sesion=` si son de un entrenamiento, y `/entrenamientos` en los viejos)
   siguen valiendo: el frontal los lleva a la agenda de cada cuenta. El panel del club y del técnico enseña lo próximo de
   cada plantilla.
