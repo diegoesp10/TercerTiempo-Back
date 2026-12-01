@@ -193,6 +193,27 @@ public class VideoViewsTests
         Assert.False(locked.CanSeeViewers);
     }
 
+    // «Eliminar» sale solo a quien de verdad puede borrarlo: el cuerpo técnico vigente. El club consulta la plantilla y
+    // descarga el vídeo, pero no lo borra (antes le salía el botón y el borrado le daba 403).
+    [Fact]
+    public async Task Delete_is_offered_only_to_the_current_staff_who_can_actually_delete_it()
+    {
+        var f = new Fixture();
+
+        var forClub = Assert.Single(await f.List(f.ClubUser).Handle(new(f.Played.Id), default));
+        Assert.False(forClub.CanDelete);
+        Assert.True(forClub.CanDownload);
+        await Assert.ThrowsAsync<ForbiddenException>(() => f.Delete(f.ClubUser).Handle(new(f.Video.Id), default));
+
+        foreach (var user in new ICurrentUser[] { f.PlayerUser, f.PassHolderUser, new Admin() })
+            Assert.False(Assert.Single(await f.List(user).Handle(new(f.Played.Id), default)).CanDelete);
+
+        Assert.True(Assert.Single(await f.List(f.UploaderUser).Handle(new(f.Played.Id), default)).CanDelete);
+        Assert.True(Assert.Single(await f.List(f.AssistantUser).Handle(new(f.Played.Id), default)).CanDelete);
+        await f.Delete(f.AssistantUser).Handle(new(f.Video.Id), default);
+        Assert.True(f.Video.IsDeleted);
+    }
+
     [Fact]
     public async Task Deleting_the_video_also_deletes_who_watched_it()
     {

@@ -950,7 +950,9 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <Videos:Directory>/analys
 **Acceso** (`VideoAccess`): un vídeo nunca es público. Lo ven la plantilla que lo subió (club, cuerpo técnico vigente y
 jugadores vinculados: `Owner`), el administrador (`Admin`) y quien tenga un pase del partido que lo incluya (`Pass`);
 de una plantilla pública se puede pedir el acceso al club (`Locked`). Descargan el archivo el club, el cuerpo técnico y
-los pases con descarga. Como el reproductor no puede enviar el JWT, `POST /media/videos/{id}/ticket` emite un ticket
+los pases con descarga. Lo borra solo el cuerpo técnico vigente (`DELETE /media/videos/{id}`): el club consulta la
+plantilla pero no la lleva, así que la lista no le ofrece «Eliminar» (`CanDelete`) y el borrado le responde 403
+`squad.club_read_only`. Como el reproductor no puede enviar el JWT, `POST /media/videos/{id}/ticket` emite un ticket
 de vida deslizante (`Videos:TicketMinutes`, tope `Videos:TicketMaxHours`, en memoria del servicio) y
 `GET /media/videos/{id}/stream?ticket=` sirve el archivo con soporte de rangos (206); la descarga tiene su propio ticket
 (`…/download-ticket` y `…/download?ticket=`). Todas las rutas pasan por la puerta de licencias del equipo que subió el

@@ -56,8 +56,11 @@ internal sealed class ListMatchVideosHandler(
                 var pass = insight.GetValueOrDefault((v.SquadId, v.MatchId), MatchInsight.None);
                 var clubOwner = club?.Manages(v.TeamId) == true;
                 var level = VideoAccess.LevelFor(v, ownerSquad, currentUser, pass, clock, clubOwner);
-                var manager = ownerSquad is not null && (SquadAccess.IsStaff(ownerSquad, currentUser, clock) || clubOwner);
-                return (Video: v, Level: level, Pass: pass, ClubOwner: clubOwner, Manager: manager);
+                // Descargan el club y el cuerpo técnico vigente; borrar, como todo lo que cambia la plantilla, solo el cuerpo
+                // técnico: el club la consulta, pero no la lleva (el borrado le respondería 403).
+                var staff = ownerSquad is not null && SquadAccess.IsStaff(ownerSquad, currentUser, clock);
+                var manager = ownerSquad is not null && (staff || clubOwner);
+                return (Video: v, Level: level, Pass: pass, ClubOwner: clubOwner, Manager: manager, Staff: staff);
             })
             .Where(x => x.Level != VideoAccessLevel.None)
             .ToList();
@@ -70,7 +73,7 @@ internal sealed class ListMatchVideosHandler(
             .Select(x => VideoMapper.ToDto(x.Video,
                 teamMap.GetValueOrDefault(x.Video.TeamId)?.Name ?? "Equipo",
                 x.Video.UploadedByClubId is { } id ? clubMap.GetValueOrDefault(id)?.Name ?? "Club" : x.Video.UploadedByCoachId is { } coach ? coachMap.GetValueOrDefault(coach)?.DisplayName ?? "Cuerpo técnico" : "Equipo",
-                x.Level, VideoAccess.CanDownload(x.Level, x.Manager, x.Pass), x.Manager, VideoMapper.UploadedBy(x.Video, currentUser.CoachId, currentUser.ClubId),
+                x.Level, VideoAccess.CanDownload(x.Level, x.Manager, x.Pass), x.Staff, VideoMapper.UploadedBy(x.Video, currentUser.CoachId, currentUser.ClubId),
                 counts.GetValueOrDefault(x.Video.Id), VideoViewers.CanSeeList(x.Video, currentUser, x.Level, x.ClubOwner)))
             .ToList();
     }
