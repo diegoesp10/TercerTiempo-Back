@@ -321,6 +321,21 @@ public class MyPassesPageTests
     }
 
     [Fact]
+    public async Task A_paid_pass_already_charged_cannot_be_revoked_by_the_club_nor_by_its_coach_but_a_free_redeemed_one_can()
+    {
+        var f = new Fixture();
+
+        foreach (var user in new[] { f.ClubUser, f.CoachUser })
+            Assert.Equal(ErrorCode.PassPaidCannotRevoke, (await Assert.ThrowsAsync<DomainException>(() => f.Revoke(user, f.ByClubPaid.Id))).Code);
+        Assert.False(f.ByClubPaid.IsRevoked);
+
+        var passes = await f.Revoke(f.CoachUser, f.ByCoachRedeemed.Id);
+
+        Assert.Equal(MatchPassStatus.Revoked, passes.Passes.Single(p => p.Id == f.ByCoachRedeemed.Id).Status);
+        Assert.False(passes.Passes.Single(p => p.Id == f.ByClubPaid.Id).CanRevoke);
+    }
+
+    [Fact]
     public async Task A_pass_is_not_sent_to_whoever_already_sees_the_squad_nor_to_an_account_the_search_does_not_show()
     {
         var f = new Fixture();
