@@ -60,6 +60,10 @@ services:
       # analizador: Start-Analyzer.ps1 (Start-Docker.ps1 lo arranca solo si el equipo tiene GPU y uv), sin compresor,
       # con GPU, contra la misma base y el volumen de vídeos a través de \\wsl.localhost.
       Analysis__RunWorker: "false"
+      # Vídeos en Cloudflare R2 (Videos:Storage:Provider = r2, con la cuenta y el bucket en appsettings.{Entorno}.json):
+      # las claves del token de R2, del .env del entorno. Con el disco (por defecto) van vacías y no se usan.
+      Videos__Storage__R2__AccessKeyId: "${TT_R2_ACCESS_KEY_ID:-}"
+      Videos__Storage__R2__SecretAccessKey: "${TT_R2_SECRET_ACCESS_KEY:-}"
     ports:
       - "127.0.0.1:${TT_VIDEOS_PORT:-8182}:8080"
     volumes:

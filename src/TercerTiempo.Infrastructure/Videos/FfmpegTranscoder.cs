@@ -10,7 +10,7 @@ namespace TercerTiempo.Infrastructure.Videos;
 
 // ffmpeg y ffprobe como procesos del sistema (en Docker van en la imagen del servicio de vídeo). El avance se lee de
 // -progress en la salida estándar; los errores, de la salida de error.
-internal sealed class FfmpegTranscoder(FileSystemVideoStorage storage, IOptions<VideoProcessingOptions> options, ILogger<FfmpegTranscoder> logger) : IVideoTranscoder
+internal sealed class FfmpegTranscoder(IOptions<VideoProcessingOptions> options, ILogger<FfmpegTranscoder> logger) : IVideoTranscoder
 {
     private const int StderrTail = 4000;
     private static readonly TimeSpan DurationTolerance = TimeSpan.FromSeconds(2);
@@ -19,33 +19,26 @@ internal sealed class FfmpegTranscoder(FileSystemVideoStorage storage, IOptions<
 
     public bool IsAvailable => _available ??= ToolsRespond();
 
-    public async Task<VideoProbe> ProbeAsync(string storageKey, CancellationToken cancellationToken) =>
-        await ProbeFileAsync(storage.PathOf(storageKey), cancellationToken);
-
-    public Task<int> CleanUpAsync(CancellationToken cancellationToken) => Task.FromResult(storage.CleanProcessing());
+    public Task<VideoProbe> ProbeAsync(string path, CancellationToken cancellationToken) => ProbeFileAsync(path, cancellationToken);
 
     public async Task<TranscodeResult> TranscodeAsync(
-        string storageKey, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken)
+        string source, string output, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken)
     {
-        var source = storage.PathOf(storageKey);
         var input = await ProbeFileAsync(source, cancellationToken);
-        var work = storage.NewProcessingPath(".mp4");
 
         try
         {
-            await RunFfmpegAsync(Arguments(source, work, profile), input.DurationSeconds, progress, cancellationToken);
+            await RunFfmpegAsync(Arguments(source, output, profile), input.DurationSeconds, progress, cancellationToken);
 
-            var output = await ProbeFileAsync(work, cancellationToken);
-            if (Math.Abs(output.DurationSeconds - input.DurationSeconds) > DurationTolerance.TotalSeconds)
-                throw new VideoTranscodeException($"El comprimido dura {Describe(output.DurationSeconds)} y el original {Describe(input.DurationSeconds)}: no se da por bueno.");
+            var result = await ProbeFileAsync(output, cancellationToken);
+            if (Math.Abs(result.DurationSeconds - input.DurationSeconds) > DurationTolerance.TotalSeconds)
+                throw new VideoTranscodeException($"El comprimido dura {Describe(result.DurationSeconds)} y el original {Describe(input.DurationSeconds)}: no se da por bueno.");
 
-            var size = new FileInfo(work).Length;
-            var key = storage.Publish(work, ".mp4");
-            return new TranscodeResult(key, size, output.DurationSeconds, output.Height);
+            return new TranscodeResult(new FileInfo(output).Length, result.DurationSeconds, result.Height);
         }
         catch
         {
-            TryDelete(work);
+            TryDelete(output);
             throw;
         }
     }

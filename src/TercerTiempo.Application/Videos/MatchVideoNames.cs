@@ -46,9 +46,7 @@ internal static class MatchVideoNames
     // .mp4 y los nombres de equipo llevan puntos («C.D.»).
     public static string FileName(string title, string? uploadedFileName, string contentType)
     {
-        var extension = Path.GetExtension(uploadedFileName ?? string.Empty).ToLowerInvariant();
-        if (extension.Length is < 2 or > 10 || !extension[1..].All(char.IsAsciiLetterOrDigit))
-            extension = ExtensionByType.GetValueOrDefault(contentType, ".mp4");
+        var extension = Extension(uploadedFileName, contentType);
 
         var invalid = Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '/', '\\', '|', '?', '*']).ToHashSet();
         var name = new string(title.Select(c => invalid.Contains(c) || char.IsControl(c) ? '-' : c).ToArray()).Trim().TrimEnd('.');
@@ -57,5 +55,14 @@ internal static class MatchVideoNames
         var room = MatchVideo.MaxFileNameLength - extension.Length;
         if (name.Length > room) name = name[..room].TrimEnd().TrimEnd('.');
         return name + extension;
+    }
+
+    // La extensión del archivo subido si es válida y, si no, la de su tipo.
+    public static string Extension(string? uploadedFileName, string contentType)
+    {
+        var extension = Path.GetExtension(uploadedFileName ?? string.Empty).ToLowerInvariant();
+        return extension.Length is < 2 or > 10 || !extension[1..].All(char.IsAsciiLetterOrDigit)
+            ? ExtensionByType.GetValueOrDefault(contentType, ".mp4")
+            : extension;
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
+using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Videos;
 using TercerTiempo.Domain.Videos;
@@ -14,7 +15,38 @@ internal static class MediaEndpoints
     {
         MapUploads(app);
         MapVideos(app);
+        MapAdmin(app);
         return app;
+    }
+
+    // Lo del administrador va aquí y no en la API: el almacén (y sus claves de R2) solo los tiene el servicio de vídeo.
+    private static void MapAdmin(IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/media/admin/videos").WithTags("Administración").RequireAuthorization(AuthClaims.AdminPolicy);
+
+        group.MapGet("", (IVideoAdminRepository admin, CancellationToken ct) => admin.ListAsync(ct))
+            .WithName("ListAdminVideos")
+            .WithSummary("Todos los vídeos de la web")
+            .WithDescription("Cada vídeo publicado (sin los eliminados) con su club y equipo, quién lo subió, la parte, el estado de la compresión, lo que ocupa ahora y lo que ocupaba al subirlo, las personas distintas que lo han visto, el estado de su análisis y la clave de su archivo en el almacén. Con los totales (lo que ocupan, lo ahorrado al comprimir), las subidas por trozos sin cerrar, el espacio libre del disco (null en R2) y dónde se guardan (disk o r2, la carpeta o el bucket). Para verlo, POST /media/admin/videos/{videoId}/ticket. Solo administradores.");
+
+        // Con el token del administrador las rutas de las cuentas solo admiten lecturas (el POST de su ticket daría 403): el
+        // suyo va aquí. Es el mismo ticket de reproducción, sin descarga, y lo que ve el administrador no cuenta como visualización.
+        group.MapPost("/{videoId:guid}/ticket", (Guid videoId, IVideosRepository videos, CancellationToken ct) => videos.IssueTicketAsync(videoId, false, ct))
+            .WithName("IssueAdminVideoTicket")
+            .WithSummary("Ticket de reproducción para el administrador")
+            .WithDescription("Ticket para GET /media/videos/{videoId}/stream?ticket=... de cualquier vídeo publicado, sin pase y sin descarga; lo que ve el administrador no cuenta en las visualizaciones del vídeo. Solo administradores.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("/storage", (IVideoAdminRepository admin, CancellationToken ct) => admin.CheckStorageAsync(ct))
+            .WithName("CheckVideoStorage")
+            .WithSummary("Revisar el almacén de vídeos")
+            .WithDescription("Recorre el almacén entero (la carpeta del servidor o el bucket de R2, sin las subidas a medias ni la carpeta de trabajo de la compresión) y lo cruza con los vídeos de la base: archivos sin vídeo (sobrantes: vídeos eliminados cuyo archivo no se pudo quitar, originales que quedaron tras comprimir, compresiones cortadas), con canDelete si llevan más de 24 horas, y vídeos cuyo archivo falta. Solo administradores.");
+
+        group.MapPost("/storage/orphans/delete", (DeleteOrphanVideoFilesRequest request, IVideoAdminRepository admin, CancellationToken ct) => admin.DeleteOrphansAsync(request, ct))
+            .WithName("DeleteOrphanVideoFiles")
+            .WithSummary("Borrar archivos sobrantes del almacén")
+            .WithDescription("Hasta 500 claves de la revisión. Cada una se vuelve a comprobar en el momento: solo se borra si sigue en el almacén, ningún vídeo ni subida sin cerrar la usa y lleva más de 24 horas; las demás vuelven en skipped. No se puede deshacer. Solo administradores.")
+            .ProducesValidationProblem();
     }
 
     private static void MapUploads(IEndpointRouteBuilder app)
@@ -101,12 +133,13 @@ internal static class MediaEndpoints
             {
                 var stream = await videos.OpenStreamAsync(videoId, ticket, false, ct);
                 http.Response.Headers.CacheControl = "no-store";
+                if (stream.Redirect is { } link) return Results.Redirect(link.AbsoluteUri);
                 // Rangos habilitados: el reproductor pide trozos y permite saltar en la línea de tiempo.
-                return Results.File(stream.Content, stream.ContentType, enableRangeProcessing: true);
+                return Results.File(stream.Content!, stream.ContentType, enableRangeProcessing: true);
             })
             .WithName("StreamVideo")
             .WithSummary("Reproducir un vídeo")
-            .WithDescription("Sirve el archivo (el comprimido si ya está listo; si no, el original) con soporte de rangos (Range/206). Requiere un ticket vigente de POST /media/videos/{videoId}/ticket.")
+            .WithDescription("Sirve el archivo (el comprimido si ya está listo; si no, el original) con soporte de rangos (Range/206). Con los vídeos en R2 (Videos:Storage:Provider = r2) no lo sirve: responde 302 a un enlace firmado de R2 (válido Videos:Storage:R2:LinkMinutes) y el navegador pide allí los rangos. Requiere un ticket vigente de POST /media/videos/{videoId}/ticket.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -122,12 +155,13 @@ internal static class MediaEndpoints
             {
                 var stream = await videos.OpenStreamAsync(videoId, ticket, true, ct);
                 http.Response.Headers.CacheControl = "no-store";
+                if (stream.Redirect is { } link) return Results.Redirect(link.AbsoluteUri);
                 // Con rangos, el navegador puede reanudar una descarga de varios GB que se corte.
-                return Results.File(stream.Content, stream.ContentType, stream.FileName, enableRangeProcessing: true);
+                return Results.File(stream.Content!, stream.ContentType, stream.FileName, enableRangeProcessing: true);
             })
             .WithName("DownloadVideo")
             .WithSummary("Descargar el archivo de un vídeo")
-            .WithDescription("Sirve el archivo como adjunto, con soporte de rangos para reanudar. Requiere un ticket de descarga vigente; el de reproducción no sirve.")
+            .WithDescription("Sirve el archivo como adjunto, con soporte de rangos para reanudar. Con los vídeos en R2, 302 a un enlace firmado de R2 que lo descarga con el nombre del partido. Requiere un ticket de descarga vigente; el de reproducción no sirve.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 

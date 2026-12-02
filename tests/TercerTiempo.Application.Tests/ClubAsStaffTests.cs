@@ -387,7 +387,7 @@ public class ClubAsStaffTests
             new(user, SquadStore, Coaches, Players, Teams, Competitions, Injuries, Clubs, TimeProvider.System);
 
         public BeginVideoUploadHandler BeginUpload(ICurrentUser user) =>
-            new(user, Coaches, Clubs, SquadStore, Matches,
+            new(user, Coaches, Clubs, SquadStore, Matches, Teams,
                 Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoStorage>((method, _) => throw new NotSupportedException(method)),

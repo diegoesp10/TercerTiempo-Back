@@ -43,21 +43,19 @@ public sealed record VideoProbe(
 // MaxHeight null: se conserva la resolución del original.
 public sealed record TranscodeProfile(int Crf, string Preset, int? MaxHeight, int AudioKbps);
 
-public sealed record TranscodeResult(string StorageKey, long SizeBytes, double DurationSeconds, int Height);
+public sealed record TranscodeResult(long SizeBytes, double DurationSeconds, int Height);
 
+// Trabaja con archivos del disco: quien lo usa saca la copia local del almacén y publica el resultado (IVideoStorage).
 public interface IVideoTranscoder
 {
     bool IsAvailable { get; }
 
-    Task<VideoProbe> ProbeAsync(string storageKey, CancellationToken cancellationToken);
+    Task<VideoProbe> ProbeAsync(string path, CancellationToken cancellationToken);
 
-    // Comprime el archivo de storageKey y deja el resultado publicado con una clave nueva, comprobada su duración. El
-    // avance (en %) se comunica esperando a cada aviso, así quien escucha puede guardarlo sin carreras.
+    // Comprime source en output y comprueba que dura lo mismo. El avance (en %) se comunica esperando a cada aviso, así
+    // quien escucha puede guardarlo sin carreras.
     Task<TranscodeResult> TranscodeAsync(
-        string storageKey, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken);
-
-    // Borra los restos de compresiones que no acabaron (el servicio se paró a medias); devuelve cuántos.
-    Task<int> CleanUpAsync(CancellationToken cancellationToken);
+        string source, string output, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken);
 }
 
 public sealed class VideoTranscodeException(string message) : Exception(message);

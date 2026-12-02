@@ -422,6 +422,28 @@ Content-Type: application/json
 GET {{mediaUrl}}/media/videos/{{videoId}}/views
 Authorization: Bearer {{token}}
 
+### Administrador, servicio de vídeo: todos los vídeos con club, quién lo subió, estado, tamaño, vistas y archivo, y
+### dónde se guardan (disk o r2)
+GET {{mediaUrl}}/media/admin/videos
+Authorization: Bearer {{adminToken}}
+
+### Administrador: ticket para ver cualquier vídeo (sin descarga; no cuenta como visualización)
+POST {{mediaUrl}}/media/admin/videos/{{videoId}}/ticket
+Authorization: Bearer {{adminToken}}
+
+### Administrador: revisar el almacén (archivos sin vídeo y vídeos sin archivo)
+GET {{mediaUrl}}/media/admin/videos/storage
+Authorization: Bearer {{adminToken}}
+
+### Administrador: borrar archivos sobrantes de la revisión (solo los que llevan más de 24 h y nada usa; no se deshace)
+POST {{mediaUrl}}/media/admin/videos/storage/orphans/delete
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "keys": ["PEGA_AQUI_UNA_CLAVE_DE_LA_REVISION"]
+}
+
 ### Club o cuerpo técnico: generar un pase del partido (acta interna y/o vídeo; sin precio, el del club; 0 = gratis)
 POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/passes
 Authorization: Bearer {{token}}

@@ -824,9 +824,27 @@ trozos y es reanudable**: `POST /media/squads/{id}/matches/{matchId}/video/uploa
 confirmado, así un reintento nunca corrompe el temporal) y `…/complete` publica el vídeo; `GET …/video-uploads/{uploadId}`
 dice por dónde va para reanudar y `DELETE …/video-uploads/{uploadId}` cancela la subida y borra el temporal. El
 `POST …/video` multipart de una sola vez sigue existiendo para archivos pequeños.
-Antes de empezar se comprueba que el archivo cabe en el disco con margen (`Videos:MinFreeSpaceMb`). Se guarda en disco
-(`Videos:Directory`, nombre aleatorio; temporales en `uploads/`, compresiones en curso en `processing/`) con
-`IVideoStorage` (`FileSystemVideoStorage`); en Docker es el volumen de datos que comparten la API y el servicio.
+Antes de empezar se comprueba que el archivo cabe en el disco con margen (`Videos:MinFreeSpaceMb`; con R2 no hay tope).
+
+**Dónde se guarda** (`IVideoStorage`, sección `Videos:Storage` del servicio de vídeo, el único proceso que toca los
+archivos; 02-12-2026). Cada archivo tiene un nombre legible, por club: `clubs/<club>/2026-11-28-ad-lloreda-vs-quintueles-cf-<12 hex>.mp4`
+(`equipos/<equipo>/…` si el equipo no tiene club; con `-1a-parte`/`-2a-parte` si va en dos; `VideoKeys` y
+`VideoObjectNames`). El final aleatorio evita choques y que se adivine el nombre; los vídeos subidos antes de las carpetas
+conservan su nombre (un guid en la raíz).
+
+- `Provider = disk` (por defecto): en `Videos:Directory` (`FileSystemVideoStorage`), con las subidas a medias en
+  `uploads/`, las compresiones en curso en `processing/` y lo del analizador en `analysis/`; en Docker, el volumen de
+  datos del entorno.
+- `Provider = r2`: en un bucket de **Cloudflare R2** (`R2VideoStorage`, AWSSDK.S3, Apache-2.0). `R2:AccountId`,
+  `R2:Bucket` y `R2:Jurisdiction` (`eu` por defecto: bucket creado con la jurisdicción de la UE, los datos no salen de
+  ella) van en `appsettings.{Entorno}.json` del servicio de vídeo; la clave de acceso (`R2:AccessKeyId` y
+  `R2:SecretAccessKey`) nunca: user-secrets, o `TT_R2_ACCESS_KEY_ID` y `TT_R2_SECRET_ACCESS_KEY` del `.env` del entorno.
+  La subida por trozos es una subida por partes de R2 (cada trozo, una parte: `Videos:ChunkSizeMb` tiene que ser de 5 o
+  más), así que el archivo nunca pasa entero por el servidor. La compresión baja el original a `processing/`, comprime
+  allí y sube el resultado por partes (`R2:PublishPartSizeMb`); el analizador, que corre fuera del contenedor, recibe
+  una copia en su carpeta de salida que se borra al acabar. Con una configuración incompleta el servicio no arranca.
+  En el bucket conviene una regla de ciclo de vida que aborte las subidas por partes sin terminar a 1 día; no hace
+  falta ninguna regla CORS (el reproductor no pide el vídeo con `crossorigin`).
 
 **Compresión.** Un partido entero grabado con un móvil a 1080p pesa unos 6 GB (8 Mbps). Al publicarse, el vídeo queda
 `Uploaded` (en cola) y el worker del servicio (`VideoProcessingWorker` → `VideoProcessor` → `FfmpegTranscoder`) lo
@@ -955,8 +973,21 @@ plantilla pero no la lleva, así que la lista no le ofrece «Eliminar» (`CanDel
 `squad.club_read_only`. Como el reproductor no puede enviar el JWT, `POST /media/videos/{id}/ticket` emite un ticket
 de vida deslizante (`Videos:TicketMinutes`, tope `Videos:TicketMaxHours`, en memoria del servicio) y
 `GET /media/videos/{id}/stream?ticket=` sirve el archivo con soporte de rangos (206); la descarga tiene su propio ticket
-(`…/download-ticket` y `…/download?ticket=`). Todas las rutas pasan por la puerta de licencias del equipo que subió el
+(`…/download-ticket` y `…/download?ticket=`). Con los vídeos en R2 las dos rutas comprueban el ticket igual y responden
+302 a un enlace firmado de R2 (`R2:LinkMinutes`, 240: cubre un partido con pausas; el de descarga, con el nombre del
+partido), y el navegador pide allí los rangos: el vídeo no pasa por el servidor. Por eso la CSP del frontal deja
+`media-src https://*.r2.cloudflarestorage.com`. Todas las rutas pasan por la puerta de licencias del equipo que subió el
 vídeo. La retransmisión en directo queda para más adelante.
+
+**Vídeos en la administración** (`/jobs` → «Vídeos», 02-12-2026). Rutas del servicio de vídeo, no de la API (el almacén
+y sus claves solo los tiene él), con la política del administrador:
+
+| Método | Ruta | Para qué |
+|---|---|---|
+| GET | `/media/admin/videos` | Todos los vídeos publicados con club, equipo, quién lo subió, estado, lo que ocupa y ocupaba, personas que lo han visto, estado del análisis y clave del archivo; totales, subidas sin cerrar, espacio libre (null en R2) y dónde se guardan |
+| POST | `/media/admin/videos/{id}/ticket` | Ticket de reproducción para el administrador (sin pase ni descarga; no cuenta como visualización). Va aquí porque con su token las rutas de las cuentas solo admiten lecturas |
+| GET | `/media/admin/videos/storage` | Revisión del almacén: recorre la carpeta o el bucket (sin `uploads/`, `processing/` ni `analysis/`) y lo cruza con la base: archivos sobrantes (sin vídeo ni subida que los use; `canDelete` si llevan más de 24 h) y vídeos cuyo archivo falta |
+| POST | `/media/admin/videos/storage/orphans/delete` | Borrar hasta 500 sobrantes; cada clave se vuelve a comprobar en el momento y lo que ya no cumple vuelve en `skipped` |
 
 **Visualizaciones** (`MatchVideoView`, tabla `MatchVideoViews`, 01-12-2026): una fila por persona y vídeo (índice único
 `VideoId` + `UserId`, con el perfil de jugador, técnico o club que lo vio, la primera y la última vez, cuántas veces y si
@@ -1157,7 +1188,9 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   pone `compose.yaml` con `TT_PUBLIC_URL`. `Passes:*`: días para canjear, parte del club, moneda y, con sus valores en
   `PassOptions`, el mínimo para cobrar, el cobro automático y la demora de la pasarela de cobros simulada.
 - `OfficialSheets:*` (asturfutbol.es: URL base, ritmo, códigos de sección, minutos reglamentarios), `Videos:*`
-  (carpeta, tamaño máximo, trozo, formatos, vida de los tickets) y, en el servicio de vídeo, `VideoProcessing:*` (CRF,
+  (carpeta, tamaño máximo, trozo, formatos, vida de los tickets), `Videos:Storage:*` solo en el servicio de vídeo
+  (`disk` o `r2` y el bucket; la clave de R2, user-secrets o `TT_R2_ACCESS_KEY_ID`/`TT_R2_SECRET_ACCESS_KEY`, que
+  `compose.yaml` pasa al contenedor de vídeo y a ningún otro) y, en el servicio de vídeo, `VideoProcessing:*` (CRF,
   preset, alto máximo, audio, umbral para dejar tal cual, intentos, rutas de ffmpeg y ffprobe) y `Analysis:*` (el
   analizador de vídeo: activado, ruta de `uv`, carpeta del analizador, tramo de prueba): ver cada `appsettings.json`.
 

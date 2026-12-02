@@ -12,6 +12,7 @@ internal sealed class VideoProcessingWorker(
     IServiceScopeFactory scopes,
     IVideoProcessingSignal signal,
     IVideoTranscoder transcoder,
+    IVideoStorage storage,
     IOptions<VideoProcessingOptions> options,
     ILogger<VideoProcessingWorker> logger) : BackgroundService
 {
@@ -63,7 +64,7 @@ internal sealed class VideoProcessingWorker(
         {
             using var scope = scopes.CreateScope();
             var requeued = await scope.ServiceProvider.GetRequiredService<VideoProcessor>().RequeueInterruptedAsync(cancellationToken);
-            var cleaned = await transcoder.CleanUpAsync(cancellationToken);
+            var cleaned = storage.CleanWork();
             if (requeued > 0 || cleaned > 0)
                 logger.LogInformation("Compresiones interrumpidas en la parada anterior: {Requeued} vuelven a la cola, {Cleaned} archivos a medias borrados", requeued, cleaned);
         }

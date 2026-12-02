@@ -123,6 +123,10 @@ internal sealed class OpenVideoStreamHandler(
         if (video is null || video.IsDeleted)
             throw new NotFoundException(ErrorCode.VideoNotFound, grant.VideoId);
 
+        // Con R2 el archivo no pasa por el servicio: el navegador lo pide a R2 con un enlace firmado (rangos incluidos).
+        var link = await storage.DirectLinkAsync(video.StorageKey, new VideoLink(video.ContentType, query.Download ? video.FileName : null), cancellationToken);
+        if (link is not null) return new VideoStreamDto(null, video.ContentType, video.FileName, video.SizeBytes, link);
+
         var content = await storage.OpenReadAsync(video.StorageKey, cancellationToken);
         return new VideoStreamDto(content, video.ContentType, video.FileName, video.SizeBytes);
     }

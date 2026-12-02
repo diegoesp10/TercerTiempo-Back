@@ -161,6 +161,7 @@ internal sealed class BeginVideoUploadHandler(
     IClubStore clubs,
     ISquadStore squads,
     IMatchStore matches,
+    ITeamStore teams,
     IMatchVideoStore videos,
     IVideoUploadStore uploads,
     IVideoStorage storage,
@@ -183,9 +184,11 @@ internal sealed class BeginVideoUploadHandler(
             && free < command.SizeBytes + (long)settings.MinFreeSpaceMb * 1024 * 1024)
             throw new ConflictException(ErrorCode.VideoStorageFull, $"{command.SizeBytes / (1024d * 1024 * 1024):0.#} GB");
 
-        var storageKey = await storage.BeginUploadAsync(command.FileName, cancellationToken);
+        var contentType = command.ContentType.ToLowerInvariant();
+        var name = await VideoObjectNames.ForAsync(squad.TeamId, match, command.Part, MatchVideoNames.Extension(command.FileName, contentType), clubs, teams, cancellationToken);
+        var storageKey = await storage.BeginUploadAsync(name, contentType, cancellationToken);
         var session = VideoUploadSession.Begin(
-            squad.Id, match.Id, uploader.CoachId, command.Part, command.FileName, command.ContentType.ToLowerInvariant(),
+            squad.Id, match.Id, uploader.CoachId, command.Part, command.FileName, contentType,
             command.SizeBytes, settings.ChunkSizeBytes, storageKey, clock.GetUtcNow(), TimeSpan.FromHours(settings.UploadExpiryHours), uploader.ClubId);
 
         uploads.Add(session);
@@ -218,7 +221,7 @@ internal sealed class AppendVideoChunkHandler(
         var now = clock.GetUtcNow();
         session.EnsureAccepts(command.ChunkIndex, command.Length, now);
 
-        var written = await storage.AppendUploadAsync(session.StorageKey, command.Content, session.ReceivedBytes, command.Length, cancellationToken);
+        var written = await storage.AppendUploadAsync(session.StorageKey, command.ChunkIndex, command.Content, session.ReceivedBytes, command.Length, cancellationToken);
         if (written != command.Length)
             throw new DomainException(ErrorCode.VideoUploadChunkSize, command.Length);
 
@@ -254,7 +257,7 @@ internal sealed class CompleteVideoUploadHandler(
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, session.Part, videos, cancellationToken);
 
         var title = await MatchVideoNames.TitleAsync(match, session.Part, teams, cancellationToken);
-        var storageKey = await storage.CommitUploadAsync(session.StorageKey, session.FileName, cancellationToken);
+        var storageKey = await storage.CommitUploadAsync(session.StorageKey, session.SizeBytes, cancellationToken);
 
         var video = MatchVideo.Upload(
             squad.Id, squad.TeamId, match.Id, match.SeasonId, uploader.CoachId, session.Part,

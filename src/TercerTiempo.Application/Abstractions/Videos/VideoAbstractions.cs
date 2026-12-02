@@ -1,21 +1,65 @@
 namespace TercerTiempo.Application.Abstractions.Videos;
 
+// Dónde se guardan los archivos de los vídeos: el disco del servidor (Videos:Storage:Provider = disk) o Cloudflare R2 (r2).
+// La clave de cada archivo lleva carpeta y nombre legibles (clubs/cd-vallobin/2026-11-30-vallobin-vs-astur-1a2b3c4d5e6f.mp4)
+// para que el almacén se pueda revisar a mano; el sufijo al azar hace que dos archivos nunca se pisen.
 public interface IVideoStorage
 {
-    Task<string> SaveAsync(Stream content, string fileName, CancellationToken cancellationToken);
+    VideoStorageInfo Info { get; }
+
+    Task<string> SaveAsync(Stream content, long length, VideoObjectName name, string contentType, CancellationToken cancellationToken);
     Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken);
     Task DeleteAsync(string storageKey, CancellationToken cancellationToken);
 
-    Task<string> BeginUploadAsync(string fileName, CancellationToken cancellationToken);
+    // Subida por trozos. La clave de la subida ya lleva la del archivo final, que no cambia al cerrarla.
+    Task<string> BeginUploadAsync(VideoObjectName name, string contentType, CancellationToken cancellationToken);
 
-    Task<long> AppendUploadAsync(string uploadKey, Stream chunk, long offset, long length, CancellationToken cancellationToken);
+    Task<long> AppendUploadAsync(string uploadKey, int chunkIndex, Stream chunk, long offset, long length, CancellationToken cancellationToken);
 
-    Task<string> CommitUploadAsync(string uploadKey, string fileName, CancellationToken cancellationToken);
+    // Comprueba que el archivo mide expectedBytes antes de darlo por bueno.
+    Task<string> CommitUploadAsync(string uploadKey, long expectedBytes, CancellationToken cancellationToken);
 
     Task DiscardUploadAsync(string uploadKey, CancellationToken cancellationToken);
 
-    // Bytes libres donde se guardan los vídeos; null si el almacenamiento no lo sabe.
+    // Bytes libres donde se guardan los vídeos; null si el almacenamiento no lo sabe o no tiene límite (R2).
     Task<long?> AvailableBytesAsync(CancellationToken cancellationToken);
+
+    // Enlace firmado para que el navegador pida el archivo directamente al almacén, sin pasar por el servicio de vídeo;
+    // null si el almacén no los da (disco): entonces lo sirve el servicio.
+    Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken);
+
+    // Compresión: ffmpeg trabaja con archivos del disco. En R2 la copia se baja a la carpeta de trabajo y se borra al
+    // soltarla; en disco es el propio archivo.
+    Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken);
+
+    string NewWorkFile(string extension);
+
+    // Guarda el archivo de trabajo como uno más del almacén (y lo quita de la carpeta de trabajo); devuelve su clave.
+    Task<string> PublishAsync(string workFile, VideoObjectName name, string contentType, CancellationToken cancellationToken);
+
+    // Restos de compresiones que no acabaron (el servicio se paró a medias); devuelve cuántos ha borrado.
+    int CleanWork();
+
+    // Todo lo guardado, sin las subidas a medias ni la carpeta de trabajo: para la revisión del administrador.
+    IAsyncEnumerable<StoredVideoObject> ListAsync(CancellationToken cancellationToken);
+}
+
+// Carpeta (clubs/cd-vallobin), nombre sin extensión (2026-11-30-vallobin-vs-astur) y extensión (.mp4).
+public sealed record VideoObjectName(string Folder, string Stem, string Extension);
+
+// Con DownloadFileName el navegador lo guarda como archivo con ese nombre; sin él, lo reproduce.
+public sealed record VideoLink(string ContentType, string? DownloadFileName);
+
+public sealed record StoredVideoObject(string Key, long SizeBytes, DateTimeOffset LastModified);
+
+// Provider: disk o r2. Location: la carpeta del servidor o el bucket.
+public sealed record VideoStorageInfo(string Provider, string Location, bool DirectLinks);
+
+public sealed class VideoLocalCopy(string path, Func<ValueTask>? release = null) : IAsyncDisposable
+{
+    public string Path { get; } = path;
+
+    public ValueTask DisposeAsync() => release?.Invoke() ?? ValueTask.CompletedTask;
 }
 
 public sealed record PaymentRequest(Guid PayerUserId, int AmountCents, string Currency, string Description);

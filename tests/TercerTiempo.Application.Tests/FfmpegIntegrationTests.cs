@@ -15,21 +15,22 @@ public class FfmpegIntegrationTests : IDisposable
     private static bool Enabled => Environment.GetEnvironmentVariable("TT_RUN_FFMPEG_TESTS") == "1";
 
     [Fact]
-    public async Task Compresses_a_clip_keeps_its_duration_and_publishes_it_in_the_storage()
+    public async Task Compresses_a_clip_and_keeps_its_duration()
     {
         if (!Enabled) return;
 
-        var (storage, transcoder) = Build();
+        var transcoder = Build();
         Assert.True(transcoder.IsAvailable);
-        var key = await GenerateClipAsync(storage, seconds: 3, height: 720);
+        var source = await GenerateClipAsync(seconds: 3, height: 720);
 
-        var probe = await transcoder.ProbeAsync(key, default);
+        var probe = await transcoder.ProbeAsync(source, default);
         Assert.Equal("h264", probe.VideoCodec);
         Assert.Equal(720, probe.Height);
         Assert.InRange(probe.DurationSeconds, 2.5, 3.5);
 
+        var output = Path.Combine(_root, "salida.mp4");
         var reported = new List<int>();
-        var result = await transcoder.TranscodeAsync(key, new TranscodeProfile(28, "ultrafast", 360, 64), (percent, _) =>
+        var result = await transcoder.TranscodeAsync(source, output, new TranscodeProfile(28, "ultrafast", 360, 64), (percent, _) =>
         {
             reported.Add(percent);
             return Task.CompletedTask;
@@ -37,45 +38,40 @@ public class FfmpegIntegrationTests : IDisposable
 
         Assert.Equal(360, result.Height);
         Assert.InRange(result.DurationSeconds, 2.5, 3.5);
-        var published = Path.Combine(_root, result.StorageKey);
-        Assert.True(File.Exists(published));
-        Assert.Equal(new FileInfo(published).Length, result.SizeBytes);
-        Assert.EndsWith(".mp4", result.StorageKey);
-        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "processing")));
+        Assert.True(File.Exists(output));
+        Assert.Equal(new FileInfo(output).Length, result.SizeBytes);
         Assert.All(reported, p => Assert.InRange(p, 0, 99));
     }
 
     [Fact]
-    public async Task Cancelled_compression_leaves_nothing_behind()
+    public async Task Cancelled_compression_leaves_no_output_behind()
     {
         if (!Enabled) return;
 
-        var (storage, transcoder) = Build();
-        var key = await GenerateClipAsync(storage, seconds: 20, height: 720);
+        var transcoder = Build();
+        var source = await GenerateClipAsync(seconds: 20, height: 720);
+        var output = Path.Combine(_root, "salida.mp4");
 
         using var cancellation = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transcoder.TranscodeAsync(key, new TranscodeProfile(28, "veryslow", null, 64), (_, _) =>
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transcoder.TranscodeAsync(source, output, new TranscodeProfile(28, "veryslow", null, 64), (_, _) =>
         {
             cancellation.Cancel();
             return Task.CompletedTask;
         }, cancellation.Token));
 
-        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "processing")));
-        Assert.Equal(0, await transcoder.CleanUpAsync(default));
+        Assert.False(File.Exists(output));
     }
 
-    private (FileSystemVideoStorage Storage, FfmpegTranscoder Transcoder) Build()
+    private FfmpegTranscoder Build()
     {
         Directory.CreateDirectory(_root);
-        var storage = new FileSystemVideoStorage(Options.Create(new VideoOptions { Directory = _root }));
-        var transcoder = new FfmpegTranscoder(storage, Options.Create(new VideoProcessingOptions()), NullLogger<FfmpegTranscoder>.Instance);
-        return (storage, transcoder);
+        return new FfmpegTranscoder(Options.Create(new VideoProcessingOptions()), NullLogger<FfmpegTranscoder>.Instance);
     }
 
     // Un clip sintético (barras de prueba y un tono) codificado deprisa: lo que subiría una cámara, en pequeño.
-    private async Task<string> GenerateClipAsync(FileSystemVideoStorage storage, int seconds, int height)
+    private async Task<string> GenerateClipAsync(int seconds, int height)
     {
-        var key = $"clip-{Guid.NewGuid():N}.mp4";
+        var path = Path.Combine(_root, $"clip-{Guid.NewGuid():N}.mp4");
         var info = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var argument in new[]
                  {
@@ -83,14 +79,14 @@ public class FfmpegIntegrationTests : IDisposable
                      "-f", "lavfi", "-i", $"testsrc=duration={seconds}:size={height * 16 / 9}x{height}:rate=25",
                      "-f", "lavfi", "-i", $"sine=frequency=440:duration={seconds}",
                      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
-                     storage.PathOf(key),
+                     path,
                  })
             info.ArgumentList.Add(argument);
         using var process = Process.Start(info)!;
         var errors = await process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         Assert.True(process.ExitCode == 0, errors);
-        return key;
+        return path;
     }
 
     public void Dispose()

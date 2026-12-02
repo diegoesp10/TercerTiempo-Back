@@ -17,7 +17,7 @@ namespace TercerTiempo.Infrastructure.Videos;
 // error se guarda entera en stderr.txt. Cada vídeo tiene su carpeta de salida (analysis/<vídeo>), que se vacía antes de
 // cada pasada. Si el analizador pasa InactivityMinutes sin escribir nada se da por colgado y se mata con su árbol.
 internal sealed class UvVideoAnalyzer(
-    FileSystemVideoStorage storage,
+    IVideoStorage storage,
     IOptions<VideoAnalysisOptions> options,
     IOptions<VideoOptions> videoOptions,
     ILogger<UvVideoAnalyzer> logger) : IVideoAnalyzer
@@ -61,16 +61,13 @@ internal sealed class UvVideoAnalyzer(
     {
         var settings = options.Value;
         var directory = AnalyzerDirectory(settings);
-        var video = storage.PathOf(request.StorageKey);
-        if (!File.Exists(video))
-            throw new VideoAnalysisException("El archivo del vídeo no está en el almacenamiento.");
-
         var output = OutputFolder(request.VideoId);
         ResetFolder(output);
+        await using var video = await VideoFileAsync(request.StorageKey, output, cancellationToken);
         if (request.Roster is { } roster)
             await File.WriteAllTextAsync(Path.Combine(output, RosterFile), RosterJson(roster), cancellationToken);
 
-        var arguments = Arguments(video, output, request, settings);
+        var arguments = Arguments(video.Path, output, request, settings);
         logger.LogDebug("Analizador: {Uv} {Arguments} (en {Directory})", UvPath(settings), string.Join(' ', arguments), directory);
 
         var stderrPath = Path.Combine(output, StderrFile);
@@ -90,6 +87,39 @@ internal sealed class UvVideoAnalyzer(
             throw new VideoAnalysisException($"El analizador devolvió {result.ExitCode}: {Trim(result.StderrTail)}");
 
         return ReadRun(output, OutputKey(request.VideoId));
+    }
+
+    // El analizador lee un archivo del disco. En disco es el propio vídeo. En R2 se baja a la carpeta de su análisis, no a
+    // la de trabajo de la compresión: el analizador puede ir fuera de Docker (Start-Analyzer.ps1) con la misma carpeta de
+    // vídeos, y el contenedor vacía la de trabajo al arrancar. La copia se borra al acabar.
+    private async Task<VideoLocalCopy> VideoFileAsync(string storageKey, string output, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (storage.Info.Provider == VideoStorageOptions.DiskProvider)
+                return await storage.LocalCopyAsync(storageKey, cancellationToken);
+
+            var path = Path.Combine(output, "video" + Path.GetExtension(storageKey));
+            await using (var source = await storage.OpenReadAsync(storageKey, cancellationToken))
+            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
+                await source.CopyToAsync(file, 1 << 20, cancellationToken);
+            return new VideoLocalCopy(path, () =>
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(ex, "No se pudo borrar la copia del vídeo {Path} tras analizarlo", path);
+                }
+                return ValueTask.CompletedTask;
+            });
+        }
+        catch (FileNotFoundException)
+        {
+            throw new VideoAnalysisException("El archivo del vídeo no está en el almacenamiento.");
+        }
     }
 
     public Task DeleteOutputAsync(Guid videoId, CancellationToken cancellationToken)

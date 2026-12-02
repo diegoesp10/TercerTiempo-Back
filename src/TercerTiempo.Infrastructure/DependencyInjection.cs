@@ -383,9 +383,20 @@ public static class DependencyInjection
         services.AddSingleton<IPaymentEventSignal>(sp => sp.GetRequiredService<PaymentEventSignal>());
 
         services.AddMemoryCache();
-        // Los vídeos en disco (el servicio de vídeo los sube, sirve y comprime; la API solo lista sus filas).
+        // Los archivos de los vídeos, en disco o en Cloudflare R2 (Videos:Storage:Provider). El servicio de vídeo los sube,
+        // sirve y comprime; la API los lista para el administrador. El analizador local abre los del disco por su ruta.
+        services.AddOptions<VideoStorageOptions>().Bind(configuration.GetSection(VideoStorageOptions.SectionName)).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<VideoStorageOptions>, VideoStorageOptionsValidator>();
         services.AddSingleton<FileSystemVideoStorage>();
-        services.AddSingleton<IVideoStorage>(sp => sp.GetRequiredService<FileSystemVideoStorage>());
+        if (configuration.GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>() is { IsR2: true })
+        {
+            services.AddSingleton<R2VideoStorage>();
+            services.AddSingleton<IVideoStorage>(sp => sp.GetRequiredService<R2VideoStorage>());
+        }
+        else
+        {
+            services.AddSingleton<IVideoStorage>(sp => sp.GetRequiredService<FileSystemVideoStorage>());
+        }
         services.AddSingleton<IVideoTickets, MemoryVideoTickets>();
         services.AddSingleton<IVideoTranscoder, FfmpegTranscoder>();
         services.AddSingleton<IVideoProcessingSignal, VideoProcessingSignal>();

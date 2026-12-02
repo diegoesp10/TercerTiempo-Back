@@ -124,7 +124,7 @@ public class VideoProcessorTests
         var world = new World();
         var video = world.Upload();
         world.Transcoder.Probe = new VideoProbe(5760, 1920, 1080, 8_000_000, "h264", "aac", "mov,mp4");
-        world.Transcoder.Result = new TranscodeResult("new.mp4", 2_000_000_000, 5760.4, 1080);
+        world.Transcoder.Result = new TranscodeResult(2_000_000_000, 5760.4, 1080);
 
         var claimed = await world.Processor.ClaimNextAsync(default);
         Assert.Same(video, claimed);
@@ -146,6 +146,15 @@ public class VideoProcessorTests
         Assert.True(world.Jobs.Finished!.Value.Succeeded);
         Assert.Contains("CD Vallobín - Real Titánico (partido completo)", world.Jobs.Finished!.Value.Summary);
         Assert.Null(await world.Processor.ClaimNextAsync(default));
+
+        // ffmpeg comprime la copia local del original, que se suelta al acabar, y el comprimido va a la carpeta del equipo
+        // (sin club con cuenta) con el nombre del partido.
+        Assert.Equal("local/original.webm", world.Transcoder.Source);
+        Assert.Equal(1, world.Storage.CopiesReleased);
+        var published = Assert.Single(world.Storage.Published);
+        Assert.Equal("equipos/cd-vallobin", published.Folder);
+        Assert.Equal("2026-11-02-cd-vallobin-vs-real-titanico", published.Stem);
+        Assert.Equal(".mp4", published.Extension);
     }
 
     [Fact]
@@ -154,7 +163,7 @@ public class VideoProcessorTests
         var world = new World();
         var video = world.Upload();
         world.Transcoder.Probe = new VideoProbe(100, 1920, 1080, 8_000_000, "h264", "aac", "mp4");
-        world.Transcoder.Result = new TranscodeResult("new.mp4", 1_000_000, 100, 1080);
+        world.Transcoder.Result = new TranscodeResult(1_000_000, 100, 1080);
         world.Transcoder.ProgressSteps = [10, 20, 30];
         world.Transcoder.BeforeProgress = () => world.Clock.Now += TimeSpan.FromSeconds(3);
 
@@ -248,7 +257,7 @@ public class VideoProcessorTests
         var world = new World(analysis: true);
         var video = world.Upload();
         world.Transcoder.Probe = new VideoProbe(5760, 1920, 1080, 8_000_000, "h264", "aac", "mov,mp4");
-        world.Transcoder.Result = new TranscodeResult("new.mp4", 2_000_000_000, 5760.4, 1080);
+        world.Transcoder.Result = new TranscodeResult(2_000_000_000, 5760.4, 1080);
 
         await world.Processor.ClaimNextAsync(default);
         await world.Processor.ProcessAsync(video, default);
@@ -300,9 +309,10 @@ public class VideoProcessorTests
             _match = Match.Schedule(Guid.NewGuid(), 1, home.Id, away.Id, Start.AddDays(-3), null, null);
             var matches = Stub<IMatchStore>((name, _) => name == nameof(IMatchStore.GetByIdAsync) ? Task.FromResult<Match?>(_match) : throw new NotSupportedException(name));
             var teams = Stub<ITeamStore>((name, _) => name == nameof(ITeamStore.GetByIdsAsync) ? Task.FromResult<IReadOnlyList<Team>>([home, away]) : throw new NotSupportedException(name));
+            var clubs = Stub<Domain.Clubs.IClubStore>((name, _) => name == nameof(Domain.Clubs.IClubStore.GetByTeamAsync) ? Task.FromResult<Domain.Clubs.Club?>(null) : throw new NotSupportedException(name));
             var analysisQueue = new Videos.Analysis.VideoAnalysisQueue(
                 Analyses, Microsoft.Extensions.Options.Options.Create(new VideoAnalysisOptions { Enabled = analysis }), AnalysisSignal, UnitOfWork, Clock);
-            Processor = new VideoProcessor(Videos, matches, teams, Storage, Transcoder, Jobs, analysisQueue,
+            Processor = new VideoProcessor(Videos, matches, teams, clubs, Storage, Transcoder, Jobs, analysisQueue,
                 Microsoft.Extensions.Options.Options.Create(new VideoProcessingOptions { MaxAttempts = maxAttempts }), UnitOfWork, Clock, NullLogger<VideoProcessor>.Instance);
         }
 
@@ -359,13 +369,41 @@ public class VideoProcessorTests
             return Task.CompletedTask;
         }
 
-        public Task<string> SaveAsync(Stream content, string fileName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public readonly List<VideoObjectName> Published = [];
+        public int CopiesReleased;
+
+        public VideoStorageInfo Info => new("disk", "pruebas", false);
+        public Task<string> SaveAsync(Stream content, long length, VideoObjectName name, string contentType, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<Stream> OpenReadAsync(string storageKey, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<string> BeginUploadAsync(string fileName, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<long> AppendUploadAsync(string uploadKey, Stream chunk, long offset, long length, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<string> CommitUploadAsync(string uploadKey, string fileName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<string> BeginUploadAsync(VideoObjectName name, string contentType, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<long> AppendUploadAsync(string uploadKey, int chunkIndex, Stream chunk, long offset, long length, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<string> CommitUploadAsync(string uploadKey, long expectedBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task DiscardUploadAsync(string uploadKey, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<long?> AvailableBytesAsync(CancellationToken cancellationToken) => Task.FromResult<long?>(null);
+        public Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
+
+        public Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken) =>
+            Task.FromResult(new VideoLocalCopy($"local/{storageKey}", () =>
+            {
+                CopiesReleased++;
+                return ValueTask.CompletedTask;
+            }));
+
+        public string NewWorkFile(string extension) => $"work{extension}";
+
+        public Task<string> PublishAsync(string workFile, VideoObjectName name, string contentType, CancellationToken cancellationToken)
+        {
+            Published.Add(name);
+            return Task.FromResult("new.mp4");
+        }
+
+        public int CleanWork() => 0;
+
+        public async IAsyncEnumerable<StoredVideoObject> ListAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
     }
 
     private sealed class FakeTranscoder : IVideoTranscoder
@@ -380,10 +418,13 @@ public class VideoProcessorTests
 
         public bool IsAvailable => true;
 
-        public Task<VideoProbe> ProbeAsync(string storageKey, CancellationToken cancellationToken) => Task.FromResult(Probe);
+        public string? Source;
 
-        public async Task<TranscodeResult> TranscodeAsync(string storageKey, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken)
+        public Task<VideoProbe> ProbeAsync(string path, CancellationToken cancellationToken) => Task.FromResult(Probe);
+
+        public async Task<TranscodeResult> TranscodeAsync(string source, string output, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken)
         {
+            Source = source;
             TranscodeCalled = true;
             OnTranscode?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
@@ -395,8 +436,6 @@ public class VideoProcessorTests
             }
             return Result ?? throw new InvalidOperationException("Sin resultado");
         }
-
-        public Task<int> CleanUpAsync(CancellationToken cancellationToken) => Task.FromResult(0);
     }
 
     private sealed class FakeJobs : IVideoJobLog

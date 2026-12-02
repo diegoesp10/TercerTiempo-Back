@@ -55,7 +55,9 @@ public sealed record MatchVideoDto(
 
 public sealed record VideoTicketDto(Guid VideoId, string Ticket, DateTimeOffset ExpiresAt);
 
-public sealed record VideoStreamDto(Stream Content, string ContentType, string FileName, long Length);
+// Content: el archivo, que sirve el servicio de vídeo. Redirect: un enlace firmado del almacén (R2) al que se manda al
+// navegador para que lo pida allí directamente; entonces Content va vacío.
+public sealed record VideoStreamDto(Stream? Content, string ContentType, string FileName, long Length, Uri? Redirect = null);
 
 public sealed record VideoUpload(string FileName, string ContentType, long Length, Stream Content);
 

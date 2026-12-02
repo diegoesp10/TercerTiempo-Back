@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Jobs;
+using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Common;
 using TercerTiempo.Domain.Matches;
 using TercerTiempo.Domain.Teams;
@@ -11,11 +12,13 @@ using TercerTiempo.Domain.Videos;
 namespace TercerTiempo.Application.Videos.Processing;
 
 // Comprime los vídeos de la cola de uno en uno. Mientras uno se comprime se sigue sirviendo el original; al acabar se
-// sustituye por el comprimido y se borra el original. Si falla, el original se queda y el vídeo sigue viéndose.
+// sustituye por el comprimido y se borra el original. Si falla, el original se queda y el vídeo sigue viéndose. ffmpeg
+// trabaja con una copia local del original (en disco, el propio archivo; en R2, una descarga a la carpeta de trabajo).
 public sealed class VideoProcessor(
     IMatchVideoStore videos,
     IMatchStore matches,
     ITeamStore teams,
+    IClubStore clubs,
     IVideoStorage storage,
     IVideoTranscoder transcoder,
     IVideoJobLog jobs,
@@ -58,7 +61,8 @@ public sealed class VideoProcessor(
 
         try
         {
-            var probe = await transcoder.ProbeAsync(video.StorageKey, cancellationToken);
+            await using var source = await storage.LocalCopyAsync(video.StorageKey, cancellationToken);
+            var probe = await transcoder.ProbeAsync(source.Path, cancellationToken);
             var decision = TranscodePlan.Decide(probe, options.Value);
 
             if (decision is TranscodeDecision.Keep keep)
@@ -76,7 +80,8 @@ public sealed class VideoProcessor(
                 video.Id, label, Gb(originalSize), probe.Height, probe.BitrateBps / 1000, profile.Crf, profile.Preset);
 
             var lastSave = started;
-            var result = await transcoder.TranscodeAsync(video.StorageKey, profile, async (percent, token) =>
+            var work = storage.NewWorkFile(".mp4");
+            var result = await transcoder.TranscodeAsync(source.Path, work, profile, async (percent, token) =>
             {
                 var now = clock.GetUtcNow();
                 if (percent == video.ProcessingProgress || now - lastSave < ProgressSaveInterval) return;
@@ -84,9 +89,9 @@ public sealed class VideoProcessor(
                 await unitOfWork.SaveChangesAsync(token);
                 lastSave = now;
             }, cancellationToken);
-            newKey = result.StorageKey;
+            newKey = await storage.PublishAsync(work, await ObjectNameAsync(video, cancellationToken), "video/mp4", cancellationToken);
 
-            video.Compressed(result.StorageKey, result.SizeBytes, "video/mp4", MatchVideoNames.FileName(video.Title, null, "video/mp4"),
+            video.Compressed(newKey, result.SizeBytes, "video/mp4", MatchVideoNames.FileName(video.Title, null, "video/mp4"),
                 Seconds(result.DurationSeconds), result.Height, clock.GetUtcNow());
             await unitOfWork.SaveChangesAsync(cancellationToken);
             newKey = null;
@@ -171,6 +176,15 @@ public sealed class VideoProcessor(
         {
             logger.LogWarning(ex, "No se pudo guardar el estado del vídeo");
         }
+    }
+
+    // El comprimido va en la misma carpeta que el original y con el mismo nombre, en .mp4.
+    private async Task<VideoObjectName> ObjectNameAsync(MatchVideo video, CancellationToken cancellationToken)
+    {
+        var match = await matches.GetByIdAsync(video.MatchId, cancellationToken);
+        return match is null
+            ? new VideoObjectName("sin-partido", video.Id.ToString("N"), ".mp4")
+            : await VideoObjectNames.ForAsync(video.TeamId, match, video.Part, ".mp4", clubs, teams, cancellationToken);
     }
 
     private async Task<string> LabelAsync(MatchVideo video, CancellationToken cancellationToken)

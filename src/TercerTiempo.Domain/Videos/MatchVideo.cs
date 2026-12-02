@@ -314,6 +314,9 @@ public interface IVideoUploadStore
 {
     Task<VideoUploadSession?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VideoUploadSession>> GetByOwnerAsync(Guid? coachId, Guid? clubId, CancellationToken cancellationToken = default);
+
+    // Todas las subidas sin cerrar: la revisión del almacén no toca sus archivos.
+    Task<IReadOnlyList<VideoUploadSession>> GetAllAsync(CancellationToken cancellationToken = default);
     void Add(VideoUploadSession session);
     void Remove(VideoUploadSession session);
 }

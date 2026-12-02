@@ -62,7 +62,8 @@ internal sealed class UploadMatchVideoHandler(
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, command.Part, videos, cancellationToken);
 
         var title = await MatchVideoNames.TitleAsync(match, command.Part, teams, cancellationToken);
-        var storageKey = await storage.SaveAsync(command.File.Content, command.File.FileName, cancellationToken);
+        var name = await VideoObjectNames.ForAsync(squad.TeamId, match, command.Part, MatchVideoNames.Extension(command.File.FileName, command.File.ContentType), clubs, teams, cancellationToken);
+        var storageKey = await storage.SaveAsync(command.File.Content, command.File.Length, name, command.File.ContentType.ToLowerInvariant(), cancellationToken);
 
         var video = MatchVideo.Upload(
             squad.Id, squad.TeamId, match.Id, match.SeasonId, uploader.CoachId, command.Part,
