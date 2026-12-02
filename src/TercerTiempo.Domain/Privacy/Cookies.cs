@@ -17,6 +17,13 @@ public enum CookieStorage
     Cookie = 1,
     LocalStorage = 2,
     SessionStorage = 3,
+
+    // El programa de la web que el navegador deja instalado (service worker): hace que se pueda instalar como app y
+    // recibe las notificaciones push.
+    ServiceWorker = 4,
+
+    // La suscripción del navegador a las notificaciones push: su dirección en el servicio push y las claves para cifrarlas.
+    PushSubscription = 5,
 }
 
 // Una cookie o dato guardado en el navegador, tal y como se explica en la política de cookies y en el panel de ajustes.

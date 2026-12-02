@@ -129,5 +129,7 @@ internal sealed class AlertConfiguration : IEntityTypeConfiguration<Alert>
         // Para resolver los avisos de jugadores y técnicos por clave (convocatorias, citaciones, faltas).
         builder.HasIndex(a => new { a.PlayerId, a.Key });
         builder.HasIndex(a => new { a.CoachId, a.Key });
+        // Los que quedan por mandar como notificación push: pocos, porque se marcan en cuanto salen.
+        builder.HasIndex(a => a.CreatedAt).HasFilter("[PushedAt] IS NULL").HasDatabaseName("IX_Alerts_PushPending");
     }
 }

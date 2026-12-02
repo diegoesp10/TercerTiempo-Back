@@ -26,6 +26,12 @@ services:
       # sí, Pilot y Production no). En Docker no hay quien los haga (ver el servicio videos): los atiende un analizador
       # fuera de Docker, Start-Analyzer.ps1, que lee los vídeos del volumen desde Windows. Si no hay ninguno encendido,
       # el acta interna lo avisa (cada analizador deja un latido en la base).
+      # Notificaciones push: las claves VAPID del .env del entorno (Start-Docker.ps1 las genera la primera vez; las de
+      # publicación, en .env.production). Sin ellas la API arranca sin notificaciones push. El contacto que piden los
+      # servicios push es la dirección pública de la web (solo vale si es https).
+      WebPush__PublicKey: "${TT_VAPID_PUBLIC_KEY:-}"
+      WebPush__PrivateKey: "${TT_VAPID_PRIVATE_KEY:-}"
+      WebPush__Subject: "${TT_PUBLIC_URL:-}"
     # Solo en el loopback del equipo: los visitantes entran por el frontal (Nginx), que reenvía /api.
     ports:
       - "127.0.0.1:${TT_API_PORT:-8181}:8080"

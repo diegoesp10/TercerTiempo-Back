@@ -21,6 +21,7 @@
 @ticketId = PEGA_AQUI_EL_ID_DE_UN_TIPO_DE_ENTRADA_DE_LA_TAQUILLA
 # Lo que va detrás de # en el enlace del correo de la contraseña nueva (en Development y FakeDatos, en el .eml de Email:Folder).
 @resetToken = PEGA_AQUI_LO_QUE_VA_DETRAS_DE_LA_ALMOHADILLA_EN_EL_ENLACE
+@pushDeviceId = PEGA_AQUI_EL_ID_DE_UN_DISPOSITIVO_DE_GET_PUSH
 # Un identificador por móvil (lo crea la web la primera vez): con él la taquilla da las cifras de cada puerta.
 @deviceId = 0b0e4a52-6f1d-4f43-9a55-2a8c41d1c001
 
@@ -331,6 +332,68 @@ Content-Type: application/json
 ### Mi cuenta (jugador con su plantilla / técnico con sus plantillas)
 GET {{baseUrl}}/api/auth/me
 Authorization: Bearer {{token}}
+
+### Notificaciones push: si las hay en este servidor y la clave pública VAPID (sin sesión; la usa también el service worker)
+GET {{baseUrl}}/api/push/config
+
+### Notificaciones push: los tipos de aviso de mi cuenta (activado o silenciado) y los navegadores que los reciben
+GET {{baseUrl}}/api/push
+Authorization: Bearer {{token}}
+
+### Notificaciones push: activarlas en un navegador con la suscripción de PushManager.subscribe (solo servicios de Google,
+### Mozilla, Apple y Microsoft; un navegador recibe las de una sola cuenta, la última que las activa)
+POST {{baseUrl}}/api/push/devices
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/PEGA_AQUI_EL_ENDPOINT_DE_LA_SUSCRIPCION",
+  "p256dh": "PEGA_AQUI_KEYS_P256DH",
+  "auth": "PEGA_AQUI_KEYS_AUTH",
+  "label": "Chrome en Windows"
+}
+
+### Notificaciones push: al entrar, de quién es la suscripción de este navegador (Mine, Released si era de otra cuenta, Unknown)
+POST {{baseUrl}}/api/push/devices/check
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/PEGA_AQUI_EL_ENDPOINT_DE_LA_SUSCRIPCION",
+  "auth": "PEGA_AQUI_KEYS_AUTH"
+}
+
+### Notificaciones push: silenciar (o volver a activar) un tipo de aviso; sigue llegando a la campanita
+PUT {{baseUrl}}/api/push/kinds
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "kind": "TrainingCall",
+  "enabled": false
+}
+
+### Notificaciones push: mandar una de prueba a este navegador (una cada 10 segundos como mucho)
+POST {{baseUrl}}/api/push/test
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/PEGA_AQUI_EL_ENDPOINT_DE_LA_SUSCRIPCION"
+}
+
+### Notificaciones push: quitar uno de mis dispositivos (el id sale en GET /api/push)
+DELETE {{baseUrl}}/api/push/devices/{{pushDeviceId}}
+Authorization: Bearer {{token}}
+
+### Notificaciones push: desactivarlas en este navegador sin sesión (con la suscripción y su secreto; 204 siempre)
+POST {{baseUrl}}/api/push/unsubscribe
+Content-Type: application/json
+
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/PEGA_AQUI_EL_ENDPOINT_DE_LA_SUSCRIPCION",
+  "auth": "PEGA_AQUI_KEYS_AUTH"
+}
 
 ### Ligas disponibles (nivel, categoría, grupo y temporada)
 GET {{baseUrl}}/api/competitions

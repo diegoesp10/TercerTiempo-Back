@@ -192,6 +192,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("PlayerId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("PushedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("datetimeoffset");
 
@@ -207,6 +210,10 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(150)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_Alerts_PushPending")
+                        .HasFilter("[PushedAt] IS NULL");
 
                     b.HasIndex("ClubId", "CreatedAt");
 
@@ -2325,6 +2332,48 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "alert.not_found",
                             Language = "es",
                             Message = "El aviso '{0}' no existe o no es de tu club."
+                        },
+                        new
+                        {
+                            Code = "push.not_configured",
+                            Language = "es",
+                            Message = "Las notificaciones push no están disponibles en este servidor."
+                        },
+                        new
+                        {
+                            Code = "push.subscription_invalid",
+                            Language = "es",
+                            Message = "La suscripción del navegador a las notificaciones no es válida. Desactívalas y vuelve a activarlas."
+                        },
+                        new
+                        {
+                            Code = "push.service_not_allowed",
+                            Language = "es",
+                            Message = "Tu navegador usa un servicio de notificaciones que Tercer Tiempo no admite. Prueba con Chrome, Edge, Firefox o Safari."
+                        },
+                        new
+                        {
+                            Code = "push.device_not_found",
+                            Language = "es",
+                            Message = "Ese dispositivo no está entre los que reciben las notificaciones de tu cuenta."
+                        },
+                        new
+                        {
+                            Code = "push.kind_invalid",
+                            Language = "es",
+                            Message = "Ese tipo de aviso no existe."
+                        },
+                        new
+                        {
+                            Code = "push.test_too_soon",
+                            Language = "es",
+                            Message = "Acabas de enviar una notificación de prueba. Espera unos segundos para mandar otra."
+                        },
+                        new
+                        {
+                            Code = "push.no_device",
+                            Language = "es",
+                            Message = "Activa primero las notificaciones en este dispositivo."
                         },
                         new
                         {
@@ -7503,6 +7552,28 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Purpose = "En la taquilla en directo de un partido: distingue este móvil de las otras puertas y guarda los que entran mientras no hay cobertura, para mandarlos en cuanto vuelva y no perder ninguno.",
                             SortOrder = 80,
                             Storage = "LocalStorage"
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000120"),
+                            Category = "Necessary",
+                            Duration = "Hasta que borres los datos del sitio en tu navegador",
+                            Name = "sw.js",
+                            Provider = "Tercer Tiempo",
+                            Purpose = "Programa de la web que el navegador deja instalado: permite añadir Tercer Tiempo a la pantalla de inicio como una app y recibir las notificaciones que actives. Solo guarda la página que sale cuando no hay conexión; no guarda datos tuyos ni lo que haces.",
+                            SortOrder = 90,
+                            Storage = "ServiceWorker"
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000121"),
+                            Category = "Preferences",
+                            Duration = "Hasta que las desactives, salgas de tu cuenta o quites el dispositivo en los ajustes",
+                            Name = "push-subscription",
+                            Provider = "Tercer Tiempo",
+                            Purpose = "Solo si activas las notificaciones: la suscripción de tu navegador a su servicio de notificaciones (Google, Mozilla, Apple o Microsoft, según el navegador) y las claves para cifrarlas, de modo que ese servicio no puede leerlas. Tercer Tiempo guarda la misma suscripción unida a tu cuenta para mandarte tus avisos.",
+                            SortOrder = 90,
+                            Storage = "PushSubscription"
                         });
                 });
 
@@ -7530,6 +7601,79 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 24, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             Version = "2026-10-24"
                         });
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Push.PushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(1000)")
+                        .UseCollation("Latin1_General_BIN2");
+
+                    b.Property<int>("Failures")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset?>("LastPushAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Endpoint")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PushDevices", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Push.PushSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("MutedKinds")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(600)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("PushSettings", (string)null);
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Referees.MatchOfficial", b =>
@@ -10556,6 +10700,24 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasOne("TercerTiempo.Domain.Squads.Squad", null)
                         .WithMany()
                         .HasForeignKey("SquadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Push.PushDevice", b =>
+                {
+                    b.HasOne("TercerTiempo.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Push.PushSettings", b =>
+                {
+                    b.HasOne("TercerTiempo.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

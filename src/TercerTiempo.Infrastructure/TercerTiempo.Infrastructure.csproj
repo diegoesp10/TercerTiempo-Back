@@ -39,4 +39,10 @@
     <InternalsVisibleTo Include="TercerTiempo.Application.Tests" />
   </ItemGroup>
 
+  <!-- Notificaciones push: Web Push con la firma VAPID y el cifrado aes128gcm. Licencia MIT, como su única dependencia
+       (Lib.Net.Http.EncryptedContentEncoding). -->
+  <ItemGroup>
+    <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
+  </ItemGroup>
+
 </Project>

@@ -7,6 +7,7 @@ public static class EndpointExtensions
         app.MapAuthEndpoints();
         app.MapClubEndpoints();
         app.MapAlertEndpoints();
+        app.MapPushEndpoints();
         app.MapCoachEndpoints();
         app.MapSquadEndpoints();
         app.MapPlayerEndpoints();

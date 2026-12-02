@@ -108,6 +108,8 @@ public static class DependencyInjection
 
         services.AddHostedService<LicenseRenewalWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Alerts.LicenseAlertsWorker>();
+        // Los avisos nuevos de la campanita, como notificaciones push a los dispositivos de su destinatario.
+        Push.PushRegistration.AddPushWorker(services);
         services.AddHostedService<TercerTiempo.Infrastructure.Squads.InjuryCarryOverWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Referees.MatchOfficialsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Sanctions.CommitteeSanctionsWorker>();
@@ -151,6 +153,7 @@ public static class DependencyInjection
         // sucesos): en consultas separadas se evita el producto cartesiano de una sola JOIN. Reintentos ante errores
         // transitorios (arranque del servidor, cortes breves de red).
         services.AddSingleton<Search.SearchIndexInvalidator>();
+        Push.PushRegistration.AddPush(services, configuration);
         // La base del entorno o, en las descargas, la de los datos reales (RealDataAmbient).
         services.AddSingleton(new RealDataConnections(connectionString, realDataConnection));
         services.AddScoped<DatabaseTarget>();
@@ -159,7 +162,7 @@ public static class DependencyInjection
                 .UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
                 .EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(10), errorNumbersToAdd: null)
                 .CommandTimeout(60))
-            .AddInterceptors(sp.GetRequiredService<Search.SearchIndexInvalidator>()));
+            .AddInterceptors(sp.GetRequiredService<Search.SearchIndexInvalidator>(), sp.GetRequiredService<Push.PushAlertInterceptor>()));
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<AppDbContext>());
         services.Replace(ServiceDescriptor.Scoped<TercerTiempo.Application.Abstractions.Messaging.IReadScope, DbReadScope>());
         services.AddDbContext<RealDataDbContext>(options => options.UseSqlServer(realDataConnection, sql => sql.CommandTimeout(120)));

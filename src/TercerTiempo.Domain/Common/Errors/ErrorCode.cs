@@ -318,6 +318,13 @@ public static class ErrorCode
     public const string FollowAccountOnly = "follow.account_only";
     public const string PersonalToolsCoachOnly = "personal.coach_only";
     public const string AlertNotFound = "alert.not_found";
+    public const string PushNotConfigured = "push.not_configured";
+    public const string PushSubscriptionInvalid = "push.subscription_invalid";
+    public const string PushServiceNotAllowed = "push.service_not_allowed";
+    public const string PushDeviceNotFound = "push.device_not_found";
+    public const string PushKindInvalid = "push.kind_invalid";
+    public const string PushTestTooSoon = "push.test_too_soon";
+    public const string PushNoDevice = "push.no_device";
     public const string RefereeNotFound = "referee.not_found";
     public const string RefereeCategoryNotFound = "referee.category_not_found";
     public const string RefereeRoleInvalid = "referee.role_invalid";

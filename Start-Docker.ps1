@@ -115,6 +115,17 @@ if (-not (Test-Path -LiteralPath $envFile)) {
 }
 $settings = Read-EnvFile $envFile
 
+# Claves VAPID de las notificaciones push: un par por entorno, en su .env (nunca en el repositorio). Desarrollo, piloto y
+# datos falsos lo generan la primera vez; publicación lo trae en .env.production (scripts/New-VapidKeys.ps1). Sin ellas
+# la API arranca sin notificaciones push.
+if ($Environment -ne 'Production' -and -not ($settings['TT_VAPID_PUBLIC_KEY'] -and $settings['TT_VAPID_PRIVATE_KEY'])) {
+    $vapid = & (Join-Path $PSScriptRoot 'scripts/New-VapidKeys.ps1')
+    Add-Content -LiteralPath $envFile -Value "TT_VAPID_PUBLIC_KEY=$($vapid.PublicKey)", "TT_VAPID_PRIVATE_KEY=$($vapid.PrivateKey)" -Encoding ascii
+    $settings['TT_VAPID_PUBLIC_KEY'] = $vapid.PublicKey
+    $settings['TT_VAPID_PRIVATE_KEY'] = $vapid.PrivateKey
+    Write-Host "Añadidas a $envFile las claves VAPID de las notificaciones push." -ForegroundColor Cyan
+}
+
 # La contraseña de /jobs del desarrollo, del piloto y de los datos falsos es la de los user-secrets de la API (nunca se
 # escribe en disco).
 if ($Environment -in 'Development', 'Pilot', 'FakeDatos' -and -not $settings['TT_ADMIN_PASSWORD']) {

@@ -352,6 +352,13 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | PUT | `/api/players/me/callups/{callUpId}/response` | Jugador: firma la convocatoria (`Confirmed` si va convocado; `Acknowledged` si no). Sin «no puedo» ni notas: eso se habla con el cuerpo técnico, que es quien la emite |
 | PUT | `/api/players/me/callups/{callUpId}/seen` | Jugador: la ha abierto (doble check para el cuerpo técnico); solo cuenta la primera vez |
 | GET | `/api/alerts` | Avisos de la campanita de la cuenta (club, técnico o jugador); `POST /api/alerts/{alertId}/read` y `POST /api/alerts/read` los marcan leídos, y `POST /api/alerts/seen` deja de contar como nuevos los que ya se han enseñado |
+| GET | `/api/push` | Ajustes de las notificaciones push de la cuenta (club, técnico o jugador): si están disponibles y la clave pública, los tipos de aviso que le pueden llegar (cada uno activado o silenciado) y sus dispositivos. Lo silenciado sigue llegando a la campanita |
+| GET | `/api/push/config` | Sin sesión: si el servidor manda notificaciones (tiene claves VAPID) y su clave pública. La usa también el service worker cuando el navegador cambia la suscripción por su cuenta |
+| POST | `/api/push/devices` | Activa las notificaciones en este navegador con su suscripción (`endpoint`, `p256dh`, `auth`) y un nombre («Chrome en Android»). Solo servicios push de `WebPush:AllowedHosts`; un navegador recibe las de una sola cuenta, la última que las activa. `POST /api/push/devices/check` dice al entrar de quién es la suscripción (`Mine`; `Released` si era de otra cuenta, que la pierde; `Unknown`) y `DELETE /api/push/devices/{id}` quita uno de sus dispositivos |
+| PUT | `/api/push/kinds` | Activa o silencia un tipo de aviso (`kind`, `enabled`) en todos los dispositivos de la cuenta |
+| POST | `/api/push/test` | Manda una notificación de prueba a la suscripción de este navegador (`endpoint`, de la cuenta): si ha llegado y si el servicio push la ha dado por muerta (se quita) |
+| POST | `/api/push/unsubscribe` | Sin sesión (al salir, el token puede haber caducado): quita la suscripción con su `endpoint` y su secreto (`auth`). Siempre 204 |
+| POST | `/api/push/renew` | Sin sesión: el service worker (`pushsubscriptionchange`) cambia la suscripción anterior, con su secreto, por la nueva. Siempre 204 |
 | GET | `/api/players/me/invite/{code}` | Cuenta de jugador sin plantilla: solo la ficha asociada al código personal; nunca la plantilla completa |
 | POST / DELETE | `/api/players/me/squad` | Cuenta ya existente (también una sin club): vincularse con `{ "inviteCode": "..." }` (un solo uso, sin elegir ficha; la cuenta toma el nombre de la ficha) / desvincularse |
 | GET | `/api/players/me/dashboard` | Panel del jugador: individual, impacto en el equipo, comparativa con la liga |
@@ -636,6 +643,9 @@ la temporada nueva y la hace actual; el administrador puede cambiarla con `PUT /
   servidor lo comprueba con el id de consentimiento; el de analítica, `tt.aid`, es otro y se borra al retirarlo). Guardan
   quién actúa (anónimo, jugador, técnico, club y su club) y de qué equipo, liga, partido o plantilla es la página. Se
   borran a los 13 meses. Informe en `/jobs` → Uso de la web (`GET /api/admin/analytics`), por club como actor o como página.
+- En `CookieDefinitions` están también el service worker de la web (necesario) y la suscripción a las notificaciones
+  push (de preferencias, solo si se activan), con los tipos de almacenamiento `ServiceWorker` y `PushSubscription`: ver
+  *Notificaciones push*.
 
 ## Trabajos en segundo plano y página /jobs
 
@@ -1077,6 +1087,9 @@ conviene que la API de Visual Studio lance también los scrapeos de actas.
 - La imagen es Alpine con ICU y `tzdata` (cultura `es-ES`, hora de `Europe/Madrid`), usuario sin privilegios y sistema
   de ficheros de solo lectura salvo `/app/data`, `/app/keys` (claves de Data Protection, en un volumen solo de la API)
   y `/tmp`. Las migraciones se aplican al arrancar.
+- Las claves de las notificaciones push (VAPID) las genera el script la primera vez en el `.env` del entorno, si
+  faltan (publicación las trae en `.env.production`), y `compose.yaml` las pasa a la API con `TT_PUBLIC_URL` como
+  contacto: ver *Notificaciones push*.
 - La primera vez, el script copia al volumen los escudos y fotos de `src/TercerTiempo.Api/data` (nunca entran en la
   imagen). La base de desarrollo empieza vacía: la sincronización con futbolasturiano.es la llena sola al arrancar.
 
@@ -1188,6 +1201,9 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   de la sesión llegue a `/api/auth` desde otro puerto.
 - `Email:*` (el correo: carpeta de pruebas o SMTP) y `DataProtection:KeysDirectory` (las claves que firman el enlace de
   la contraseña nueva): ver *Correo*.
+- `WebPush:*`: las claves VAPID y el contacto (secretos: ver *Notificaciones push*), `TimeToLiveHours` (24) y
+  `MaxAgeHours` (12). `AllowedHosts` (los servicios push admitidos) está en `PushOptions`: lo que se ponga en la
+  configuración se añade a esa lista.
 - `Registration:ClubInviteRequired` (true: beta cerrada, un club solo se da de alta con una invitación del
   administrador), `Crests:*` (carpetas de escudos y fotos; `ClubUploadsOnly`) e `InjuryDocuments:Directory` (pruebas e
   informes de las lesiones).
@@ -1301,6 +1317,45 @@ Visual Studio, el perfil del usuario de Windows). Límites: por IP, con el limit
 (`PasswordResetRateLimits`: 5 peticiones del enlace cada 15 minutos y 20 comprobaciones o cambios), y por cuenta
 (`PasswordResetLimiter`: un correo cada 2 minutos y 5 al día, sin que la respuesta cambie); los dos, en memoria: un
 reinicio de la API los pone a cero. La cuenta del administrador no se recupera así.
+
+## Notificaciones push
+
+Los avisos de la campanita (`Alerts`) salen también como notificaciones Web Push (RFC 8030, cifradas según el RFC 8291 y
+firmadas con VAPID, RFC 8292) en los navegadores donde la cuenta las ha activado. No cambia quién crea los avisos:
+cualquier `Alert` nuevo sale también por aquí (convocatoria enviada o cambiada, no convocado, recordatorio del día antes,
+entrenamientos, faltas, sanciones, pases, licencia...).
+
+- **Suscripciones** (`PushDevices`, `Domain/Push`): la dirección del servicio push (`endpoint`, única y con
+  intercalación binaria: un navegador recibe las de una sola cuenta, la última que las activa), las claves del navegador
+  (`p256dh`, `auth`), un nombre («Chrome en Android») y la última entrega. Solo se admiten direcciones de
+  `WebPush:AllowedHosts` (Google, Mozilla, Apple y Microsoft). Se borra la que el servicio da por muerta (404 o 410),
+  salvo en sus dos primeros minutos (`PushDevice.IsNew`: la primera suscripción de un navegador tarda unos segundos en
+  existir para su servicio, y mientras tanto cuenta como fallo pasajero), y la que falla 5 veces seguidas
+  (`PushDevice.MaxFailures`). Quitarla (`/unsubscribe`, también al salir de la cuenta) y cambiarla (`/renew`, desde el
+  service worker) van sin sesión, con su secreto `auth` como prueba. Lo que cada cuenta silencia está en
+  `PushSettings`, y los tipos que puede elegir cada tipo de cuenta, con su texto, en `PushKinds`.
+- **Envío** (`DispatchPushesCommand` y `PushDispatchWorker`, solo en la API): cada aviso sale una vez aunque haya varios
+  procesos (`Alerts.PushedAt`, que el primero marca con un `UPDATE` atómico). Lo despierta un `SaveChangesInterceptor`
+  en cuanto se guardan avisos nuevos y, si no, repasa cada 30 s, de 50 en 50. No sale lo ya visto o resuelto en la app,
+  lo silenciado ni lo de más de `WebPush:MaxAgeHours` (12: con el proceso parado, al volver no llega todo de golpe). Un
+  fallo pasajero (429, 5xx o sin respuesta) se repite al cabo de 1 s y de 5 s, también en la notificación de prueba; el
+  servicio push guarda la notificación `WebPush:TimeToLiveHours` (24) si el dispositivo está apagado o sin red.
+- **Contenido** (`PushContent`): título, texto y enlace del aviso, y una etiqueta (`tag`) con su clave sin la marca de
+  tiempo, para que en el dispositivo una convocatoria cambiada sustituya a la anterior. Como se ve en la pantalla de
+  bloqueo, la posible lesión (`InjuryProposal`) va sin el nombre del jugador y la falta a un entrenamiento
+  (`TrainingAbsence`), sin el motivo.
+- **Claves VAPID** (`WebPush:PublicKey` y `WebPush:PrivateKey`, P-256 en base64url) y `WebPush:Subject`, el contacto
+  del servidor dentro de la firma (`mailto:` o `https:`; Safari no las acepta sin él). Nunca en el repositorio:
+  `Start-Docker.ps1` genera un par la primera vez en el `.env` de desarrollo, piloto y datos falsos
+  (`TT_VAPID_PUBLIC_KEY`, `TT_VAPID_PRIVATE_KEY`); en publicación van en `.env.production` (`.\scripts\New-VapidKeys.ps1`
+  las enseña para copiarlas) y, para `dotnet run`, `.\scripts\New-VapidKeys.ps1 -UserSecrets` las guarda en los
+  user-secrets sin enseñarlas. En Docker el contacto es `TT_PUBLIC_URL`; si no es `https:` (en local, `http://`), se
+  avisa en el log y se manda sin contacto. Sin claves la API arranca igual: `GET /api/push/config` dice que no hay
+  notificaciones y lo pendiente se da por enviado. Cambiar las claves deja sin valor las suscripciones: la web vuelve a
+  suscribir a quien las tenga activadas la próxima vez que entre.
+- Librería `Lib.Net.Http.WebPush` (licencia MIT). La migración `PushNotifications` crea `PushDevices` y `PushSettings`,
+  añade `Alerts.PushedAt` (los avisos de antes quedan como enviados) y mete en `CookieDefinitions` el service worker y
+  la suscripción.
 
 ## Límite de llamadas y bloqueos
 

@@ -71,6 +71,9 @@ public sealed class Alert : AggregateRoot
     public DateTimeOffset? SeenAt { get; private set; }
     public DateTimeOffset? ReadAt { get; private set; }
     public DateTimeOffset? ResolvedAt { get; private set; }
+    // Cuándo salió como notificación push hacia los dispositivos de su destinatario, o cuándo se decidió no mandarla (ya
+    // visto, resuelto o demasiado viejo). Sin fecha, está por mandar.
+    public DateTimeOffset? PushedAt { get; private set; }
 
     public bool IsSeen => SeenAt is not null;
     public bool IsRead => ReadAt is not null;
