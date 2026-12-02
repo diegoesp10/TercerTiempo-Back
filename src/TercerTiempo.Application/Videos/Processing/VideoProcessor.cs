@@ -12,8 +12,11 @@ using TercerTiempo.Domain.Videos;
 namespace TercerTiempo.Application.Videos.Processing;
 
 // Comprime los vídeos de la cola de uno en uno. Mientras uno se comprime se sigue sirviendo el original; al acabar se
-// sustituye por el comprimido y se borra el original. Si falla, el original se queda y el vídeo sigue viéndose. ffmpeg
-// trabaja con una copia local del original (en disco, el propio archivo; en R2, una descarga a la carpeta de trabajo).
+// sustituye por el comprimido y se borra el original. Si falla, el original se queda y el vídeo sigue viéndose.
+// Primero se mira qué es y, si ya se reproduce en el navegador, se prueba a comprimir unos trozos (TranscodePlan): las dos
+// cosas leen el original del almacén por su enlace, sin bajarlo. Solo si comprimirlo merece la pena se baja una copia a la
+// carpeta de trabajo y ffmpeg la comprime entera. El avance va a 0 mientras se prepara y a 100 mientras se guarda el
+// comprimido: la página dice así en qué fase está.
 public sealed class VideoProcessor(
     IMatchVideoStore videos,
     IMatchStore matches,
@@ -29,6 +32,7 @@ public sealed class VideoProcessor(
     ILogger<VideoProcessor> logger)
 {
     private static readonly TimeSpan ProgressSaveInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ProcessingLinkLifetime = TimeSpan.FromHours(1);
 
     // El siguiente vídeo pendiente, ya marcado como en proceso; null si no hay ninguno.
     public async Task<MatchVideo?> ClaimNextAsync(CancellationToken cancellationToken)
@@ -58,12 +62,36 @@ public sealed class VideoProcessor(
         var originalKey = video.StorageKey;
         var originalSize = video.SizeBytes;
         string? newKey = null;
+        VideoLocalCopy? copy = null;
 
         try
         {
-            await using var source = await storage.LocalCopyAsync(video.StorageKey, cancellationToken);
-            var probe = await transcoder.ProbeAsync(source.Path, cancellationToken);
+            async Task<string> LocalAsync() => (copy ??= await storage.LocalCopyAsync(video.StorageKey, cancellationToken)).Path;
+
+            var link = await storage.ProcessingLinkAsync(video.StorageKey, ProcessingLinkLifetime, cancellationToken);
+            var input = link?.AbsoluteUri ?? await LocalAsync();
+            VideoProbe probe;
+            try
+            {
+                probe = await transcoder.ProbeAsync(input, cancellationToken);
+            }
+            catch (VideoTranscodeException ex) when (link is not null)
+            {
+                // El almacén no deja leerlo por el enlace: se baja entero, como se hacía antes.
+                logger.LogWarning("Vídeo {Video} ({Label}): no se pudo leer por su enlace ({Error}); se baja entero", video.Id, label, ex.Message);
+                input = await LocalAsync();
+                probe = await transcoder.ProbeAsync(input, cancellationToken);
+            }
             var decision = TranscodePlan.Decide(probe, options.Value);
+
+            if (decision is TranscodeDecision.Sample sample)
+            {
+                var starts = TranscodePlan.SampleStarts(probe.DurationSeconds, options.Value);
+                var sampled = await transcoder.SampleBitrateAsync(input, storage.NewWorkFile(".mp4"), sample.Profile, starts, options.Value.SampleSeconds, cancellationToken);
+                logger.LogInformation("Vídeo {Video} ({Label}): {Bitrate} kbps; comprimido, unos {Sampled} kbps ({Saving} % menos)",
+                    video.Id, label, probe.BitrateBps / 1000, sampled / 1000, TranscodePlan.SavingPercent(probe, sampled));
+                decision = TranscodePlan.AfterSample(probe, sampled, sample.Profile, options.Value);
+            }
 
             if (decision is TranscodeDecision.Keep keep)
             {
@@ -79,9 +107,10 @@ public sealed class VideoProcessor(
             logger.LogInformation("Vídeo {Video} ({Label}): comprimiendo {Size} GB, {Height}p a {Bitrate} kbps, CRF {Crf} preset {Preset}",
                 video.Id, label, Gb(originalSize), probe.Height, probe.BitrateBps / 1000, profile.Crf, profile.Preset);
 
+            copy ??= await storage.LocalCopyAsync(video.StorageKey, cancellationToken);
             var lastSave = started;
             var work = storage.NewWorkFile(".mp4");
-            var result = await transcoder.TranscodeAsync(source.Path, work, profile, async (percent, token) =>
+            var result = await transcoder.TranscodeAsync(copy.Path, work, profile, async (percent, token) =>
             {
                 var now = clock.GetUtcNow();
                 if (percent == video.ProcessingProgress || now - lastSave < ProgressSaveInterval) return;
@@ -89,6 +118,11 @@ public sealed class VideoProcessor(
                 await unitOfWork.SaveChangesAsync(token);
                 lastSave = now;
             }, cancellationToken);
+            await copy.DisposeAsync();
+            copy = null;
+
+            video.ReportProgress(100);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
             newKey = await storage.PublishAsync(work, await ObjectNameAsync(video, cancellationToken), "video/mp4", cancellationToken);
 
             video.Compressed(newKey, result.SizeBytes, "video/mp4", MatchVideoNames.FileName(video.Title, null, "video/mp4"),
@@ -136,6 +170,10 @@ public sealed class VideoProcessor(
                 await TrySaveAsync();
             }
             await jobs.FinishedAsync(runId, false, $"{label}: no se pudo comprimir; se sirve el original.", ex.Message, CancellationToken.None);
+        }
+        finally
+        {
+            if (copy is not null) await copy.DisposeAsync();
         }
     }
 

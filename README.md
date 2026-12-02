@@ -886,9 +886,12 @@ evita choques y que se adivine el nombre.
   vídeos de otro. Production tendrá su propio bucket, sin carpeta; hasta crearlo, su `R2:Bucket` va vacío y el servicio
   de vídeo de publicación no arranca.
 - La subida por trozos es una subida por partes de R2 (cada trozo, una parte: `Videos:ChunkSizeMb` tiene que ser de 5 o
-  más), así que el archivo nunca pasa entero por el servidor. La compresión baja el original a la carpeta de trabajo
-  (`processing/` dentro de `Videos:Directory`, en el volumen del entorno: lo único de los vídeos que pasa por el disco
-  del servidor, y se vacía al terminar), comprime allí y sube el resultado por partes (`R2:PublishPartSizeMb`). El
+  más), así que el archivo nunca pasa entero por el servidor. Para decidir si comprimirlo, ffprobe y los trozos de
+  prueba leen el original por rangos con un enlace firmado de una hora (`ProcessingLinkAsync`, firmado con la dirección
+  interna de R2, no la del navegador; si no se puede leer así, se baja entero). Solo si merece la pena, la compresión baja
+  el original a la carpeta de trabajo (`processing/` dentro de `Videos:Directory`, en el volumen del entorno: lo único de
+  los vídeos que pasa por el disco del servidor, y se vacía al terminar), comprime allí y sube el resultado por partes
+  (`R2:PublishPartSizeMb`). Ningún error que se guarda o se registra lleva el enlace (`FfmpegTranscoder.Trim`). El
   navegador ve y descarga el vídeo con un 302 a un enlace firmado del bucket (`R2:LinkMinutes`), y el trabajador de
   análisis lo baja igual (con rangos para reanudar).
 - En el bucket conviene una regla de ciclo de vida que aborte las subidas por partes sin terminar a 1 día; no hace
@@ -899,9 +902,16 @@ evita choques y que se adivine el nombre.
 recomprime de uno en uno con ffmpeg a **H.264 sin bajar de 1080p** (solo se reduce lo que venga por encima de
 `VideoProcessing:MaxHeight`), calidad constante `VideoProcessing:Crf` (22, visualmente igual que el original), preset
 `medium`, audio AAC a 128 kbps y `faststart`: entre dos y tres veces menos. Un archivo que ya venga en H.264/MP4 a
-1080p o menos y por debajo de `VideoProcessing:SkipBelowKbps` se deja tal cual (`TranscodePlan`). Estados
-(`VideoStatus`): `Uploaded` → `Processing` (con `progress` en %, leído de `-progress` de ffmpeg y guardado cada pocos
-segundos) → `Ready`, o `Failed` con el motivo (como mucho `VideoProcessing:MaxAttempts` intentos). **En todos los estados
+1080p o menos y por debajo de `VideoProcessing:SkipBelowKbps` se deja tal cual (`TranscodePlan`). Si se reproduce en el
+navegador pero pesa más, **se prueba antes**: se comprimen `VideoProcessing:SampleCount` trozos de `SampleSeconds`
+repartidos por el vídeo (3 de 20 s, en el 25, 50 y 75 %) y, si el caudal resultante no ahorra al menos
+`MinSavingPercent` (25 %), se deja tal cual («se deja tal cual, comprimirlo solo ahorraría un 6 %» en `/jobs`).
+Recomprimir lo que ya viene comprimido (de la cámara, de un editor o de aquí) apenas lo aligera, gasta un par de horas de
+CPU y pierde calidad. Los vídeos cortos (menos de tres veces lo que suman los trozos) y los que no se reproducen en el
+navegador (otro códec, otro contenedor, más de `MaxHeight`) se comprimen sin probar. Estados (`VideoStatus`):
+`Uploaded` → `Processing` (con `progress` en %, leído de `-progress` de ffmpeg y guardado cada pocos segundos; 0
+mientras se prepara y 100 mientras se guarda el comprimido, así la página dice en qué fase está y calcula lo que queda)
+→ `Ready`, o `Failed` con el motivo (como mucho `VideoProcessing:MaxAttempts` intentos). **En todos los estados
 el vídeo se ve y se descarga**: hasta `Ready` se sirve el original; al terminar, tras comprobar con ffprobe que el
 comprimido dura lo mismo, se cambia la clave de almacenamiento, se guarda el tamaño original (`OriginalSizeBytes`,
 duración y alto) y se borra el archivo subido. Si falla, se conserva el original. Borrar un vídeo que se está comprimiendo

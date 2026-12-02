@@ -43,6 +43,29 @@ public class FfmpegIntegrationTests : IDisposable
         Assert.All(reported, p => Assert.InRange(p, 0, 99));
     }
 
+    // Lo ya comprimido apenas baja al recomprimirlo; lo grabado con mucha calidad, sí. La prueba por trozos lo distingue.
+    [Fact]
+    public async Task Samples_tell_a_heavy_recording_from_one_already_compressed()
+    {
+        if (!Enabled) return;
+
+        var transcoder = Build();
+        var heavy = await GenerateClipAsync(seconds: 12, height: 720, crf: 0);
+        var profile = new TranscodeProfile(22, "veryfast", null, 64);
+        var work = Path.Combine(_root, "muestra.mp4");
+
+        var heavyProbe = await transcoder.ProbeAsync(heavy, default);
+        var heavySample = await transcoder.SampleBitrateAsync(heavy, work, profile, [2, 7], 3, default);
+        Assert.True(heavySample < heavyProbe.BitrateBps / 2, $"{heavySample} frente a {heavyProbe.BitrateBps}");
+        Assert.False(File.Exists(work));
+
+        var compressed = Path.Combine(_root, "comprimido.mp4");
+        await transcoder.TranscodeAsync(heavy, compressed, profile, (_, _) => Task.CompletedTask, default);
+        var compressedProbe = await transcoder.ProbeAsync(compressed, default);
+        var again = await transcoder.SampleBitrateAsync(compressed, work, profile, [2, 7], 3, default);
+        Assert.True(again > compressedProbe.BitrateBps * 0.6, $"{again} frente a {compressedProbe.BitrateBps}");
+    }
+
     [Fact]
     public async Task Cancelled_compression_leaves_no_output_behind()
     {
@@ -69,7 +92,7 @@ public class FfmpegIntegrationTests : IDisposable
     }
 
     // Un clip sintético (barras de prueba y un tono) codificado deprisa: lo que subiría una cámara, en pequeño.
-    private async Task<string> GenerateClipAsync(int seconds, int height)
+    private async Task<string> GenerateClipAsync(int seconds, int height, int crf = 18)
     {
         var path = Path.Combine(_root, $"clip-{Guid.NewGuid():N}.mp4");
         var info = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
@@ -78,7 +101,7 @@ public class FfmpegIntegrationTests : IDisposable
                      "-y", "-nostdin", "-loglevel", "error",
                      "-f", "lavfi", "-i", $"testsrc=duration={seconds}:size={height * 16 / 9}x{height}:rate=25",
                      "-f", "lavfi", "-i", $"sine=frequency=440:duration={seconds}",
-                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", crf.ToString(System.Globalization.CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
                      path,
                  })
             info.ArgumentList.Add(argument);

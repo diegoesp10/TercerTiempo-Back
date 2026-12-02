@@ -194,6 +194,21 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
         return new Uri(await _signer.GetPreSignedURLAsync(request));
     }
 
+    // Para ffmpeg dentro del servicio: firmado con la dirección del propio servicio (no la del navegador) y sin cabeceras
+    // de respuesta.
+    public async Task<Uri?> ProcessingLinkAsync(string storageKey, TimeSpan lifetime, CancellationToken cancellationToken)
+    {
+        var request = new GetPreSignedUrlRequest
+        {
+            BucketName = Bucket,
+            Key = Checked(storageKey),
+            Verb = HttpVerb.GET,
+            Expires = DateTime.UtcNow.Add(lifetime < TimeSpan.FromMinutes(5) ? TimeSpan.FromMinutes(5) : lifetime > TimeSpan.FromDays(6) ? TimeSpan.FromDays(6) : lifetime),
+            Protocol = _https ? Protocol.HTTPS : Protocol.HTTP,
+        };
+        return new Uri(await _client.GetPreSignedURLAsync(request));
+    }
+
     public async Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken)
     {
         var path = NewWorkFile(Path.GetExtension(storageKey));

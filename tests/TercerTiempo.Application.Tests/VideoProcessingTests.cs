@@ -15,14 +15,52 @@ public class TranscodePlanTests
     private static readonly VideoProcessingOptions Options = new();
 
     [Fact]
-    public void Phone_recording_at_1080p_is_compressed_without_changing_its_resolution()
+    public void Heavy_phone_recording_at_1080p_is_sampled_first_without_changing_its_resolution()
     {
         var decision = TranscodePlan.Decide(new VideoProbe(5760, 1920, 1080, 8_200_000, "h264", "aac", "mov,mp4,m4a,3gp,3g2,mj2"), Options);
 
-        var transcode = Assert.IsType<TranscodeDecision.Transcode>(decision);
-        Assert.Null(transcode.Profile.MaxHeight);
-        Assert.Equal(22, transcode.Profile.Crf);
-        Assert.Equal("medium", transcode.Profile.Preset);
+        var sample = Assert.IsType<TranscodeDecision.Sample>(decision);
+        Assert.Null(sample.Profile.MaxHeight);
+        Assert.Equal(22, sample.Profile.Crf);
+        Assert.Equal("medium", sample.Profile.Preset);
+    }
+
+    [Fact]
+    public void Short_clips_and_disabled_sampling_go_straight_to_compression()
+    {
+        var shortClip = new VideoProbe(120, 1920, 1080, 8_200_000, "h264", "aac", "mp4");
+        var match = new VideoProbe(5760, 1920, 1080, 8_200_000, "h264", "aac", "mp4");
+
+        Assert.IsType<TranscodeDecision.Transcode>(TranscodePlan.Decide(shortClip, Options));
+        Assert.IsType<TranscodeDecision.Transcode>(TranscodePlan.Decide(match, new VideoProcessingOptions { SampleCount = 0 }));
+    }
+
+    [Fact]
+    public void Samples_are_spread_over_the_video_away_from_its_ends()
+    {
+        var starts = TranscodePlan.SampleStarts(4000, Options);
+        Assert.Equal([990d, 1990d, 2990d], starts);
+    }
+
+    [Theory]
+    [InlineData(5_200_000, 4_900_000, "comprimirlo solo ahorraría un 6 %")]
+    [InlineData(5_200_000, 5_600_000, "comprimirlo no lo haría más ligero")]
+    public void A_compression_that_barely_saves_space_keeps_the_original(long original, long sampled, string reason)
+    {
+        var probe = new VideoProbe(5760, 1920, 1080, original, "h264", "aac", "mp4");
+        var profile = new TranscodeProfile(22, "medium", null, 128);
+
+        Assert.Equal(reason, Assert.IsType<TranscodeDecision.Keep>(TranscodePlan.AfterSample(probe, sampled, profile, Options)).Reason);
+    }
+
+    [Fact]
+    public void A_compression_that_saves_at_least_a_quarter_goes_ahead()
+    {
+        var probe = new VideoProbe(5760, 1920, 1080, 8_000_000, "h264", "aac", "mp4");
+        var profile = new TranscodeProfile(22, "medium", null, 128);
+
+        Assert.Same(profile, Assert.IsType<TranscodeDecision.Transcode>(TranscodePlan.AfterSample(probe, 6_000_000, profile, Options)).Profile);
+        Assert.Equal(25, TranscodePlan.SavingPercent(probe, 6_000_000));
     }
 
     [Fact]
@@ -62,6 +100,33 @@ public class FfmpegTranscoderTests
 
         var scaled = FfmpegTranscoder.Arguments("in.mp4", "out.mp4", new TranscodeProfile(22, "medium", 1080, 128)).ToList();
         Assert.Equal("scale=-2:1080", scaled[scaled.IndexOf("-vf") + 1]);
+    }
+
+    [Fact]
+    public void A_sample_seeks_before_reading_and_a_link_reconnects_if_the_connection_drops()
+    {
+        const string link = "https://cuenta.r2.cloudflarestorage.com/videos/a.mp4?X-Amz-Signature=abc";
+        var args = FfmpegTranscoder.Arguments(link, "work.mp4", new TranscodeProfile(22, "medium", null, 128), 990, 20).ToList();
+
+        Assert.True(args.IndexOf("-ss") < args.IndexOf("-i"));
+        Assert.Equal("990", args[args.IndexOf("-ss") + 1]);
+        Assert.True(args.IndexOf("-t") > args.IndexOf("-i"));
+        Assert.Equal("20", args[args.IndexOf("-t") + 1]);
+        Assert.Equal("1", args[args.IndexOf("-reconnect") + 1]);
+        Assert.True(args.IndexOf("-rw_timeout") < args.IndexOf("-i"));
+
+        var local = FfmpegTranscoder.Arguments("in.mp4", "out.mp4", new TranscodeProfile(22, "medium", null, 128)).ToList();
+        Assert.DoesNotContain("-reconnect", local);
+        Assert.DoesNotContain("-ss", local);
+    }
+
+    [Fact]
+    public void Errors_never_carry_the_signed_link()
+    {
+        var message = FfmpegTranscoder.Trim("https://cuenta.r2.cloudflarestorage.com/videos/a.mp4?X-Amz-Signature=abc: Server returned 403 Forbidden");
+
+        Assert.DoesNotContain("Signature", message);
+        Assert.Equal("(enlace del almacén) Server returned 403 Forbidden", message);
     }
 
     [Theory]
@@ -171,8 +236,73 @@ public class VideoProcessorTests
         var savesBefore = world.UnitOfWork.Saves;
         await world.Processor.ProcessAsync(video, default);
 
-        // 10 % (3 s, no), 20 % (6 s, sí), 30 % (9 s, no) y el final.
-        Assert.Equal(savesBefore + 2, world.UnitOfWork.Saves);
+        // 10 % (3 s, no), 20 % (6 s, sí), 30 % (9 s, no), el 100 % mientras se guarda el comprimido y el final.
+        Assert.Equal(savesBefore + 3, world.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task Recompressing_what_barely_shrinks_keeps_the_upload_without_downloading_it()
+    {
+        var world = new World();
+        var video = world.Upload();
+        world.Storage.Link = new Uri("https://almacen/original.webm?firma=1");
+        world.Transcoder.Probe = new VideoProbe(5760, 1920, 1080, 5_200_000, "h264", "aac", "mov,mp4");
+        world.Transcoder.SampledBps = 4_900_000;
+
+        await world.Processor.ClaimNextAsync(default);
+        await world.Processor.ProcessAsync(video, default);
+
+        Assert.Equal(VideoStatus.Ready, video.Status);
+        Assert.Equal("original.webm", video.StorageKey);
+        Assert.Equal(5760, video.DurationSeconds);
+        Assert.False(world.Transcoder.TranscodeCalled);
+        Assert.Equal(0, world.Storage.CopiesTaken);
+        Assert.Empty(world.Storage.Deleted);
+        Assert.Equal(["https://almacen/original.webm?firma=1"], world.Transcoder.Probed);
+        Assert.Equal("https://almacen/original.webm?firma=1", world.Transcoder.SampledFrom);
+        Assert.Equal([1430d, 2870d, 4310d], world.Transcoder.SampleStarts);
+        Assert.Contains("se deja tal cual, comprimirlo solo ahorraría un 6 %", world.Jobs.Finished!.Value.Summary);
+    }
+
+    [Fact]
+    public async Task With_a_link_only_the_full_compression_works_on_a_downloaded_copy()
+    {
+        var world = new World();
+        var video = world.Upload();
+        world.Storage.Link = new Uri("https://almacen/original.webm?firma=1");
+        world.Transcoder.Probe = new VideoProbe(5760, 1920, 1080, 8_000_000, "h264", "aac", "mov,mp4");
+        world.Transcoder.Result = new TranscodeResult(2_000_000_000, 5760.4, 1080);
+        int? progressWhilePublishing = null;
+        world.Storage.OnPublish = () => progressWhilePublishing = video.ProcessingProgress;
+
+        await world.Processor.ClaimNextAsync(default);
+        await world.Processor.ProcessAsync(video, default);
+
+        Assert.Equal(VideoStatus.Ready, video.Status);
+        Assert.Equal("new.mp4", video.StorageKey);
+        Assert.Equal("https://almacen/original.webm?firma=1", world.Transcoder.SampledFrom);
+        Assert.Equal("local/original.webm", world.Transcoder.Source);
+        Assert.Equal((1, 1), (world.Storage.CopiesTaken, world.Storage.CopiesReleased));
+        Assert.Equal(100, progressWhilePublishing);
+    }
+
+    [Fact]
+    public async Task A_link_the_tools_cannot_read_falls_back_to_the_downloaded_copy()
+    {
+        var world = new World();
+        var video = world.Upload();
+        world.Storage.Link = new Uri("https://almacen/original.webm?firma=1");
+        world.Transcoder.Probe = new VideoProbe(5760, 1920, 1080, 8_000_000, "h264", "aac", "mov,mp4");
+        world.Transcoder.UnreadableLinks = true;
+        world.Transcoder.Result = new TranscodeResult(2_000_000_000, 5760.4, 1080);
+
+        await world.Processor.ClaimNextAsync(default);
+        await world.Processor.ProcessAsync(video, default);
+
+        Assert.Equal(VideoStatus.Ready, video.Status);
+        Assert.Equal("local/original.webm", world.Transcoder.SampledFrom);
+        Assert.Equal("local/original.webm", world.Transcoder.Source);
+        Assert.Equal(1, world.Storage.CopiesTaken);
     }
 
     [Fact]
@@ -370,7 +500,12 @@ public class VideoProcessorTests
         }
 
         public readonly List<VideoObjectName> Published = [];
+        public int CopiesTaken;
         public int CopiesReleased;
+        public Uri? Link;
+        public Action? OnPublish;
+
+        public Task<Uri?> ProcessingLinkAsync(string storageKey, TimeSpan lifetime, CancellationToken cancellationToken) => Task.FromResult(Link);
 
         public VideoStorageInfo Info => new("disk", "pruebas", false);
         public Task<string> SaveAsync(Stream content, long length, VideoObjectName name, string contentType, CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -381,17 +516,21 @@ public class VideoProcessorTests
         public Task DiscardUploadAsync(string uploadKey, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
 
-        public Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken) =>
-            Task.FromResult(new VideoLocalCopy($"local/{storageKey}", () =>
+        public Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken)
+        {
+            CopiesTaken++;
+            return Task.FromResult(new VideoLocalCopy($"local/{storageKey}", () =>
             {
                 CopiesReleased++;
                 return ValueTask.CompletedTask;
             }));
+        }
 
         public string NewWorkFile(string extension) => $"work{extension}";
 
         public Task<string> PublishAsync(string workFile, VideoObjectName name, string contentType, CancellationToken cancellationToken)
         {
+            OnPublish?.Invoke();
             Published.Add(name);
             return Task.FromResult("new.mp4");
         }
@@ -418,8 +557,26 @@ public class VideoProcessorTests
         public bool IsAvailable => true;
 
         public string? Source;
+        public long SampledBps = 2_000_000;
+        public string? SampledFrom;
+        public IReadOnlyList<double> SampleStarts = [];
+        public bool UnreadableLinks;
+        public readonly List<string> Probed = [];
 
-        public Task<VideoProbe> ProbeAsync(string path, CancellationToken cancellationToken) => Task.FromResult(Probe);
+        public Task<VideoProbe> ProbeAsync(string source, CancellationToken cancellationToken)
+        {
+            Probed.Add(source);
+            if (UnreadableLinks && source.StartsWith("https://", StringComparison.Ordinal))
+                throw new VideoTranscodeException("ffprobe devolvió 1: (enlace del almacén) Server returned 403 Forbidden");
+            return Task.FromResult(Probe);
+        }
+
+        public Task<long> SampleBitrateAsync(string source, string workFile, TranscodeProfile profile, IReadOnlyList<double> starts, double seconds, CancellationToken cancellationToken)
+        {
+            SampledFrom = source;
+            SampleStarts = starts;
+            return Task.FromResult(SampledBps);
+        }
 
         public async Task<TranscodeResult> TranscodeAsync(string source, string output, TranscodeProfile profile, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken)
         {

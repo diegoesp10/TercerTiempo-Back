@@ -32,6 +32,10 @@ public interface IVideoStorage
     // soltarla; en disco es el propio archivo.
     Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken);
 
+    // Enlace firmado para que ffmpeg lea el original sin bajarlo entero (al mirar qué es y probar si comprimirlo merece la
+    // pena); null si el almacén no los da (los dobles de las pruebas): entonces se usa la copia local.
+    Task<Uri?> ProcessingLinkAsync(string storageKey, TimeSpan lifetime, CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
+
     string NewWorkFile(string extension);
 
     // Guarda el archivo de trabajo como uno más del almacén (y lo quita de la carpeta de trabajo); devuelve su clave.

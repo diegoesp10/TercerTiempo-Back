@@ -20,6 +20,15 @@ public sealed class VideoProcessingOptions
     // Un archivo ya en H.264 dentro de un MP4, a MaxHeight o menos y por debajo de este caudal, se deja tal cual.
     public int SkipBelowKbps { get; set; } = 4500;
 
+    // Uno que ya se reproduce en el navegador pero viene más pesado se prueba antes: se comprimen SampleCount trozos de
+    // SampleSeconds y, si no ahorran al menos MinSavingPercent, se deja tal cual. Recomprimir lo que ya viene comprimido
+    // gasta horas de CPU, apenas lo aligera y pierde calidad. Con SampleCount 0 se comprime siempre.
+    public int SampleCount { get; set; } = 3;
+
+    public int SampleSeconds { get; set; } = 20;
+
+    public int MinSavingPercent { get; set; } = 25;
+
     public int MaxAttempts { get; set; } = 2;
 
     public int PollSeconds { get; set; } = 30;
@@ -45,12 +54,19 @@ public sealed record TranscodeProfile(int Crf, string Preset, int? MaxHeight, in
 
 public sealed record TranscodeResult(long SizeBytes, double DurationSeconds, int Height);
 
-// Trabaja con archivos del disco: quien lo usa saca la copia local del almacén y publica el resultado (IVideoStorage).
+// source es una ruta del disco o un enlace firmado del almacén (ffmpeg lee por rangos solo lo que necesita). La compresión
+// entera se hace siempre sobre la copia local: leer dos horas seguidas por la red es lo frágil. Quien lo usa publica el
+// resultado (IVideoStorage).
 public interface IVideoTranscoder
 {
     bool IsAvailable { get; }
 
-    Task<VideoProbe> ProbeAsync(string path, CancellationToken cancellationToken);
+    Task<VideoProbe> ProbeAsync(string source, CancellationToken cancellationToken);
+
+    // Caudal (bits por segundo, con el audio) que tendría el vídeo comprimido con profile, midiendo trozos de seconds
+    // segundos que empiezan en starts. workFile es donde se escribe cada trozo; se borra al acabar.
+    Task<long> SampleBitrateAsync(
+        string source, string workFile, TranscodeProfile profile, IReadOnlyList<double> starts, double seconds, CancellationToken cancellationToken);
 
     // Comprime source en output y comprueba que dura lo mismo. El avance (en %) se comunica esperando a cada aviso, así
     // quien escucha puede guardarlo sin carreras.
