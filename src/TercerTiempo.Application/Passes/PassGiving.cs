@@ -17,7 +17,7 @@ using TercerTiempo.Domain.Videos;
 namespace TercerTiempo.Application.Passes;
 
 public sealed record GivenPassDto(
-    [property: Description("El pase como en la pestaña «Pases» del acta interna; CanRevoke solo si quien pregunta sigue llevando esa plantilla.")]
+    [property: Description("El pase como en la pestaña «Pases» del acta interna; CanRevoke solo si nadie lo ha canjeado y quien pregunta sigue llevando esa plantilla.")]
     MatchPassDto Pass,
     Guid SquadId,
     Guid TeamId,

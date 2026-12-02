@@ -74,21 +74,24 @@ public class PassTests
     }
 
     [Fact]
-    public void Free_pass_can_be_revoked_but_a_paid_and_redeemed_one_cannot()
+    public void Only_a_pass_nobody_has_redeemed_can_be_revoked_even_if_it_was_free()
     {
         var buyer = Guid.NewGuid();
-        var free = Pass();
-        free.Redeem(buyer, "Invitado", TestData.Now);
-        free.Revoke(TestData.Now.AddDays(1));
-        Assert.False(free.Grants(buyer));
 
         var revoked = Pass();
         revoked.Revoke(TestData.Now);
+        Assert.Equal(MatchPassStatus.Revoked, revoked.StatusOn(TestData.Now));
         Assert.Equal(ErrorCode.PassRevoked, Assert.Throws<DomainException>(() => revoked.Redeem(buyer, "Invitado", TestData.Now)).Code);
+
+        var free = Pass();
+        free.Redeem(buyer, "Invitado", TestData.Now);
+        Assert.Equal(ErrorCode.PassRedeemedCannotRevoke, Assert.Throws<DomainException>(() => free.Revoke(TestData.Now.AddDays(1))).Code);
+        Assert.False(free.IsRevoked);
+        Assert.True(free.Grants(buyer));
 
         var paid = Pass(price: 500);
         paid.Redeem(buyer, "Comprador", TestData.Now);
-        Assert.Equal(ErrorCode.PassPaidCannotRevoke, Assert.Throws<DomainException>(() => paid.Revoke(TestData.Now)).Code);
+        Assert.Equal(ErrorCode.PassRedeemedCannotRevoke, Assert.Throws<DomainException>(() => paid.Revoke(TestData.Now)).Code);
         Assert.True(paid.Grants(buyer));
     }
 

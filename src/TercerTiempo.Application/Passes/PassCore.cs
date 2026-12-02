@@ -265,7 +265,7 @@ internal static class PassContext
     public static MatchPassDto ToDto(MatchPass pass, DateTimeOffset now) =>
         new(pass.Id, pass.Code, pass.IncludesSheet, pass.IncludesVideo, pass.AllowsDownload, pass.PriceCents, pass.Currency,
             pass.Recipient, pass.StatusOn(now), pass.RequestId is not null, pass.ForUserName, pass.CreatedAt, pass.ExpiresAt,
-            pass.RedeemedAt, pass.RedeemedByName, !pass.IsRevoked && (!pass.IsRedeemed || pass.IsFree));
+            pass.RedeemedAt, pass.RedeemedByName, !pass.IsRevoked && !pass.IsRedeemed);
 
     public static MyPassDto ToMine(MatchPass pass, IReadOnlyDictionary<Guid, Match> matchMap, IReadOnlyDictionary<Guid, Team> teamMap) =>
         new(pass.Id, pass.Code, pass.SquadId, pass.TeamId, teamMap.GetValueOrDefault(pass.TeamId)?.Name ?? "Equipo",

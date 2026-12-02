@@ -476,7 +476,9 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
   con los datos del equipo pero sin las notas del cuerpo técnico, los vídeos o las dos cosas y, si se permite, la
   descarga. Lo genera el club o el cuerpo técnico vigente: un código de 12 caracteres (enlace `{frontal}/pase/{código}`)
   de un solo canje que caduca si no se canjea en `Passes:RedeemDays` días (30); canjeado, queda ligado a esa cuenta
-  para siempre. Uno gratuito se puede revocar aunque se haya canjeado; uno pagado y canjeado, no.
+  para siempre. Solo se revoca mientras nadie lo ha canjeado: uno canjeado, de pago o gratis, ya no
+  (`pass.redeemed_cannot_revoke`, 422; migración `RedeemedPassNotRevocable`), y los de antes de esa regla que se
+  revocaron después de canjearse siguen revocados.
 - **Solicitudes** (`MatchPassRequest`): sobre una plantilla pública, una cuenta de fuera pide el acceso a un partido
   jugado; al club le llega un aviso y, si la aprueba, se genera el pase que solo puede canjear quien lo pidió. Una
   plantilla privada no acepta solicitudes (`pass_request.squad_private`).
@@ -494,7 +496,7 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
   y revocados, para saber qué pasó; `fromRequest` y `sentByCoach` dicen de dónde viene) y sus solicitudes.
   `GET /api/passes/given` da los pases que ha dado quien pregunta (hasta 500, del más reciente): el técnico, los que
   generó él (`CreatedByCoachId`); el club, todos los de sus equipos, con quién dio cada uno y, si va ligado a una
-  cuenta, cuál (`forAccount`); `canRevoke` solo si aún lleva esa plantilla y `canGive` si ahora puede dar pases. `GET /api/passes/giveable` da
+  cuenta, cuál (`forAccount`); `canRevoke` solo si nadie lo ha canjeado y aún lleva esa plantilla, y `canGive` si ahora puede dar pases. `GET /api/passes/giveable` da
   las plantillas que lleva (el club, las de sus equipos; el técnico, aquellas en cuyo cuerpo técnico está hoy) con sus
   partidos ya jugados y si tienen acta interna y vídeo. Generar sigue siendo `POST /api/squads/{id}/matches/{matchId}/passes`,
   con las mismas comprobaciones que desde el acta interna.

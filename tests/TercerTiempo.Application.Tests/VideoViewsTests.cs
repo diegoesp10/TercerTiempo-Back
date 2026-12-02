@@ -119,7 +119,7 @@ public class VideoViewsTests
     {
         var f = new Fixture();
         var ticket = f.Tickets.Issue(f.Video.Id, f.PassHolder.UserId).Ticket;
-        f.Pass.Revoke(f.Clock.GetUtcNow());
+        f.Pass.RevokedAfterRedeeming(f.Clock.GetUtcNow());
         f.Clock.Advance(Playback);
 
         var error = await Assert.ThrowsAsync<ForbiddenException>(() => f.Record(f.PassHolderUser).Handle(new(f.Video.Id, ticket), default));
