@@ -136,11 +136,11 @@ public sealed class MatchPass : AggregateRoot
         RedeemedAt = null;
     }
 
-    // Uno ya pagado no se retira: quien lo compró conserva el acceso.
+    // Solo se retira mientras nadie lo ha canjeado: una vez canjeado, aunque fuera gratis, quien lo canjeó conserva el acceso.
     public void Revoke(DateTimeOffset now)
     {
-        if (IsRedeemed && !IsFree)
-            throw new DomainException(ErrorCode.PassPaidCannotRevoke);
+        if (IsRedeemed)
+            throw new DomainException(ErrorCode.PassRedeemedCannotRevoke);
 
         RevokedAt ??= now;
     }

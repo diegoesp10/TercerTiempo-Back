@@ -413,7 +413,7 @@ public static class ErrorCode
     public const string PassAlreadyRedeemed = "pass.already_redeemed";
     public const string PassAlreadyYours = "pass.already_yours";
     public const string PassNotForYou = "pass.not_for_you";
-    public const string PassPaidCannotRevoke = "pass.paid_cannot_revoke";
+    public const string PassRedeemedCannotRevoke = "pass.redeemed_cannot_revoke";
     public const string PassNoClub = "pass.no_club";
     public const string PassNoVideo = "pass.no_video";
     public const string PassNoSheet = "pass.no_sheet";

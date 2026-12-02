@@ -399,7 +399,7 @@ public static class ErrorCatalog
         (ErrorCode.PassAlreadyRedeemed, "Este pase ya lo ha canjeado otra persona."),
         (ErrorCode.PassAlreadyYours, "Ya canjeaste este pase: lo tienes en «Mis pases»."),
         (ErrorCode.PassNotForYou, "Este pase es para otra cuenta: solo puede canjearlo la persona para la que es."),
-        (ErrorCode.PassPaidCannotRevoke, "Este pase ya está pagado: quien lo compró conserva el acceso."),
+        (ErrorCode.PassRedeemedCannotRevoke, "Este pase ya está canjeado y no se puede revocar: quien lo canjeó conserva el acceso, aunque fuera gratis."),
         (ErrorCode.PassNoClub, "Este equipo no tiene club en Tercer Tiempo: sin club no hay pases ni solicitudes."),
         (ErrorCode.PassNoVideo, "La plantilla no tiene vídeo de este partido: el pase no puede incluirlo."),
         (ErrorCode.PassNoSheet, "La plantilla aún no ha rellenado el acta interna de este partido: el pase no puede incluirla."),

@@ -47,11 +47,12 @@ public class MyPassesPageTests
         Assert.Equal("CD Vallobín", redeemed.TeamName);
         Assert.Equal(f.Played.Id, redeemed.Match.Id);
         Assert.Equal("Iván Prieto", redeemed.GivenByCoach);
-        Assert.True(redeemed.Pass.CanRevoke);
+        Assert.False(redeemed.Pass.CanRevoke);
 
         var pending = given.Passes.Single(p => p.Pass.Id == f.ByCoachPending.Id);
         Assert.Equal(MatchPassStatus.Pending, pending.Pass.Status);
         Assert.Null(pending.Pass.RedeemedBy);
+        Assert.True(pending.Pass.CanRevoke);
     }
 
     [Fact]
@@ -84,9 +85,10 @@ public class MyPassesPageTests
         Assert.Null(given.Passes.Single(p => p.Pass.Id == f.ByClubPaid.Id).GivenByCoach);
         Assert.Equal("Marta Blanco", given.Passes.Single(p => p.Pass.Id == f.ByOtherCoach.Id).GivenByCoach);
 
-        // Uno de pago ya canjeado no se revoca; uno gratis canjeado, sí (quita el acceso).
+        // Uno canjeado no se revoca, sea de pago o gratis; uno sin canjear, sí.
         Assert.False(given.Passes.Single(p => p.Pass.Id == f.ByClubPaid.Id).Pass.CanRevoke);
-        Assert.True(given.Passes.Single(p => p.Pass.Id == f.ByCoachRedeemed.Id).Pass.CanRevoke);
+        Assert.False(given.Passes.Single(p => p.Pass.Id == f.ByCoachRedeemed.Id).Pass.CanRevoke);
+        Assert.True(given.Passes.Single(p => p.Pass.Id == f.ByCoachPending.Id).Pass.CanRevoke);
     }
 
     [Fact]
@@ -321,18 +323,23 @@ public class MyPassesPageTests
     }
 
     [Fact]
-    public async Task A_paid_pass_already_charged_cannot_be_revoked_by_the_club_nor_by_its_coach_but_a_free_redeemed_one_can()
+    public async Task A_redeemed_pass_paid_or_free_cannot_be_revoked_by_the_club_nor_by_its_coach_but_a_pending_one_can()
     {
         var f = new Fixture();
 
         foreach (var user in new[] { f.ClubUser, f.CoachUser })
-            Assert.Equal(ErrorCode.PassPaidCannotRevoke, (await Assert.ThrowsAsync<DomainException>(() => f.Revoke(user, f.ByClubPaid.Id))).Code);
+            foreach (var redeemed in new[] { f.ByClubPaid, f.ByCoachRedeemed })
+                Assert.Equal(ErrorCode.PassRedeemedCannotRevoke, (await Assert.ThrowsAsync<DomainException>(() => f.Revoke(user, redeemed.Id))).Code);
         Assert.False(f.ByClubPaid.IsRevoked);
+        Assert.False(f.ByCoachRedeemed.IsRevoked);
+        Assert.True(f.ByCoachRedeemed.Grants(f.Analyst.UserId));
 
-        var passes = await f.Revoke(f.CoachUser, f.ByCoachRedeemed.Id);
+        var passes = await f.Revoke(f.CoachUser, f.ByCoachPending.Id);
 
-        Assert.Equal(MatchPassStatus.Revoked, passes.Passes.Single(p => p.Id == f.ByCoachRedeemed.Id).Status);
+        Assert.Equal(MatchPassStatus.Revoked, passes.Passes.Single(p => p.Id == f.ByCoachPending.Id).Status);
+        Assert.False(passes.Passes.Single(p => p.Id == f.ByCoachPending.Id).CanRevoke);
         Assert.False(passes.Passes.Single(p => p.Id == f.ByClubPaid.Id).CanRevoke);
+        Assert.False(passes.Passes.Single(p => p.Id == f.ByCoachRedeemed.Id).CanRevoke);
     }
 
     [Fact]

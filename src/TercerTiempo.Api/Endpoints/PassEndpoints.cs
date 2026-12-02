@@ -31,10 +31,11 @@ internal static class PassEndpoints
                 passes.RevokeMatchPassAsync(squadId, matchId, passId, ct))
             .WithName("RevokeMatchPass")
             .WithSummary("Revocar un pase")
-            .WithDescription("Solo el club propietario o el cuerpo técnico vigente. Un pase gratuito se puede revocar aunque ya se haya canjeado (quita el acceso); uno de pago ya canjeado no (409).")
+            .WithDescription("Solo el club propietario o el cuerpo técnico vigente, y solo mientras nadie lo haya canjeado: uno ya canjeado, de pago o gratis, no se revoca (422, pass.redeemed_cannot_revoke) y quien lo canjeó conserva el acceso.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         app.MapGet("/api/squads/{squadId:guid}/pass-recipients", (Guid squadId, string? q, IPassesRepository passes, CancellationToken ct) =>
                 passes.SearchRecipientsAsync(squadId, q, ct))
@@ -58,7 +59,7 @@ internal static class PassEndpoints
         mine.MapGet("/given", (IPassesRepository passes, CancellationToken ct) => passes.ListGivenAsync(ct))
             .WithName("ListGivenPasses")
             .WithSummary("Pases que he dado")
-            .WithDescription("El técnico, los que ha generado él (desde el acta interna o desde «Mis pases»); el club, todos los de sus equipos: los suyos, los de sus solicitudes aprobadas y los de su cuerpo técnico, con quién lo dio. Cada uno con el partido, lo que abre, el precio, el estado y, si se canjeó, quién y cuándo; canRevoke solo si la cuenta sigue llevando esa plantilla. Los 500 más recientes. canGive dice si la cuenta puede dar pases ahora (club con equipos o técnico del cuerpo técnico vigente de alguna plantilla). Las demás cuentas reciben la lista vacía.");
+            .WithDescription("El técnico, los que ha generado él (desde el acta interna o desde «Mis pases»); el club, todos los de sus equipos: los suyos, los de sus solicitudes aprobadas y los de su cuerpo técnico, con quién lo dio. Cada uno con el partido, lo que abre, el precio, el estado y, si se canjeó, quién y cuándo; canRevoke solo si nadie lo ha canjeado y la cuenta sigue llevando esa plantilla. Los 500 más recientes. canGive dice si la cuenta puede dar pases ahora (club con equipos o técnico del cuerpo técnico vigente de alguna plantilla). Las demás cuentas reciben la lista vacía.");
 
         mine.MapGet("/giveable", (IPassesRepository passes, CancellationToken ct) => passes.ListGiveableAsync(ct))
             .WithName("ListGiveableMatches")

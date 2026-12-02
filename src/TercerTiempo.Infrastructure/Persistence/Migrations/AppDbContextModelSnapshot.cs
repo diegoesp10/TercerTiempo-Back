@@ -2881,9 +2881,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
-                            Code = "pass.paid_cannot_revoke",
+                            Code = "pass.redeemed_cannot_revoke",
                             Language = "es",
-                            Message = "Este pase ya está pagado: quien lo compró conserva el acceso."
+                            Message = "Este pase ya está canjeado y no se puede revocar: quien lo canjeó conserva el acceso, aunque fuera gratis."
                         },
                         new
                         {

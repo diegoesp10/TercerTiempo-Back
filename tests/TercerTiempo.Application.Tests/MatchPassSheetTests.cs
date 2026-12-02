@@ -95,7 +95,7 @@ public class MatchPassSheetTests
         var videoOnly = new Viewer();
         f.GivePass(videoOnly, f.Squad, f.Played, sheet: false, video: true);
         var revoked = new Viewer();
-        f.GivePass(revoked, f.Squad, f.Played, price: 0).Revoke(Now);
+        f.GivePass(revoked, f.Squad, f.Played, price: 0).RevokedAfterRedeeming(Now);
 
         foreach (var viewer in new[] { otherMatch, videoOnly, revoked })
         {
