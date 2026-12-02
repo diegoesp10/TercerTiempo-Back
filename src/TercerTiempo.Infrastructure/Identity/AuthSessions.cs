@@ -121,8 +121,10 @@ internal sealed class AuthSessions(
             await Revoke(db.Set<AuthSession>().Where(s => s.Id == id), AuthSessionClosed.Logout, now, cancellationToken);
     }
 
-    public Task CloseAllAsync(Guid userId, CancellationToken cancellationToken) =>
-        Revoke(db.Set<AuthSession>().Where(s => s.UserId == userId), AuthSessionClosed.PasswordChanged, clock.GetUtcNow(), cancellationToken);
+    public Task CloseAllAsync(Guid userId, SessionsClosedBy reason, CancellationToken cancellationToken) =>
+        Revoke(db.Set<AuthSession>().Where(s => s.UserId == userId),
+            reason == SessionsClosedBy.PasswordReset ? AuthSessionClosed.PasswordReset : AuthSessionClosed.PasswordChanged,
+            clock.GetUtcNow(), cancellationToken);
 
     // La sesión solo se renueva si la cuenta sigue existiendo con la misma contraseña con la que se abrió.
     private async Task<string?> CheckAccountAsync(AuthSession session, DateTimeOffset now, CancellationToken cancellationToken)

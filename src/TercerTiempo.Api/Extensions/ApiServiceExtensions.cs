@@ -11,6 +11,7 @@ public static class ApiServiceExtensions
         services.AddWebHost(configuration);
         services.Replace(ServiceDescriptor.Scoped<TercerTiempo.Application.Seasons.ISeasonRequest, SeasonRequest>());
         services.AddOpenApiDocs(configuration, ApiDocs.Info);
+        services.AddPasswordResetRateLimits();
 
         return services;
     }

@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.Login;
+using TercerTiempo.Application.Auth.PasswordReset;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Hosting;
 using TercerTiempo.Repository.Auth;
 using TercerTiempo.Repository.Presence;
 
@@ -107,6 +109,49 @@ internal static class AuthEndpoints
             .WithDescription("Cualquier cuenta (club, cuerpo técnico o jugador), con su contraseña actual. La nueva: al menos 10 caracteres con mayúscula, minúscula, número y símbolo, 5 caracteres distintos, sin el email, sin palabras o series fáciles de adivinar y distinta de la actual. Como mucho un cambio cada 24 horas (409 si no). Cinco intentos fallidos bloquean la cuenta 15 minutos. Cierra todas las sesiones de la cuenta (también las que se renovaban solas en otros dispositivos) y abre una nueva para esta, con su token y su cookie, que se mantiene o no como la de antes.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPost("/password/forgot", async (RequestPasswordResetCommand command, IAuthRepository auth, CancellationToken ct) =>
+            {
+                await auth.RequestPasswordResetAsync(command, ct);
+                return Results.Accepted();
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting(PasswordResetRateLimits.Forgot)
+            .WithName("RequestPasswordReset")
+            .WithSummary("Pedir el enlace para poner una contraseña nueva")
+            .WithDescription("Sin sesión. Si el email es de una cuenta de club, cuerpo técnico o jugador, le llega un correo con un enlace para poner una contraseña nueva, que vale 1 hora y una sola vez (el del administrador no: su contraseña es la de la configuración). Responde siempre 202, exista o no la cuenta: el correo sale por detrás, sin esperar al servidor de correo. A una misma cuenta le llega como mucho un enlace cada 2 minutos y 5 al día (lo demás no se manda, con la misma respuesta); desde una misma dirección IP se pueden pedir 5 cada 15 minutos (429 y Retry-After después). 503 si el envío de correo no está configurado.")
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        group.MapPost("/password/reset/check", (VerifyPasswordResetQuery query, IAuthRepository auth, CancellationToken ct) =>
+                auth.VerifyPasswordResetAsync(query, ct))
+            .AllowAnonymous()
+            .RequireRateLimiting(PasswordResetRateLimits.Reset)
+            .WithName("CheckPasswordReset")
+            .WithSummary("Comprobar el enlace de la contraseña nueva")
+            .WithDescription("Sin sesión. token: lo que va detrás de # en el enlace del correo, en el cuerpo (nunca en la dirección, que acaba en los registros). Si el enlace aún vale, devuelve el email de su cuenta sin gastarlo. 409 si ha caducado, ya se ha usado (o la contraseña ha cambiado después de pedirlo) o no es un enlace de la app. 20 intentos cada 15 minutos por dirección IP, contando también los de poner la contraseña.")
+            .Produces<PasswordResetLinkDto>()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        // La cookie de este navegador no se toca: puede ser de otra cuenta. Si era de esta, su sesión ya está cerrada y la
+        // próxima renovación la borra.
+        group.MapPost("/password/reset", async (ResetPasswordCommand command, IAuthRepository auth, CancellationToken ct) =>
+            {
+                await auth.ResetPasswordAsync(command, ct);
+                return Results.NoContent();
+            })
+            .AllowAnonymous()
+            .RequireRateLimiting(PasswordResetRateLimits.Reset)
+            .WithName("ResetPassword")
+            .WithSummary("Poner la contraseña nueva con el enlace del correo")
+            .WithDescription("Sin sesión, con el token del enlace. La contraseña nueva, escrita dos veces, con las mismas reglas que al darse de alta: al menos 10 caracteres con mayúscula, minúscula, número y símbolo, 5 caracteres distintos, sin el email y sin palabras o series fáciles de adivinar. Gasta el enlace, desbloquea la cuenta si estaba bloqueada y cierra todas sus sesiones, también las que se renovaban solas en otros dispositivos; no abre ninguna: se entra después con la contraseña nueva. Cuenta como cambio de contraseña (el siguiente desde la cuenta, a las 24 horas). Al correo llega el aviso del cambio. 409 si el enlace ya no vale; 20 intentos cada 15 minutos por dirección IP.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         return app;
     }

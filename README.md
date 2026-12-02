@@ -289,6 +289,9 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/auth/refresh` | Sin cuerpo ni token, con la cookie: token de acceso nuevo, la cuenta al día y otra cookie (rotación). La anterior se acepta `Jwt:RefreshGraceSeconds` más (dos pestañas a la vez); usarla después cierra la sesión entera (copia robada). Sin sesión que renovar (caducada, cerrada, otra contraseña), 204 y la cookie fuera, nunca 401. Ninguna sesión pasa de `Jwt:RefreshMaxDays`; como mucho `Jwt:MaxSessionsPerUser` abiertas por cuenta (se cierra la que lleva más sin usarse). El administrador no renueva |
 | POST | `/api/auth/logout` | Cierra en el servidor la sesión de la cookie (o la del token de acceso si no llega) y borra la cookie; también con el token caducado. Siempre 204 |
 | GET / PUT | `/api/auth/password` | Cuándo se cambió y si ya se puede / cambiarla (como mucho una vez cada 24 horas): la actual, la nueva y la nueva otra vez (`confirmNewPassword`); cierra todas las sesiones de la cuenta (también las que se renovaban solas en otros dispositivos) y abre una nueva para esta |
+| POST | `/api/auth/password/forgot` | Sin sesión, «¿Has olvidado tu contraseña?»: si el email es de una cuenta de club, cuerpo técnico o jugador (el administrador no: su contraseña es la de la configuración), le llega un correo con el enlace `{Email:WebUrl}/contrasena-nueva#token`, que vale 1 hora y una sola vez. Siempre 202, exista o no la cuenta: el correo sale por detrás (*Correo*). A una cuenta le llega como mucho un enlace cada 2 minutos y 5 al día (lo demás no se manda, con la misma respuesta); desde una IP se piden 5 cada 15 minutos (429 con `Retry-After`). 503 `email.unavailable` si el correo no está configurado |
+| POST | `/api/auth/password/reset/check` | Sin sesión: si el enlace aún vale, sin gastarlo, y el email de su cuenta. El token va en el cuerpo, nunca en la dirección (que acaba en los registros). 409 `auth.reset_link_invalid` si ha caducado, ya se ha usado o la contraseña ha cambiado después de pedirlo |
+| POST | `/api/auth/password/reset` | Sin sesión, con el token: la contraseña nueva dos veces (`newPassword`, `confirmNewPassword`) con las reglas del alta. Gasta el enlace (cambia la `SecurityStamp`), desbloquea la cuenta, cuenta como cambio de contraseña (el siguiente desde la cuenta, a las 24 horas), cierra todas sus sesiones (`AuthSessions` y la gente en sesión) y no abre ninguna; al correo llega el aviso del cambio. No toca la cookie de este navegador, que puede ser de otra cuenta. 204; 409 si el enlace ya no vale; 20 intentos cada 15 minutos por IP, contando los de `/reset/check` |
 | GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos. Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga responde 204, nunca 401 |
 | POST | `/api/admin/teams/{id}/crest` | Administrador: importar desde una URL (`{ "url": ... }`) el escudo de un equipo, pensado para los que no lo tienen (nunca de asturfutbol.es; png, jpg, gif, webp o svg, hasta 2 MB) |
 | GET | `/api/clubs/catalog?search=` | Catálogo de clubes del proveedor (equipos agrupados, si ya tienen cuenta); de aquí sale el nombre del alta. Público |
@@ -1004,8 +1007,10 @@ Desde el repositorio del frontal, su `Start-Docker.ps1` arranca también la API 
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Development` (`appsettings.Development.json`): `/docs`, errores detallados, clave JWT de desarrollo | `Production` (`appsettings.Production.json`): sin `/docs` (salvo `OpenApi:Enabled` con Basic Auth) |
 | Base de datos | `-Database Local`: el SQL Server de Windows del equipo por `host.docker.internal,1433` con el login de `scripts/local-sql-login.sql` (misma base que Visual Studio, sin SQL en Docker). `-Database Container`: SQL Server 2022 Developer en `tercer-tiempo-db`, volumen `tercer-tiempo-dev-sql`, desde SSMS en `127.0.0.1,14333` (usuario `sa`) | Externa (`TT_DB_CONNECTION`) o, con `-WithDatabase`, SQL Server Express en `tercer-tiempo-db` sin puertos publicados (volumen `tercer-tiempo-sql`) |
-| Secretos | `.env.development`, que genera el script la primera vez (contraseña de `sa` aleatoria); la de `/jobs` sale de los user-secrets | `.env.production` (copia de `.env.example`): cadena de conexión, `TT_JWT_KEY`, `TT_ADMIN_PASSWORD`, `TT_PUBLIC_URL`, claves de Stripe |
+| Secretos | `.env.development`, que genera el script la primera vez (contraseña de `sa` aleatoria); la de `/jobs` sale de los user-secrets | `.env.production` (copia de `.env.example`): cadena de conexión, `TT_JWT_KEY`, `TT_ADMIN_PASSWORD`, `TT_PUBLIC_URL`, claves de Stripe, usuario y contraseña del SMTP (`TT_SMTP_USER`, `TT_SMTP_PASSWORD`) |
 | Ficheros (escudos, fotos, vídeos) | Volumen `tercer-tiempo-dev-data` | Volumen `tercer-tiempo-data` |
+| Claves de Data Protection (solo la API) | Volumen `tercer-tiempo-dev-keys` | Volumen `tercer-tiempo-keys` |
+| Correos | No salen: cada uno queda como `.eml` en `mail/` del volumen de datos (el script dice al acabar dónde) | Por SMTP (*Correo*) |
 
 **Piloto** (`-Environment Pilot`, `compose.pilot.yaml` encima de `compose.production.yaml`): la API en `Pilot`
 (`appsettings.Pilot.json`), lo mismo que publicación (`/jobs` con Microsoft Authenticator, sin `/docs`, todos los
@@ -1039,7 +1044,8 @@ conviene que la API de Visual Studio lance también los scrapeos de actas.
 - En el contenedor `ReverseProxy:Enabled = true`: la API lee la IP y el esquema del visitante de `X-Forwarded-*` y no
   redirige a HTTPS (el TLS lo pone quien publique la web, p. ej. un túnel de Cloudflare como en el portfolio).
 - La imagen es Alpine con ICU y `tzdata` (cultura `es-ES`, hora de `Europe/Madrid`), usuario sin privilegios y sistema
-  de ficheros de solo lectura salvo `/app/data` y `/tmp`. Las migraciones se aplican al arrancar.
+  de ficheros de solo lectura salvo `/app/data`, `/app/keys` (claves de Data Protection, en un volumen solo de la API)
+  y `/tmp`. Las migraciones se aplican al arrancar.
 - La primera vez, el script copia al volumen los escudos y fotos de `src/TercerTiempo.Api/data` (nunca entran en la
   imagen). La base de desarrollo empieza vacía: la sincronización con futbolasturiano.es la llena sola al arrancar.
 
@@ -1149,6 +1155,8 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   el token; lo cerrado o caducado hace más de una semana se borra al abrir otra.
 - `Cors:AllowedOrigins` incluye el frontend de Vite (`http://localhost:5173`); admite credenciales para que la cookie
   de la sesión llegue a `/api/auth` desde otro puerto.
+- `Email:*` (el correo: carpeta de pruebas o SMTP) y `DataProtection:KeysDirectory` (las claves que firman el enlace de
+  la contraseña nueva): ver *Correo*.
 - `Registration:ClubInviteRequired` (true: beta cerrada, un club solo se da de alta con una invitación del
   administrador), `Crests:*` (carpetas de escudos y fotos; `ClubUploadsOnly`) e `InjuryDocuments:Directory` (pruebas e
   informes de las lesiones).
@@ -1219,6 +1227,48 @@ mensaje ya traducido. Para añadir un idioma: filas nuevas en `ErrorCatalog` (o 
 código y `Language` = "en", y la cultura en `UseRequestLocalization` (Program.cs). El test `ErrorCatalogTests`
 comprueba que todo `ErrorCode` tiene mensaje.
 
+## Correo
+
+Lo que la app manda por correo (hoy, el enlace para poner una contraseña nueva y el aviso de que ha cambiado) se
+encola con `IEmailOutbox` (Application) y sale por detrás: quien lo pide no espera al servidor de correo. La cola
+(`EmailOutbox`, `Infrastructure/Email`) es un canal en memoria de `Email:QueueCapacity` (500) correos; la vacía
+`EmailOutboxWorker`, solo en la API, de uno en uno. Un fallo pasajero (el servidor no responde, un 4xx) se reintenta a
+los 10 s, al minuto y a los 5 minutos; uno definitivo (dirección o remitente rechazados, usuario o contraseña del
+servidor mal, un certificado que no vale) se descarta. El registro nunca guarda la dirección entera (`d***@ejemplo.com`)
+ni el contenido, que lleva el token. Los textos están en `Application/Auth/PasswordReset/PasswordResetEmails.cs`
+(texto y HTML, con los estilos en línea).
+
+`Email:Provider` elige cómo sale cada correo (`IEmailSender`):
+
+- **`folder`** (Development y FakeDatos): no sale del equipo. Cada correo queda como `.eml` en `Email:Folder`
+  (`data/mail`, que no se versiona; la ruta completa sale en el log al arrancar) y se abre con cualquier programa de
+  correo o con el Bloc de notas. En Docker es `mail/` del volumen de datos del entorno; desde Windows,
+  `\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\<volumen>\_data\mail` (`Start-Docker.ps1`
+  la escribe al acabar).
+- **`smtp`** (los demás entornos; es lo que trae `appsettings.json`): por el servidor SMTP del proveedor, con MailKit
+  (licencia MIT), siempre cifrado (`Email:Smtp:Security` = `StartTls`, por defecto en el puerto 587, o `SslOnConnect`,
+  en el 465). Para activarlo cuando haya proveedor: `Email:Smtp:Host`, `Email:Smtp:Port` y `Email:From` (el remitente,
+  de un dominio con SPF, DKIM y DMARC del proveedor) en `appsettings.Production.json`, y el usuario y la contraseña en
+  `TT_SMTP_USER` y `TT_SMTP_PASSWORD` de `.env.production` (los pasa `compose.production.yaml`) o en los user-secrets
+  (`Email:Smtp:UserName`, `Email:Smtp:Password`); nunca en el repositorio.
+
+`Email:WebUrl` es la web a la que llevan los enlaces (en Docker la pone `compose.yaml` con `TT_PUBLIC_URL`) y
+`Email:FromName`, el nombre del remitente («Tercer Tiempo»). Si falta algo (la web, el servidor o el remitente), la API
+arranca igual, lo avisa en el log y no manda nada: `POST /api/auth/password/forgot` responde 503 `email.unavailable`.
+
+**Contraseña olvidada.** El enlace lleva detrás de `#` (así el navegador no lo manda al servidor al abrir la página ni a
+otras webs en el `Referer`) el id de la cuenta y el token de Identity (`DataProtectorTokenProvider`, 1 hora:
+`PasswordPolicy.ResetLinkLifetime`), firmado y cifrado con Data Protection y con la `SecurityStamp` dentro: deja de
+valer al usarlo o en cuanto cambia la contraseña, y no se guarda nada en la base. Las claves de Data Protection van en
+`DataProtection:KeysDirectory` (en Docker, `/app/keys`, un volumen que solo monta la API: `TT_KEYS_VOLUME`, por defecto
+el del entorno con `-keys` en vez de `-data`), para que reiniciar o reconstruir la API no deje sin valor los enlaces ya
+mandados; en Windows, además, cifradas con DPAPI. En Docker van sin cifrar (.NET lo avisa en el log al arrancar): las
+protege que solo la API monte el volumen y que solo pueda leerlo su usuario. Sin ese ajuste, donde las deja .NET (en
+Visual Studio, el perfil del usuario de Windows). Límites: por IP, con el limitador de ASP.NET Core
+(`PasswordResetRateLimits`: 5 peticiones del enlace cada 15 minutos y 20 comprobaciones o cambios), y por cuenta
+(`PasswordResetLimiter`: un correo cada 2 minutos y 5 al día, sin que la respuesta cambie); los dos, en memoria: un
+reinicio de la API los pone a cero. La cuenta del administrador no se recupera así.
+
 ## Límite de llamadas y bloqueos
 
 `ClientThrottlingMiddleware` (`TercerTiempo.Hosting`, en la API y en el servicio de vídeo) con `ClientThrottle`
@@ -1258,6 +1308,7 @@ Es por proceso: con varias instancias haría falta compartir los contadores (Red
   con datos reales (por ejemplo, contrastándolos con las puntuaciones que publica la web en las convocatorias).
 - **Sesiones**: token de acceso corto y renovación con una cookie HttpOnly de un solo uso (rotación con margen y
   detección de reutilización, `AuthSessions` en Infrastructure/Identity); la huella de la contraseña (`sst`) sigue
-  cortando al momento los tokens de antes de cambiarla. Queda recuperar la contraseña por correo.
+  cortando al momento los tokens de antes de cambiarla. La contraseña olvidada se recupera con un enlace al correo
+  (*Correo*).
 - **Infra**: eventos de dominio con outbox (ya hay punto de extensión en `AppDbContext.SaveChangesAsync`) y, con varias
   instancias, contadores del límite de llamadas compartidos (Redis).

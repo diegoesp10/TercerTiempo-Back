@@ -39,9 +39,12 @@ internal sealed class TestAuthSessions : IAuthSessions
         return Task.CompletedTask;
     }
 
-    public Task CloseAllAsync(Guid userId, CancellationToken cancellationToken)
+    public List<SessionsClosedBy> ClosedAllReasons { get; } = [];
+
+    public Task CloseAllAsync(Guid userId, SessionsClosedBy reason, CancellationToken cancellationToken)
     {
         ClosedAll.Add(userId);
+        ClosedAllReasons.Add(reason);
         foreach (var (id, s) in sessions.ToList())
             if (s.UserId == userId) sessions[id] = s with { Open = false };
         return Task.CompletedTask;

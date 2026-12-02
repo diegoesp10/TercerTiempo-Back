@@ -14,4 +14,8 @@ public static class PasswordPolicy
 
     // Como mucho un cambio de contraseña cada 24 horas.
     public static readonly TimeSpan ChangeInterval = TimeSpan.FromHours(24);
+
+    // El enlace del correo para poner una contraseña nueva vale una hora y una sola vez: lleva la SecurityStamp de la
+    // cuenta, que cambia al usarlo (y con cualquier otro cambio de contraseña).
+    public static readonly TimeSpan ResetLinkLifetime = TimeSpan.FromHours(1);
 }

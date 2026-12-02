@@ -3,6 +3,14 @@ namespace TercerTiempo.Application.Abstractions.Identity;
 // Cuándo se cambió la contraseña por última vez y desde cuándo se puede volver a cambiar (null: ya se puede).
 public sealed record PasswordState(DateTimeOffset? ChangedAt, DateTimeOffset? NextChangeAt);
 
+// El enlace para poner una contraseña nueva. Token: lo que va en el enlace, apto para una dirección web; lleva la cuenta y
+// el token de Identity (firmado con las claves de Data Protection), que dura PasswordPolicy.ResetLinkLifetime y deja de
+// valer en cuanto cambia la contraseña.
+public sealed record PasswordResetTicket(Guid UserId, string Email, string Token);
+
+// La cuenta a la que se acaba de poner la contraseña nueva.
+public sealed record PasswordResetDone(Guid UserId, string Email);
+
 public interface IIdentityService
 {
     // Crea la cuenta sin confirmar. El email solo está ocupado si es de una cuenta confirmada; la de un alta que se cortó
@@ -31,4 +39,17 @@ public interface IIdentityService
 
     // Devuelve el email de la cuenta, para emitir el token de la sesión que hace el cambio.
     Task<string> ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken cancellationToken);
+
+    // null si con ese email no hay una cuenta que pueda recuperar la contraseña: no existe, el alta no terminó o es la del
+    // administrador (su contraseña sale de la configuración).
+    Task<PasswordResetTicket?> CreatePasswordResetAsync(string email, CancellationToken cancellationToken);
+
+    // El email de la cuenta si el enlace aún vale, sin gastarlo; null si no.
+    Task<string?> CheckPasswordResetAsync(string token, CancellationToken cancellationToken);
+
+    // Pone la contraseña nueva con las mismas reglas que el alta. No se compara con la actual: quien tiene el enlace podría
+    // ir probando contraseñas contra ella. El enlace queda gastado y la cuenta, desbloqueada. Sin límite de un cambio al
+    // día (el enlace ya prueba que el correo es suyo), pero cuenta como cambio. ConflictException (auth.reset_link_invalid)
+    // si el enlace ya no vale.
+    Task<PasswordResetDone> ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);
 }

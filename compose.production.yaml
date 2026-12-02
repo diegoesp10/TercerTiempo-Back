@@ -16,6 +16,9 @@ services:
       Cors__AllowedOrigins__0: "${TT_PUBLIC_URL:?Falta TT_PUBLIC_URL en .env.production}"
       Licensing__Stripe__SecretKey: "${TT_STRIPE_SECRET_KEY:-}"
       Licensing__Stripe__WebhookSecret: "${TT_STRIPE_WEBHOOK_SECRET:-}"
+      # Correo por SMTP: servidor y remitente en appsettings.Production.json (Email); el usuario y la contraseña, aquí.
+      Email__Smtp__UserName: "${TT_SMTP_USER:-}"
+      Email__Smtp__Password: "${TT_SMTP_PASSWORD:-}"
 
   # El servicio de vídeo valida el mismo JWT que emite la API: misma clave.
   videos:

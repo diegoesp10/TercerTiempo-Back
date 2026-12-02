@@ -16,6 +16,7 @@ public static class ErrorCatalog
         (ErrorCode.TitleBadRequest, "Petición no válida"),
         (ErrorCode.TitleInternal, "Error interno"),
         (ErrorCode.TitleTooManyRequests, "Demasiadas peticiones"),
+        (ErrorCode.TitleUnavailable, "Servicio no disponible"),
 
         (ErrorCode.CommonRequired, "'{0}' no puede estar vacío."),
         (ErrorCode.CommonTooLong, "'{0}' no puede superar {1} caracteres."),
@@ -60,6 +61,9 @@ public static class ErrorCatalog
         (ErrorCode.AuthCurrentPasswordWrong, "La contraseña actual no es correcta."),
         (ErrorCode.AuthPasswordChangeTooSoon, "Solo se puede cambiar la contraseña una vez al día. Podrás volver a cambiarla a partir del {0}."),
         (ErrorCode.AuthLockedOut, "Demasiados intentos fallidos. Vuelve a intentarlo dentro de {0} minutos."),
+        (ErrorCode.AuthResetLinkInvalid, "Este enlace ya no vale: caduca a la hora y solo se puede usar una vez. Pide otro en «¿Has olvidado tu contraseña?»."),
+        (ErrorCode.AuthResetTooMany, "Demasiados intentos seguidos para recuperar la contraseña. Vuelve a intentarlo dentro de {0} minutos."),
+        (ErrorCode.EmailUnavailable, "Ahora mismo no podemos enviar correos. Vuelve a intentarlo más tarde."),
         (ErrorCode.AuthClubNotInCatalog, "Elige tu club de la lista: solo pueden darse de alta los clubes de las ligas que sigue Tercer Tiempo."),
         (ErrorCode.AuthClubAlreadyRegistered, "{0} ya tiene cuenta en Tercer Tiempo."),
         (ErrorCode.AuthClubInviteRequired, "Durante la beta, para dar de alta un club necesitas un código de invitación."),

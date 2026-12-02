@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using FluentValidation;
+using TercerTiempo.Application.Abstractions.Email;
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
+using TercerTiempo.Application.Auth.PasswordReset;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Domain.Common.Errors;
 
@@ -33,7 +35,9 @@ internal sealed class ChangePasswordHandler(
     IIdentityService identity,
     AccountStores stores,
     ITokenService tokens,
-    IAuthSessions sessions) : ICommandHandler<ChangePasswordCommand, AuthResponse>
+    IAuthSessions sessions,
+    IEmailOutbox outbox,
+    TimeProvider clock) : ICommandHandler<ChangePasswordCommand, AuthResponse>
 {
     public async Task<AuthResponse> Handle(ChangePasswordCommand command, CancellationToken cancellationToken)
     {
@@ -47,7 +51,11 @@ internal sealed class ChangePasswordHandler(
         var persistent = Guid.TryParse(currentUser.SessionId, out var current)
             ? await sessions.IsPersistentAsync(current, cancellationToken) ?? true
             : true;
-        await sessions.CloseAllAsync(userId, cancellationToken);
+        await sessions.CloseAllAsync(userId, SessionsClosedBy.PasswordChange, cancellationToken);
+
+        // Al correo llega el aviso, por si quien la ha cambiado no es su dueño (una sesión que se dejó abierta). Sin envío
+        // configurado no se manda y el cambio sigue igual.
+        outbox.Enqueue(PasswordResetEmails.Changed(email, clock.GetUtcNow(), outbox.WebLink(PasswordResetEmails.ForgotPath), withLink: false));
 
         var (type, profileId) = await AccountResolver.IdentifyAsync(userId, stores.Players, stores.Coaches, stores.Clubs, cancellationToken);
         var stamp = await identity.GetSessionStampAsync(userId, cancellationToken);

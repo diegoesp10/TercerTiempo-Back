@@ -93,6 +93,13 @@ internal sealed class PresenceBoard(TimeProvider clock)
 
     public void End(string sessionId) => _sessions.TryRemove(sessionId, out _);
 
+    // Todas las de una cuenta (la contraseña nueva con el enlace del correo las cierra todas).
+    public void EndUser(Guid userId)
+    {
+        foreach (var entry in _sessions.Values.Where(e => e.UserId == userId).ToList())
+            _sessions.TryRemove(entry.SessionId, out _);
+    }
+
     public PresenceOverviewDto Overview(string? query)
     {
         var now = clock.GetUtcNow();

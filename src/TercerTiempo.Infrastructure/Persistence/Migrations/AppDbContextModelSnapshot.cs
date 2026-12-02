@@ -636,6 +636,12 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "title.unavailable",
+                            Language = "es",
+                            Message = "Servicio no disponible"
+                        },
+                        new
+                        {
                             Code = "common.required",
                             Language = "es",
                             Message = "'{0}' no puede estar vacío."
@@ -885,6 +891,24 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "auth.locked_out",
                             Language = "es",
                             Message = "Demasiados intentos fallidos. Vuelve a intentarlo dentro de {0} minutos."
+                        },
+                        new
+                        {
+                            Code = "auth.reset_link_invalid",
+                            Language = "es",
+                            Message = "Este enlace ya no vale: caduca a la hora y solo se puede usar una vez. Pide otro en «¿Has olvidado tu contraseña?»."
+                        },
+                        new
+                        {
+                            Code = "auth.reset_too_many",
+                            Language = "es",
+                            Message = "Demasiados intentos seguidos para recuperar la contraseña. Vuelve a intentarlo dentro de {0} minutos."
+                        },
+                        new
+                        {
+                            Code = "email.unavailable",
+                            Language = "es",
+                            Message = "Ahora mismo no podemos enviar correos. Vuelve a intentarlo más tarde."
                         },
                         new
                         {

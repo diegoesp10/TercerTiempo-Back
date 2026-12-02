@@ -4,6 +4,7 @@ using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.GetMyAccount;
 using TercerTiempo.Application.Auth.Invite;
 using TercerTiempo.Application.Auth.Login;
+using TercerTiempo.Application.Auth.PasswordReset;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Application.Auth.Sessions;
 using TercerTiempo.Application.Clubs.Invitations;
@@ -21,8 +22,20 @@ internal sealed class AuthRepository(
     IQueryHandler<GetPasswordStatusQuery, PasswordStatusDto> passwordStatus,
     ICommandHandler<ChangePasswordCommand, AuthResponse> changePassword,
     ICommandHandler<RefreshSessionCommand, AuthResponse> refresh,
-    ICommandHandler<LogoutCommand, bool> logout) : IAuthRepository
+    ICommandHandler<LogoutCommand, bool> logout,
+    ICommandHandler<RequestPasswordResetCommand, bool> requestPasswordReset,
+    IQueryHandler<VerifyPasswordResetQuery, PasswordResetLinkDto> verifyPasswordReset,
+    ICommandHandler<ResetPasswordCommand, bool> resetPassword) : IAuthRepository
 {
+    public Task RequestPasswordResetAsync(RequestPasswordResetCommand command, CancellationToken cancellationToken = default) =>
+        requestPasswordReset.Handle(command, cancellationToken);
+
+    public Task<PasswordResetLinkDto> VerifyPasswordResetAsync(VerifyPasswordResetQuery query, CancellationToken cancellationToken = default) =>
+        verifyPasswordReset.Handle(query, cancellationToken);
+
+    public Task ResetPasswordAsync(ResetPasswordCommand command, CancellationToken cancellationToken = default) =>
+        resetPassword.Handle(command, cancellationToken);
+
     public Task<AuthResponse> RefreshAsync(string? refreshToken, CancellationToken cancellationToken = default) =>
         refresh.Handle(new RefreshSessionCommand(refreshToken), cancellationToken);
 

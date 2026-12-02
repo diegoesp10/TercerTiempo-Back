@@ -128,6 +128,11 @@ if (-not $network) { Invoke-Native { docker network create tercer-tiempo-net | O
 $dataVolume = $settings['TT_DATA_VOLUME']
 if (-not $dataVolume) { throw "Falta TT_DATA_VOLUME en $envFile." }
 Invoke-Native { docker volume create $dataVolume | Out-Null } "No se pudo preparar el volumen $dataVolume."
+# Claves de Data Protection de la API (firman los enlaces para poner una contraseña nueva): su propio volumen, que solo
+# monta la API. Sin TT_KEYS_VOLUME en el .env, el del entorno con -keys en vez de -data.
+$keysVolume = if ($settings['TT_KEYS_VOLUME']) { $settings['TT_KEYS_VOLUME'] } else { ($dataVolume -replace '-data$', '') + '-keys' }
+$env:TT_KEYS_VOLUME = $keysVolume
+Invoke-Native { docker volume create $keysVolume | Out-Null } "No se pudo preparar el volumen $keysVolume."
 
 # El piloto toma los secretos de publicación: compose.production.yaml y, encima, compose.pilot.yaml.
 $compose = @('compose', '-f', 'compose.yaml')
@@ -203,6 +208,12 @@ if (Test-Path -LiteralPath $localData) {
     } 'No se pudieron copiar los ficheros locales al volumen.'
 }
 
+# El volumen de las claves, del usuario de la API y solo suyo.
+Invoke-Native {
+    docker run --rm --user 0 --entrypoint sh --mount "type=volume,source=$keysVolume,target=/app/keys" `
+        tercer-tiempo-api:local -c 'chown app:app /app/keys; chmod 700 /app/keys'
+} "No se pudo preparar el volumen $keysVolume."
+
 Invoke-Native { docker @compose up -d --wait --wait-timeout 300 } 'La API o el servicio de vídeo no alcanzaron un estado saludable. Consulta docker compose logs.'
 $apiPort = if ($settings['TT_API_PORT']) { $settings['TT_API_PORT'] } else { '8181' }
 $videosPort = if ($settings['TT_VIDEOS_PORT']) { $settings['TT_VIDEOS_PORT'] } else { '8182' }
@@ -219,6 +230,10 @@ if ($Environment -eq 'Development') {
 if ($Environment -eq 'FakeDatos') {
     Write-Host "Referencia de la API: http://127.0.0.1:$apiPort/docs" -ForegroundColor Green
     Write-Host 'Datos falsos: se entra por la web (http://127.0.0.1:8180) con las cuentas @datosfake.test.' -ForegroundColor Green
+}
+# Desarrollo y datos falsos no mandan correos (Email:Provider = folder): cada uno queda como .eml en el volumen.
+if ($Environment -in 'Development', 'FakeDatos') {
+    Write-Host "Correos (no se mandan): cada uno queda como .eml en \\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$dataVolume\_data\mail" -ForegroundColor Green
 }
 if ($Environment -eq 'Pilot') {
     Write-Host 'Piloto: se entra por la web (http://127.0.0.1:8180) y se abre a los clubes con un túnel, p. ej.' -ForegroundColor Green
