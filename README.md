@@ -908,7 +908,9 @@ repartidos por el vídeo (3 de 20 s, en el 25, 50 y 75 %) y, si el caudal result
 `MinSavingPercent` (25 %), se deja tal cual («se deja tal cual, comprimirlo solo ahorraría un 6 %» en `/jobs`).
 Recomprimir lo que ya viene comprimido (de la cámara, de un editor o de aquí) apenas lo aligera, gasta un par de horas de
 CPU y pierde calidad. Los vídeos cortos (menos de tres veces lo que suman los trozos) y los que no se reproducen en el
-navegador (otro códec, otro contenedor, más de `MaxHeight`) se comprimen sin probar. Estados (`VideoStatus`):
+navegador (otro códec, otro contenedor, más de `MaxHeight`) se comprimen sin probar. Si el comprimido sale igual o más
+pesado y el original ya se reproduce en el navegador, se descarta (`DiscardWorkFile`) y se queda el original («se deja
+tal cual, comprimido ocupaba más»). Estados (`VideoStatus`):
 `Uploaded` → `Processing` (con `progress` en %, leído de `-progress` de ffmpeg y guardado cada pocos segundos; 0
 mientras se prepara y 100 mientras se guarda el comprimido, así la página dice en qué fase está y calcula lo que queda)
 → `Ready`, o `Failed` con el motivo (como mucho `VideoProcessing:MaxAttempts` intentos). **En todos los estados

@@ -121,6 +121,20 @@ public sealed class VideoProcessor(
             await copy.DisposeAsync();
             copy = null;
 
+            // Lo que no pasa por la prueba (uno corto) puede salir más pesado: algo muy movido o ya muy comprimido. Si el
+            // original ya se ve en el navegador, se queda el original; si no, el comprimido hace falta igual para verlo.
+            if (TranscodePlan.Playable(probe, options.Value) && result.SizeBytes >= originalSize)
+            {
+                storage.DiscardWorkFile(work);
+                video.KeepOriginal(Seconds(probe.DurationSeconds), probe.Height, clock.GetUtcNow());
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                var kept = $"{label}: se deja tal cual, comprimido ocupaba más ({Gb(result.SizeBytes)} GB frente a {Gb(originalSize)} GB).";
+                logger.LogInformation("Vídeo {Video}: {Summary}", video.Id, kept);
+                await jobs.FinishedAsync(runId, true, kept, null, CancellationToken.None);
+                await QueueAnalysisAsync(video);
+                return;
+            }
+
             video.ReportProgress(100);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             newKey = await storage.PublishAsync(work, await ObjectNameAsync(video, cancellationToken), "video/mp4", cancellationToken);

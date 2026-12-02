@@ -305,6 +305,49 @@ public class VideoProcessorTests
         Assert.Equal(1, world.Storage.CopiesTaken);
     }
 
+    // Uno corto no pasa por la prueba: si sale más pesado y el original ya se ve en el navegador, se queda el original.
+    [Fact]
+    public async Task A_short_clip_that_comes_out_heavier_keeps_the_original()
+    {
+        var world = new World();
+        var video = world.Upload();
+        world.Transcoder.Probe = new VideoProbe(25, 1920, 1080, 20_000_000, "h264", null, "mov,mp4");
+        world.Transcoder.Result = new TranscodeResult(7_000_000_000, 25, 1080);
+
+        await world.Processor.ClaimNextAsync(default);
+        await world.Processor.ProcessAsync(video, default);
+
+        Assert.True(world.Transcoder.TranscodeCalled);
+        Assert.Equal(VideoStatus.Ready, video.Status);
+        Assert.Equal("original.webm", video.StorageKey);
+        Assert.Equal(6_000_000_000, video.SizeBytes);
+        Assert.Null(video.OriginalSizeBytes);
+        Assert.Empty(world.Storage.Published);
+        Assert.Empty(world.Storage.Deleted);
+        Assert.Equal(["work.mp4"], world.Storage.WorkDiscarded);
+        Assert.Equal(1, world.Storage.CopiesReleased);
+        Assert.True(world.Jobs.Finished!.Value.Succeeded);
+        Assert.Contains("se deja tal cual, comprimido ocupaba más", world.Jobs.Finished!.Value.Summary);
+    }
+
+    // Uno que el navegador no reproduce necesita el comprimido aunque pese más.
+    [Fact]
+    public async Task A_heavier_compression_still_replaces_what_the_browser_cannot_play()
+    {
+        var world = new World();
+        var video = world.Upload();
+        world.Transcoder.Probe = new VideoProbe(25, 1920, 1080, 20_000_000, "hevc", "aac", "mov,mp4");
+        world.Transcoder.Result = new TranscodeResult(7_000_000_000, 25, 1080);
+
+        await world.Processor.ClaimNextAsync(default);
+        await world.Processor.ProcessAsync(video, default);
+
+        Assert.Equal(VideoStatus.Ready, video.Status);
+        Assert.Equal("new.mp4", video.StorageKey);
+        Assert.Equal(7_000_000_000, video.SizeBytes);
+        Assert.Empty(world.Storage.WorkDiscarded);
+    }
+
     [Fact]
     public async Task Light_upload_is_kept_and_nothing_is_deleted()
     {
@@ -527,6 +570,10 @@ public class VideoProcessorTests
         }
 
         public string NewWorkFile(string extension) => $"work{extension}";
+
+        public readonly List<string> WorkDiscarded = [];
+
+        public void DiscardWorkFile(string workFile) => WorkDiscarded.Add(workFile);
 
         public Task<string> PublishAsync(string workFile, VideoObjectName name, string contentType, CancellationToken cancellationToken)
         {

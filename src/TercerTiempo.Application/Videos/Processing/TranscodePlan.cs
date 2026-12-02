@@ -18,14 +18,20 @@ public abstract record TranscodeDecision
 // y pierde calidad cada vez.
 public static class TranscodePlan
 {
+    // Se reproduce en cualquier navegador tal cual (H.264 y AAC en MP4) y no pasa de MaxHeight.
+    public static bool Playable(VideoProbe probe, VideoProcessingOptions options)
+    {
+        var h264 = string.Equals(probe.VideoCodec, "h264", StringComparison.OrdinalIgnoreCase);
+        var mp4 = probe.Container.Split(',').Any(c => c.Trim().Equals("mp4", StringComparison.OrdinalIgnoreCase));
+        var aac = probe.AudioCodec is null || string.Equals(probe.AudioCodec, "aac", StringComparison.OrdinalIgnoreCase);
+        return probe.Height <= options.MaxHeight && h264 && mp4 && aac;
+    }
+
     public static TranscodeDecision Decide(VideoProbe probe, VideoProcessingOptions options)
     {
         var tooTall = probe.Height > options.MaxHeight;
         var light = probe.BitrateBps > 0 && probe.BitrateBps <= options.SkipBelowKbps * 1000L;
-        var h264 = string.Equals(probe.VideoCodec, "h264", StringComparison.OrdinalIgnoreCase);
-        var mp4 = probe.Container.Split(',').Any(c => c.Trim().Equals("mp4", StringComparison.OrdinalIgnoreCase));
-        var aac = probe.AudioCodec is null || string.Equals(probe.AudioCodec, "aac", StringComparison.OrdinalIgnoreCase);
-        var playable = !tooTall && h264 && mp4 && aac;
+        var playable = Playable(probe, options);
 
         if (playable && light)
             return new TranscodeDecision.Keep($"ya viene en H.264 a {probe.BitrateBps / 1000} kbps");

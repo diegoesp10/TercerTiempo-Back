@@ -38,6 +38,19 @@ public interface IVideoStorage
 
     string NewWorkFile(string extension);
 
+    // Suelta un archivo de trabajo que no se guarda (un comprimido que ocupaba más que el original). Si no se puede borrar
+    // ahora, lo quita CleanWork al arrancar.
+    void DiscardWorkFile(string workFile)
+    {
+        try
+        {
+            File.Delete(workFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     // Guarda el archivo de trabajo como uno más del almacén (y lo quita de la carpeta de trabajo); devuelve su clave.
     Task<string> PublishAsync(string workFile, VideoObjectName name, string contentType, CancellationToken cancellationToken);
 
