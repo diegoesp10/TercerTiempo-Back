@@ -4,6 +4,7 @@ using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Application.Licensing;
 using TercerTiempo.Application.Passes;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Coaches;
@@ -49,6 +50,8 @@ internal sealed class UploadMatchVideoHandler(
     IMatchVideoStore videos,
     IVideoStorage storage,
     IVideoProcessingSignal processing,
+    ILicenseGate gate,
+    ClubVideoSpace space,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<UploadMatchVideoCommand, MatchVideoDto>
 {
@@ -60,6 +63,7 @@ internal sealed class UploadMatchVideoHandler(
         var match = await VideoUploads.MatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
 
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, command.Part, videos, cancellationToken);
+        await ClubVideoSpaceGuard.EnsureRoomAsync(squad, command.File.Length, clubs, gate, space, cancellationToken);
 
         var title = await MatchVideoNames.TitleAsync(match, command.Part, teams, cancellationToken);
         var name = await VideoObjectNames.ForAsync(squad.TeamId, match, command.Part, MatchVideoNames.Extension(command.File.FileName, command.File.ContentType), clubs, teams, cancellationToken);

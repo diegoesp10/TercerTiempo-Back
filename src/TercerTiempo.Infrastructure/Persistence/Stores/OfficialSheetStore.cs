@@ -104,6 +104,28 @@ internal sealed class MatchVideoStore(AppDbContext db) : IMatchVideoStore
     public async Task<IReadOnlyList<MatchVideo>> GetAllAsync(CancellationToken cancellationToken = default) =>
         await db.MatchVideos.Where(v => v.DeletedAt == null).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<MatchVideo>> GetByTeamsAsync(IReadOnlyCollection<Guid> teamIds, CancellationToken cancellationToken = default)
+    {
+        var list = teamIds.Distinct().ToList();
+        if (list.Count == 0) return [];
+        return await db.MatchVideos.AsNoTracking().Where(v => list.Contains(v.TeamId) && v.DeletedAt == null).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, long>> SizeByTeamAsync(IReadOnlyCollection<Guid>? teamIds, CancellationToken cancellationToken = default)
+    {
+        var query = db.MatchVideos.AsNoTracking().Where(v => v.DeletedAt == null);
+        if (teamIds is not null)
+        {
+            var list = teamIds.Distinct().ToList();
+            if (list.Count == 0) return new Dictionary<Guid, long>();
+            query = query.Where(v => list.Contains(v.TeamId));
+        }
+        return await query
+            .GroupBy(v => v.TeamId)
+            .Select(g => new { TeamId = g.Key, Size = g.Sum(v => v.SizeBytes) })
+            .ToDictionaryAsync(x => x.TeamId, x => x.Size, cancellationToken);
+    }
+
     public void Add(MatchVideo video) => db.MatchVideos.Add(video);
 
     public Task<MatchVideo?> GetNextPendingAsync(int maxAttempts, CancellationToken cancellationToken = default) =>

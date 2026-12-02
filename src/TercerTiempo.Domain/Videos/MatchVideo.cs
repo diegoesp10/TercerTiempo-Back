@@ -295,6 +295,12 @@ public interface IMatchVideoStore
     Task<IReadOnlyList<MatchVideo>> GetByMatchAsync(Guid matchId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MatchVideo>> GetBySquadsAsync(IEnumerable<Guid> squadIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MatchVideo>> GetAllAsync(CancellationToken cancellationToken = default);
+
+    // Los vídeos sin borrar de unos equipos, de todas las temporadas, sin seguirlos: el espacio que ocupa un club.
+    Task<IReadOnlyList<MatchVideo>> GetByTeamsAsync(IReadOnlyCollection<Guid> teamIds, CancellationToken cancellationToken = default);
+
+    // Lo que ocupan los vídeos sin borrar de cada equipo (null = de todos), sin cargarlos.
+    Task<IReadOnlyDictionary<Guid, long>> SizeByTeamAsync(IReadOnlyCollection<Guid>? teamIds, CancellationToken cancellationToken = default);
     void Add(MatchVideo video);
 
     // Cola de compresión: el subido hace más tiempo que siga esperando y no haya agotado los intentos.
@@ -310,6 +316,8 @@ public interface IMatchVideoStore
 
 public sealed record MatchVideoProgress(Guid Id, VideoStatus Status, int Progress);
 
+public sealed record OpenVideoUpload(VideoUploadSession Session, Guid TeamId);
+
 public interface IVideoUploadStore
 {
     Task<VideoUploadSession?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
@@ -317,6 +325,10 @@ public interface IVideoUploadStore
 
     // Todas las subidas sin cerrar: la revisión del almacén no toca sus archivos.
     Task<IReadOnlyList<VideoUploadSession>> GetAllAsync(CancellationToken cancellationToken = default);
+
+    // Subidas sin cerrar ni caducar de las plantillas de unos equipos (null = de todos), con el equipo de cada una: su
+    // tamaño ya cuenta en el espacio del club.
+    Task<IReadOnlyList<OpenVideoUpload>> GetOpenByTeamsAsync(IReadOnlyCollection<Guid>? teamIds, DateTimeOffset now, CancellationToken cancellationToken = default);
     void Add(VideoUploadSession session);
     void Remove(VideoUploadSession session);
 }

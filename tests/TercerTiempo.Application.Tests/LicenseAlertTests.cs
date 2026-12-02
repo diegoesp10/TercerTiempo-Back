@@ -81,6 +81,7 @@ public class LicenseAlertTests
             [
                 new(LicenseItem.Club, 490, 4900, null, null), new(LicenseItem.StaffSeat, 250, 2500, null, null),
                 new(LicenseItem.IndividualPlayer, 490, 4900, null, null), new(LicenseItem.IndividualCoach, 990, 9900, null, null),
+                new(LicenseItem.StoragePack, 150, 1500, null, null),
             ],
             Start);
         var license = AccountLicense.StartForClub(f.Club.Id, StartDay, 30, Start);

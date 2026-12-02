@@ -4,8 +4,8 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Repository.Videos;
 
-// Lo que atiende el servicio de vídeo: subida (de una vez o por trozos), tickets, reproducción, descarga, visualizaciones y
-// borrado.
+// Lo que atiende el servicio de vídeo: subida (de una vez o por trozos), tickets, reproducción, descarga, visualizaciones,
+// borrado y el espacio de vídeo de cada club.
 public interface IVideosRepository
 {
     Task<VideoTicketDto> IssueTicketAsync(Guid videoId, bool download, CancellationToken cancellationToken = default);
@@ -20,6 +20,10 @@ public interface IVideosRepository
     Task<VideoUploadDto> AppendChunkAsync(Guid squadId, Guid uploadId, int chunkIndex, long length, Stream content, CancellationToken cancellationToken = default);
     Task<MatchVideoDto> CompleteUploadAsync(Guid squadId, Guid uploadId, CancellationToken cancellationToken = default);
     Task<bool> CancelUploadAsync(Guid squadId, Guid uploadId, CancellationToken cancellationToken = default);
+
+    Task<ClubStorageDto> GetSquadSpaceAsync(Guid squadId, CancellationToken cancellationToken = default);
+    Task<ClubStorageReportDto> GetClubStorageAsync(CancellationToken cancellationToken = default);
+    Task<ClubStorageCheckDto> CheckClubStorageAsync(CancellationToken cancellationToken = default);
 }
 
 internal sealed class VideosRepository(
@@ -33,7 +37,10 @@ internal sealed class VideosRepository(
     IQueryHandler<GetVideoUploadQuery, VideoUploadDto> getUpload,
     ICommandHandler<AppendVideoChunkCommand, VideoUploadDto> appendChunk,
     ICommandHandler<CompleteVideoUploadCommand, MatchVideoDto> completeUpload,
-    ICommandHandler<CancelVideoUploadCommand, bool> cancelUpload) : IVideosRepository
+    ICommandHandler<CancelVideoUploadCommand, bool> cancelUpload,
+    IQueryHandler<GetSquadVideoSpaceQuery, ClubStorageDto> squadSpace,
+    IQueryHandler<GetClubStorageQuery, ClubStorageReportDto> clubStorage,
+    ICommandHandler<CheckClubStorageCommand, ClubStorageCheckDto> checkClubStorage) : IVideosRepository
 {
     public Task<VideoTicketDto> IssueTicketAsync(Guid videoId, bool download, CancellationToken cancellationToken = default) =>
         issueTicket.Handle(new IssueVideoTicketCommand(videoId, download), cancellationToken);
@@ -67,4 +74,13 @@ internal sealed class VideosRepository(
 
     public Task<bool> CancelUploadAsync(Guid squadId, Guid uploadId, CancellationToken cancellationToken = default) =>
         cancelUpload.Handle(new CancelVideoUploadCommand(squadId, uploadId), cancellationToken);
+
+    public Task<ClubStorageDto> GetSquadSpaceAsync(Guid squadId, CancellationToken cancellationToken = default) =>
+        squadSpace.Handle(new GetSquadVideoSpaceQuery(squadId), cancellationToken);
+
+    public Task<ClubStorageReportDto> GetClubStorageAsync(CancellationToken cancellationToken = default) =>
+        clubStorage.Handle(new GetClubStorageQuery(), cancellationToken);
+
+    public Task<ClubStorageCheckDto> CheckClubStorageAsync(CancellationToken cancellationToken = default) =>
+        checkClubStorage.Handle(new CheckClubStorageCommand(), cancellationToken);
 }

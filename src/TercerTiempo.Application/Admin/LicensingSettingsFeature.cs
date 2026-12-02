@@ -9,7 +9,7 @@ using TercerTiempo.Domain.Licensing;
 namespace TercerTiempo.Application.Admin;
 
 public sealed record LicensePriceSettingsDto(
-    [property: Description("Club (la licencia de club) o StaffSeat (cada licencia de técnico).")]
+    [property: Description("Club (la licencia de club), StaffSeat (cada licencia de técnico), StoragePack (cada ampliación del espacio de vídeo), IndividualPlayer o IndividualCoach (las individuales).")]
     LicenseItem Item,
     int MonthlyPriceCents,
     int YearlyPriceCents,
@@ -28,7 +28,13 @@ public sealed record LicensingSettingsDto(
     IReadOnlyList<LicensePriceSettingsDto> Prices,
     [property: Description("Pasarela en uso (configuración del entorno, no editable aquí): «mock» o «stripe».")]
     string Provider,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    [property: Description("GB de vídeo que incluye la licencia de club, también durante la prueba (GB decimales, como los factura Cloudflare R2).")]
+    int IncludedStorageGb,
+    [property: Description("GB de cada ampliación del espacio de vídeo.")]
+    int StoragePackGb,
+    [property: Description("Ampliaciones del espacio que puede tener un club como mucho.")]
+    int MaxStoragePacks);
 
 internal static class LicensingSettingsMapper
 {
@@ -42,7 +48,10 @@ internal static class LicensingSettingsMapper
             .Select(p => new LicensePriceSettingsDto(p.Item, p.MonthlyPriceCents, p.YearlyPriceCents, p.StripeMonthlyPriceId, p.StripeYearlyPriceId))
             .ToList(),
         provider,
-        settings.UpdatedAt);
+        settings.UpdatedAt,
+        settings.IncludedStorageGb,
+        settings.StoragePackGb,
+        settings.MaxStoragePacks);
 }
 
 public sealed record GetLicensingSettingsQuery : IQuery<LicensingSettingsDto>;
@@ -65,8 +74,14 @@ public sealed record UpdateLicensingSettingsCommand(
     int MaxStaffSeats,
     [property: Description("Días de antelación de los avisos de caducidad (hasta 5 valores entre 1 y 90; vacío = sin avisos).")]
     IReadOnlyList<int> ExpiryAlertDays,
-    [property: Description("Los dos precios, Club y StaffSeat, en céntimos (IVA incluido).")]
-    IReadOnlyList<LicensePriceSettingsDto> Prices) : ICommand<LicensingSettingsDto>;
+    [property: Description("Todos los precios (Club, StaffSeat, StoragePack, IndividualPlayer e IndividualCoach), en céntimos (IVA incluido).")]
+    IReadOnlyList<LicensePriceSettingsDto> Prices,
+    [property: Description("GB de vídeo que incluye la licencia de club (0-100.000).")]
+    int IncludedStorageGb = LicensingSettings.DefaultIncludedStorageGb,
+    [property: Description("GB de cada ampliación del espacio (1-100.000).")]
+    int StoragePackGb = LicensingSettings.DefaultStoragePackGb,
+    [property: Description("Ampliaciones del espacio por club como mucho (0-1.000).")]
+    int MaxStoragePacks = LicensingSettings.DefaultMaxStoragePacks) : ICommand<LicensingSettingsDto>;
 
 internal sealed class UpdateLicensingSettingsValidator : AbstractValidator<UpdateLicensingSettingsCommand>
 {
@@ -78,6 +93,9 @@ internal sealed class UpdateLicensingSettingsValidator : AbstractValidator<Updat
         RuleFor(x => x.TrialStaffSeats).InclusiveBetween(0, 200).LessThanOrEqualTo(x => x.MaxStaffSeats).WithName("Técnicos de la prueba");
         RuleFor(x => x.ExpiryAlertDays).NotNull().Must(d => d.Count <= 5).WithName("Avisos de caducidad");
         RuleForEach(x => x.ExpiryAlertDays).InclusiveBetween(1, 90).WithName("Días de aviso");
+        RuleFor(x => x.IncludedStorageGb).InclusiveBetween(0, 100_000).WithName("GB de vídeo incluidos");
+        RuleFor(x => x.StoragePackGb).InclusiveBetween(1, 100_000).WithName("GB de cada ampliación");
+        RuleFor(x => x.MaxStoragePacks).InclusiveBetween(0, 1_000).WithName("Ampliaciones de espacio por club");
         RuleFor(x => x.Prices).NotEmpty();
         RuleForEach(x => x.Prices).ChildRules(price =>
         {
@@ -114,7 +132,10 @@ internal sealed class UpdateLicensingSettingsHandler(
             command.MaxStaffSeats,
             command.ExpiryAlertDays,
             command.Prices.Select(p => new LicensePriceTerms(p.Item, p.MonthlyPriceCents, p.YearlyPriceCents, p.StripeMonthlyPriceId, p.StripeYearlyPriceId)).ToList(),
-            now);
+            now,
+            command.IncludedStorageGb,
+            command.StoragePackGb,
+            command.MaxStoragePacks);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         catalog.Invalidate();
 

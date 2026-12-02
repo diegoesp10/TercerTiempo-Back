@@ -3,9 +3,10 @@ using TercerTiempo.Domain.Common;
 namespace TercerTiempo.Domain.Licensing;
 
 // Condiciones comerciales de las licencias, editables por el administrador: moneda, prueba (días, los mismos para clubes y
-// para la licencia individual, y técnicos incluidos), tope de técnicos por club, días de antelación de los avisos de
-// caducidad y los precios de la licencia de club, de cada licencia de técnico y de las individuales de jugador y de
-// entrenador, con sus precios de Stripe. Una sola fila; sus cambios valen para las altas, pruebas y renovaciones nuevas
+// para la licencia individual, y técnicos incluidos), tope de técnicos por club, espacio de vídeo (lo que incluye la
+// licencia de club, el tamaño de cada ampliación y cuántas como mucho), días de antelación de los avisos de caducidad y los
+// precios de la licencia de club, de cada licencia de técnico, de cada ampliación de espacio y de las individuales de
+// jugador y de entrenador, con sus precios de Stripe. Una sola fila; sus cambios valen para las altas, pruebas y renovaciones nuevas
 // (lo ya contratado en Stripe sigue con su precio hasta que se cambie su renovación).
 public sealed class LicensingSettings : AggregateRoot
 {
@@ -23,6 +24,13 @@ public sealed class LicensingSettings : AggregateRoot
     // Licencias de técnico que puede tener un club como mucho.
     public int MaxStaffSeats { get; private set; }
 
+    // GB de vídeo que incluye la licencia de club, también durante la prueba.
+    public int IncludedStorageGb { get; private set; }
+
+    // GB de cada ampliación del espacio y ampliaciones que puede tener un club como mucho.
+    public int StoragePackGb { get; private set; }
+    public int MaxStoragePacks { get; private set; }
+
     // Días antes del fin de una licencia que no se renueva en los que se avisa al club, de más a menos (vacío = sin avisos).
     public int[] ExpiryAlertDays { get; private set; } = [];
 
@@ -38,24 +46,34 @@ public sealed class LicensingSettings : AggregateRoot
         var settings = new LicensingSettings
         {
             Id = SingletonId, Currency = DefaultCurrency, TrialDays = 30, TrialStaffSeats = 2, MaxStaffSeats = 30, ExpiryAlertDays = [15, 5],
+            IncludedStorageGb = DefaultIncludedStorageGb, StoragePackGb = DefaultStoragePackGb, MaxStoragePacks = DefaultMaxStoragePacks,
             UpdatedAt = now,
         };
         settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.Club, 990, 9900, null, null));
         settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.StaffSeat, 250, 2500, null, null));
         settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.IndividualPlayer, 490, 4900, null, null));
         settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.IndividualCoach, 990, 9900, null, null));
+        settings._prices.Add(LicensePriceSettings.Create(SingletonId, LicenseItem.StoragePack, DefaultStoragePackMonthlyCents, DefaultStoragePackYearlyCents, null, null));
         return settings;
     }
+
+    // Espacio de vídeo de partida (02-12-2026): 50 GB incluidos y ampliaciones de 50 GB. El precio es provisional.
+    public const int DefaultIncludedStorageGb = 50;
+    public const int DefaultStoragePackGb = 50;
+    public const int DefaultMaxStoragePacks = 40;
+    public const int DefaultStoragePackMonthlyCents = 150;
+    public const int DefaultStoragePackYearlyCents = 1500;
 
     public LicensePriceSettings For(LicenseItem item) =>
         _prices.FirstOrDefault(p => p.Item == item) ?? throw new DomainException(Common.Errors.ErrorCode.LicensePlanInvalid);
 
     public int PriceCents(LicenseItem item, BillingInterval interval) => For(item).PriceCents(interval);
 
-    // Lo que cuesta cada periodo de una suscripción: la licencia (la de club o la individual) más los técnicos, que solo
-    // lleva la de club.
-    public int SubscriptionPriceCents(LicenseItem item, BillingInterval interval, int staffSeats) =>
-        PriceCents(item, interval) + staffSeats * PriceCents(LicenseItem.StaffSeat, interval);
+    // Lo que cuesta cada periodo de una suscripción: la licencia (la de club o la individual) más los técnicos y las
+    // ampliaciones de espacio, que solo lleva la de club.
+    public int SubscriptionPriceCents(LicenseItem item, BillingInterval interval, int staffSeats, int storagePacks = 0) =>
+        PriceCents(item, interval) + staffSeats * PriceCents(LicenseItem.StaffSeat, interval)
+        + storagePacks * PriceCents(LicenseItem.StoragePack, interval);
 
     public void EnsureStaffSeatsAllowed(int staffSeats)
     {
@@ -63,9 +81,16 @@ public sealed class LicensingSettings : AggregateRoot
             throw new DomainException(Common.Errors.ErrorCode.LicenseStaffSeatsRange, MaxStaffSeats);
     }
 
+    public void EnsureStoragePacksAllowed(int storagePacks)
+    {
+        if (storagePacks < 0 || storagePacks > MaxStoragePacks)
+            throw new DomainException(Common.Errors.ErrorCode.LicenseStoragePacksRange, MaxStoragePacks);
+    }
+
     public void Update(
         string currency, int trialDays, int trialStaffSeats, int maxStaffSeats, IReadOnlyCollection<int> expiryAlertDays,
-        IReadOnlyCollection<LicensePriceTerms> prices, DateTimeOffset now)
+        IReadOnlyCollection<LicensePriceTerms> prices, DateTimeOffset now,
+        int includedStorageGb = DefaultIncludedStorageGb, int storagePackGb = DefaultStoragePackGb, int maxStoragePacks = DefaultMaxStoragePacks)
     {
         var code = Guard.NotEmpty(currency, "moneda", 3).ToUpperInvariant();
         if (code.Length != 3 || !code.All(char.IsAsciiLetterUpper))
@@ -74,6 +99,9 @@ public sealed class LicensingSettings : AggregateRoot
         Guard.InRange(trialDays, 0, 365, "días de prueba");
         Guard.InRange(maxStaffSeats, 1, 200, "técnicos por club");
         Guard.InRange(trialStaffSeats, 0, maxStaffSeats, "técnicos de la prueba");
+        Guard.InRange(includedStorageGb, 0, 100_000, "GB de vídeo incluidos");
+        Guard.InRange(storagePackGb, 1, 100_000, "GB de cada ampliación");
+        Guard.InRange(maxStoragePacks, 0, 1_000, "ampliaciones de espacio por club");
         var alertDays = expiryAlertDays.Distinct().OrderByDescending(d => d).ToArray();
         Guard.InRange(alertDays.Length, 0, 5, "avisos de caducidad");
         foreach (var days in alertDays)
@@ -90,6 +118,9 @@ public sealed class LicensingSettings : AggregateRoot
         TrialDays = trialDays;
         TrialStaffSeats = trialStaffSeats;
         MaxStaffSeats = maxStaffSeats;
+        IncludedStorageGb = includedStorageGb;
+        StoragePackGb = storagePackGb;
+        MaxStoragePacks = maxStoragePacks;
         ExpiryAlertDays = alertDays;
         UpdatedAt = now;
     }

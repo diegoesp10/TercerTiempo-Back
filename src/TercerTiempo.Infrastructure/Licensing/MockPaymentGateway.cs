@@ -101,19 +101,29 @@ internal sealed class MockPaymentGateway(
 
     public Task ResumeRenewalAsync(string subscriptionRef, CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task ChangeRenewalAsync(
+        string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, int storagePacks, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 
     // Como Stripe con always_invoice: los técnicos añadidos con un periodo pagado se cobran ya con una factura
     // «subscription_update» por su parte proporcional.
-    public async Task ChangeStaffSeatsAsync(StaffSeatsChange change, CancellationToken cancellationToken)
+    public Task ChangeStaffSeatsAsync(StaffSeatsChange change, CancellationToken cancellationToken) =>
+        InvoiceMidPeriodAsync(change.LicenseId, change.SubscriptionRef, change.ChargeNowCents, change.PeriodEnd, SubscriptionChanges.StaffSeats, cancellationToken);
+
+    // Igual con las ampliaciones del espacio de vídeo.
+    public Task ChangeStoragePacksAsync(StoragePacksChange change, CancellationToken cancellationToken) =>
+        InvoiceMidPeriodAsync(change.LicenseId, change.SubscriptionRef, change.ChargeNowCents, change.PeriodEnd, SubscriptionChanges.StoragePacks, cancellationToken);
+
+    private async Task InvoiceMidPeriodAsync(
+        Guid licenseId, string subscriptionRef, int chargeNowCents, DateOnly periodEnd, string change, CancellationToken cancellationToken)
     {
-        if (change.ChargeNowCents <= 0) return;
+        if (chargeNowCents <= 0) return;
         var now = clock.GetUtcNow();
         var settings = await catalog.GetAsync(cancellationToken);
         var eventId = StripeEvents.NewId("evt_mock");
         await inbox.AddAsync(new PaymentEventInput(Name, eventId, "invoice.paid",
-            StripeEvents.InvoicePaid(eventId, StripeEvents.NewId("in_mock"), change.SubscriptionRef, change.LicenseId, "subscription_update",
-                change.ChargeNowCents, settings.Currency, change.PeriodEnd, now), change.LicenseId), cancellationToken);
+            StripeEvents.InvoicePaid(eventId, StripeEvents.NewId("in_mock"), subscriptionRef, licenseId, "subscription_update",
+                chargeNowCents, settings.Currency, periodEnd, now, change), licenseId), cancellationToken);
         signal.Signal();
     }
 
@@ -169,7 +179,7 @@ internal sealed class MockPaymentGateway(
         var subscription = license.SubscriptionRef ?? throw new DomainException(ErrorCode.LicenseNoSubscription);
         var settings = await catalog.GetAsync(cancellationToken);
         var interval = license.NextInterval ?? license.Interval ?? BillingInterval.Monthly;
-        var price = settings.SubscriptionPriceCents(license.Item, interval, license.RenewalStaffSeats);
+        var price = settings.SubscriptionPriceCents(license.Item, interval, license.RenewalStaffSeats, license.RenewalStoragePacks);
         // Una factura por periodo: la de la renovación que toca (cobrarla dos veces o reintentarla es el mismo id).
         var renewsOn = license.RenewsOn ?? license.ValidUntil.AddDays(1);
         var invoiceId = $"in_mock_{license.Id:N}_{renewsOn:yyyyMMdd}";

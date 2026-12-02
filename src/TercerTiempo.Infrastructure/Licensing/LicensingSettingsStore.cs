@@ -24,6 +24,9 @@ internal sealed class LicensingSettingsConfiguration : IEntityTypeConfiguration<
         builder.ToTable("LicensingSettings");
         builder.ConfigureAggregate();
         builder.Property(s => s.Currency).HasMaxLength(3).IsRequired();
+        builder.Property(s => s.IncludedStorageGb).HasDefaultValue(LicensingSettings.DefaultIncludedStorageGb);
+        builder.Property(s => s.StoragePackGb).HasDefaultValue(LicensingSettings.DefaultStoragePackGb);
+        builder.Property(s => s.MaxStoragePacks).HasDefaultValue(LicensingSettings.DefaultMaxStoragePacks);
 
         builder.HasMany(s => s.Prices).WithOne().HasForeignKey(p => p.SettingsId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(s => s.Prices).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
@@ -37,6 +40,10 @@ internal sealed class LicensingSettingsConfiguration : IEntityTypeConfiguration<
             TrialStaffSeats = 2,
             MaxStaffSeats = 30,
             ExpiryAlertDays = new[] { 15, 5 },
+            // Espacio de vídeo (02-12-2026).
+            IncludedStorageGb = LicensingSettings.DefaultIncludedStorageGb,
+            StoragePackGb = LicensingSettings.DefaultStoragePackGb,
+            MaxStoragePacks = LicensingSettings.DefaultMaxStoragePacks,
             UpdatedAt = new DateTimeOffset(2026, 10, 27, 0, 0, 0, TimeSpan.Zero),
         });
     }
@@ -87,6 +94,15 @@ internal sealed class LicensePriceSettingsConfiguration : IEntityTypeConfigurati
                 Item = LicenseItem.IndividualCoach,
                 MonthlyPriceCents = 990,
                 YearlyPriceCents = 9900,
+            },
+            // Cada ampliación del espacio de vídeo del club (02-12-2026; precio provisional, se edita en la administración).
+            new
+            {
+                Id = new Guid("01a16f00-0000-7000-8000-000000000015"),
+                SettingsId = LicensingSettings.SingletonId,
+                Item = LicenseItem.StoragePack,
+                MonthlyPriceCents = LicensingSettings.DefaultStoragePackMonthlyCents,
+                YearlyPriceCents = LicensingSettings.DefaultStoragePackYearlyCents,
             });
     }
 }

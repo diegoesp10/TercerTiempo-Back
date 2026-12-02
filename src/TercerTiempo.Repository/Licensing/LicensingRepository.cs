@@ -15,6 +15,7 @@ public interface ILicensingRepository
     Task<ClubLicenseDto> ConfirmPaymentAsync(string sessionId, CancellationToken cancellationToken = default);
     Task<ClubLicenseDto> ChangeRenewalAsync(LicenseRenewalRequest request, CancellationToken cancellationToken = default);
     Task<ClubLicenseDto> ChangeStaffSeatsAsync(StaffSeatsRequest request, CancellationToken cancellationToken = default);
+    Task<ClubLicenseDto> ChangeStoragePacksAsync(StoragePacksRequest request, CancellationToken cancellationToken = default);
     Task<ClubLicenseDto> CancelRenewalAsync(CancellationToken cancellationToken = default);
     Task<ClubLicenseDto> ResumeRenewalAsync(CancellationToken cancellationToken = default);
     Task<bool> HandleWebhookAsync(string payload, string? signature, CancellationToken cancellationToken = default);
@@ -45,6 +46,10 @@ public sealed record StaffSeatsRequest(
     [property: Description("Licencias de técnico que quiere tener el club (la bolsa para todos sus equipos).")]
     int StaffSeats);
 
+public sealed record StoragePacksRequest(
+    [property: Description("Ampliaciones del espacio de vídeo que quiere tener el club (0 = solo lo que incluye la licencia).")]
+    int StoragePacks);
+
 internal sealed class LicensingRepository(
     IQueryHandler<GetLicensingCatalogQuery, LicensingCatalogDto> getCatalog,
     IQueryHandler<GetLicensingStatusQuery, LicensingStatusDto> getStatus,
@@ -54,6 +59,7 @@ internal sealed class LicensingRepository(
     ICommandHandler<ConfirmLicensePaymentCommand, ClubLicenseDto> confirmPayment,
     ICommandHandler<ChangeLicenseRenewalCommand, ClubLicenseDto> changeRenewal,
     ICommandHandler<ChangeStaffSeatsCommand, ClubLicenseDto> changeStaffSeats,
+    ICommandHandler<ChangeStoragePacksCommand, ClubLicenseDto> changeStoragePacks,
     ICommandHandler<CancelLicenseRenewalCommand, ClubLicenseDto> cancelRenewal,
     ICommandHandler<ResumeLicenseRenewalCommand, ClubLicenseDto> resumeRenewal,
     ICommandHandler<HandleLicenseWebhookCommand, bool> handleWebhook,
@@ -88,6 +94,9 @@ internal sealed class LicensingRepository(
 
     public Task<ClubLicenseDto> ChangeStaffSeatsAsync(StaffSeatsRequest request, CancellationToken cancellationToken = default) =>
         changeStaffSeats.Handle(new ChangeStaffSeatsCommand(request.StaffSeats), cancellationToken);
+
+    public Task<ClubLicenseDto> ChangeStoragePacksAsync(StoragePacksRequest request, CancellationToken cancellationToken = default) =>
+        changeStoragePacks.Handle(new ChangeStoragePacksCommand(request.StoragePacks), cancellationToken);
 
     public Task<ClubLicenseDto> CancelRenewalAsync(CancellationToken cancellationToken = default) =>
         cancelRenewal.Handle(new CancelLicenseRenewalCommand(), cancellationToken);

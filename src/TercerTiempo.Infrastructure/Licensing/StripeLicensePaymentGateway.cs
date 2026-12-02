@@ -16,8 +16,10 @@ namespace TercerTiempo.Infrastructure.Licensing;
 //   la de club, la de las licencias de técnico (cantidad = técnicos, solo si hay), con los precios configurados
 //   (price_...) o, si faltan, los importes de la configuración; si queda prueba o periodo pagado, trial_end para no
 //   cobrar hasta entonces.
-// - Técnicos a mitad de periodo: se cambia la cantidad de su línea; al añadirlos con un periodo pagado, Stripe cobra ya
-//   la parte proporcional (always_invoice) y avisa con una factura «subscription_update».
+// - Técnicos y ampliaciones del espacio de vídeo a mitad de periodo: se cambia la cantidad de su línea; al añadirlos con
+//   un periodo pagado, Stripe cobra ya la parte proporcional (always_invoice) y avisa con una factura
+//   «subscription_update», que lleva en la metadata de la suscripción qué se cambió («last_change»). Las ampliaciones ya
+//   pagadas pasan a una suscripción nueva si se vuelve a contratar con el periodo en marcha.
 // - Renovaciones, cancelaciones y cobros fallidos: los gestiona Stripe y avisa por webhook (invoice.paid,
 //   invoice.payment_failed, customer.subscription.deleted); la licencia guarda el id de la suscripción y la de la
 //   licencia va en su metadata. Los avisos entran en la cola de eventos y se aplican desde allí (StripeEvents).
@@ -31,6 +33,7 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
     private const string StaffSeatItem = "staff_seat";
     private const string IndividualPlayerItem = "individual_player";
     private const string IndividualCoachItem = "individual_coach";
+    private const string StoragePackItem = "storage_pack";
 
     public string Provider => "stripe";
 
@@ -60,9 +63,12 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
             new("subscription_data[description]", $"{Subscription(request.Item, request.StaffSeats)} · {request.HolderName}"),
         };
 
-        AddLineItem(form, 0, settings.For(request.Item), request.Interval, request.LicensePriceCents, 1, request.Currency);
+        var index = 0;
+        AddLineItem(form, index++, settings.For(request.Item), request.Interval, request.LicensePriceCents, 1, request.Currency);
         if (request.StaffSeats > 0)
-            AddLineItem(form, 1, settings.For(LicenseItem.StaffSeat), request.Interval, request.StaffSeatPriceCents, request.StaffSeats, request.Currency);
+            AddLineItem(form, index++, settings.For(LicenseItem.StaffSeat), request.Interval, request.StaffSeatPriceCents, request.StaffSeats, request.Currency);
+        if (request.StoragePacks > 0)
+            AddLineItem(form, index, settings.For(LicenseItem.StoragePack), request.Interval, request.StoragePackPriceCents, request.StoragePacks, request.Currency);
 
         if (request.DeferUntil is { } deferUntil)
         {
@@ -113,9 +119,10 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
             [new("cancel_at_period_end", "false")], cancellationToken);
     }
 
-    // Cambia la facturación y los técnicos sin prorratear: el periodo en curso se queda como está y la próxima factura
-    // ya sale con lo nuevo.
-    public async Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken)
+    // Cambia la facturación, los técnicos y el espacio sin prorratear: el periodo en curso se queda como está y la próxima
+    // factura ya sale con lo nuevo.
+    public async Task ChangeRenewalAsync(
+        string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, int storagePacks, CancellationToken cancellationToken)
     {
         var settings = await catalog.GetAsync(cancellationToken);
         var lines = await LinesAsync(subscriptionRef, settings, cancellationToken);
@@ -124,7 +131,11 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
         form.Add(new("items[0][id]", lines.Main.Id));
         AddItemPrice(form, 0, settings.For(item), interval, lines.Main.ProductId, settings.Currency);
         if (item == LicenseItem.Club)
-            await AddStaffSeatsAsync(form, 1, lines.StaffSeat, staffSeats, settings, interval, cancellationToken);
+        {
+            var index = 1;
+            if (await AddQuantityLineAsync(form, index, lines.StaffSeat, LicenseItem.StaffSeat, staffSeats, settings, interval, cancellationToken)) index++;
+            await AddQuantityLineAsync(form, index, lines.StoragePack, LicenseItem.StoragePack, storagePacks, settings, interval, cancellationToken);
+        }
 
         using var _ = await SendAsync(HttpMethod.Post, $"v1/subscriptions/{Uri.EscapeDataString(subscriptionRef)}", form, cancellationToken);
     }
@@ -133,14 +144,29 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
     {
         var settings = await catalog.GetAsync(cancellationToken);
         var lines = await LinesAsync(change.SubscriptionRef, settings, cancellationToken);
-        var form = new List<KeyValuePair<string, string>>
-        {
-            new("proration_behavior", change.ChargeNowCents > 0 ? "always_invoice" : "none"),
-        };
-        await AddStaffSeatsAsync(form, 0, lines.StaffSeat, change.StaffSeats, settings, lines.Interval, cancellationToken);
+        var form = MidPeriodForm(change.ChargeNowCents, SubscriptionChanges.StaffSeats);
+        await AddQuantityLineAsync(form, 0, lines.StaffSeat, LicenseItem.StaffSeat, change.StaffSeats, settings, lines.Interval, cancellationToken);
 
         using var _ = await SendAsync(HttpMethod.Post, $"v1/subscriptions/{Uri.EscapeDataString(change.SubscriptionRef)}", form, cancellationToken);
     }
+
+    public async Task ChangeStoragePacksAsync(StoragePacksChange change, CancellationToken cancellationToken)
+    {
+        var settings = await catalog.GetAsync(cancellationToken);
+        var lines = await LinesAsync(change.SubscriptionRef, settings, cancellationToken);
+        var form = MidPeriodForm(change.ChargeNowCents, SubscriptionChanges.StoragePacks);
+        await AddQuantityLineAsync(form, 0, lines.StoragePack, LicenseItem.StoragePack, change.StoragePacks, settings, lines.Interval, cancellationToken);
+
+        using var _ = await SendAsync(HttpMethod.Post, $"v1/subscriptions/{Uri.EscapeDataString(change.SubscriptionRef)}", form, cancellationToken);
+    }
+
+    // Con un periodo pagado, lo añadido se cobra ya (always_invoice); «last_change» queda en la metadata de la suscripción
+    // y la factura la copia, para saber si es de técnicos o de espacio.
+    private static List<KeyValuePair<string, string>> MidPeriodForm(int chargeNowCents, string change) =>
+    [
+        new("proration_behavior", chargeNowCents > 0 ? "always_invoice" : "none"),
+        new("metadata[last_change]", change),
+    ];
 
     public ReceivedWebhook ReadWebhook(string payload, string? signature)
     {
@@ -194,15 +220,16 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
 
     private sealed record Line(string Id, string ProductId, int Quantity);
 
-    private sealed record Lines(Line Main, Line? StaffSeat, BillingInterval Interval);
+    private sealed record Lines(Line Main, Line? StaffSeat, Line? StoragePack, BillingInterval Interval);
 
-    // Líneas de la suscripción: la de la licencia (la de club o la individual) y, si la hay, la de técnicos. Las
-    // suscripciones de antes de las licencias de técnico tienen una sola línea, que es la de club.
+    // Líneas de la suscripción: la de la licencia (la de club o la individual) y, si las hay, la de técnicos y la de las
+    // ampliaciones de espacio. Las suscripciones de antes de las licencias de técnico tienen una sola línea, la de club.
     private async Task<Lines> LinesAsync(string subscriptionRef, LicensingSettings settings, CancellationToken cancellationToken)
     {
         using var json = await SendAsync(HttpMethod.Get, $"v1/subscriptions/{Uri.EscapeDataString(subscriptionRef)}?expand[]=items.data.price.product", null, cancellationToken);
         Line? main = null;
         Line? seats = null;
+        Line? storage = null;
         var interval = BillingInterval.Monthly;
         foreach (var item in json.RootElement.GetProperty("items").GetProperty("data").EnumerateArray())
         {
@@ -212,9 +239,13 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
                 item.GetProperty("id").GetString()!,
                 product.ValueKind == JsonValueKind.Object ? Text(product, "id")! : product.GetString()!,
                 item.TryGetProperty("quantity", out var quantity) && quantity.ValueKind == JsonValueKind.Number ? quantity.GetInt32() : 1);
-            if (IsStaffSeat(price, product, settings))
+            if (IsAddOn(price, product, settings, LicenseItem.StaffSeat))
             {
                 seats = line;
+            }
+            else if (IsAddOn(price, product, settings, LicenseItem.StoragePack))
+            {
+                storage = line;
             }
             else
             {
@@ -222,43 +253,46 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
                 if (price.TryGetProperty("recurring", out var recurring) && Text(recurring, "interval") == "year") interval = BillingInterval.Yearly;
             }
         }
-        return new Lines(main ?? throw new InvalidOperationException($"La suscripción {subscriptionRef} no tiene la línea de la licencia."), seats, interval);
+        return new Lines(main ?? throw new InvalidOperationException($"La suscripción {subscriptionRef} no tiene la línea de la licencia."), seats, storage, interval);
     }
 
-    private static bool IsStaffSeat(JsonElement price, JsonElement product, LicensingSettings settings)
+    // Línea de técnicos o de ampliaciones de espacio: por su precio de Stripe o por la marca de su producto.
+    private static bool IsAddOn(JsonElement price, JsonElement product, LicensingSettings settings, LicenseItem item)
     {
-        var seat = settings.For(LicenseItem.StaffSeat);
+        var configured = settings.For(item);
         var priceId = Text(price, "id");
-        if (priceId is not null && (priceId == seat.StripeMonthlyPriceId || priceId == seat.StripeYearlyPriceId)) return true;
+        if (priceId is not null && (priceId == configured.StripeMonthlyPriceId || priceId == configured.StripeYearlyPriceId)) return true;
         return product.ValueKind == JsonValueKind.Object
             && product.TryGetProperty("metadata", out var metadata) && metadata.ValueKind == JsonValueKind.Object
-            && Text(metadata, "item") == StaffSeatItem;
+            && Text(metadata, "item") == ItemKey(item);
     }
 
-    // Línea de técnicos en una actualización de la suscripción: cambia su cantidad, la quita si se queda en 0 o la crea.
-    private async Task AddStaffSeatsAsync(
-        List<KeyValuePair<string, string>> form, int index, Line? current, int staffSeats, LicensingSettings settings, BillingInterval interval,
-        CancellationToken cancellationToken)
+    // Línea por cantidad (técnicos o espacio) en una actualización de la suscripción: cambia su cantidad, la quita si se
+    // queda en 0 o la crea. Devuelve si ha añadido algo al formulario.
+    private async Task<bool> AddQuantityLineAsync(
+        List<KeyValuePair<string, string>> form, int index, Line? current, LicenseItem item, int quantity, LicensingSettings settings,
+        BillingInterval interval, CancellationToken cancellationToken)
     {
         var key = $"items[{index}]";
         if (current is not null)
         {
             form.Add(new($"{key}[id]", current.Id));
-            if (staffSeats == 0)
+            if (quantity == 0)
             {
                 form.Add(new($"{key}[deleted]", "true"));
-                return;
+                return true;
             }
-            form.Add(new($"{key}[quantity]", staffSeats.ToString(CultureInfo.InvariantCulture)));
-            AddItemPrice(form, index, settings.For(LicenseItem.StaffSeat), interval, current.ProductId, settings.Currency);
-            return;
+            form.Add(new($"{key}[quantity]", quantity.ToString(CultureInfo.InvariantCulture)));
+            AddItemPrice(form, index, settings.For(item), interval, current.ProductId, settings.Currency);
+            return true;
         }
 
-        if (staffSeats == 0) return;
-        var price = settings.For(LicenseItem.StaffSeat);
-        var productId = price.StripePriceId(interval) is { Length: > 0 } ? string.Empty : await CreateProductAsync(LicenseItem.StaffSeat, cancellationToken);
-        form.Add(new($"{key}[quantity]", staffSeats.ToString(CultureInfo.InvariantCulture)));
+        if (quantity == 0) return false;
+        var price = settings.For(item);
+        var productId = price.StripePriceId(interval) is { Length: > 0 } ? string.Empty : await CreateProductAsync(item, cancellationToken);
+        form.Add(new($"{key}[quantity]", quantity.ToString(CultureInfo.InvariantCulture)));
         AddItemPrice(form, index, price, interval, productId, settings.Currency);
+        return true;
     }
 
     private async Task<string> CreateProductAsync(LicenseItem item, CancellationToken cancellationToken)
@@ -304,6 +338,7 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
     private static string ItemKey(LicenseItem item) => item switch
     {
         LicenseItem.StaffSeat => StaffSeatItem,
+        LicenseItem.StoragePack => StoragePackItem,
         LicenseItem.IndividualPlayer => IndividualPlayerItem,
         LicenseItem.IndividualCoach => IndividualCoachItem,
         _ => ClubItem,
@@ -319,6 +354,7 @@ internal sealed class StripeLicensePaymentGateway(HttpClient http, IOptions<Lice
     private static string ProductName(LicenseItem item) => item switch
     {
         LicenseItem.StaffSeat => "Tercer Tiempo · Licencia de técnico",
+        LicenseItem.StoragePack => "Tercer Tiempo · Ampliación del espacio de vídeo",
         LicenseItem.IndividualPlayer => "Tercer Tiempo · Licencia individual de jugador",
         LicenseItem.IndividualCoach => "Tercer Tiempo · Licencia individual de entrenador",
         _ => "Tercer Tiempo · Licencia de club",

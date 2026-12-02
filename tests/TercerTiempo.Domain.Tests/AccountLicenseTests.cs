@@ -113,6 +113,75 @@ public class AccountLicenseTests
     }
 
     [Fact]
+    public void Video_space_is_what_the_license_includes_plus_the_packs_in_effect()
+    {
+        var license = NewLicense();
+
+        Assert.Equal(StorageUnits.Gb(50), license.StorageLimitBytes(50, 50));
+        Assert.Equal(ErrorCode.LicenseStorageContractRequired, Assert.Throws<DomainException>(() => license.ChangeStoragePacks(1, Linked, TestData.Now)).Code);
+
+        // Contratada durante la prueba: vale ya y no se cobra nada hasta el primer cobro.
+        license.Subscribe(BillingInterval.Monthly, 0, "mock", null, null, TestData.Now);
+        var added = license.ChangeStoragePacks(2, Linked.AddDays(3), TestData.Now);
+        Assert.Equal((2, 2, StorageUnits.Gb(150)), (added, license.StoragePacksInEffect, license.StorageLimitBytes(50, 50)));
+        Assert.Equal(0, license.StoragePacksProrationCents(added, 150, Linked.AddDays(3)));
+    }
+
+    [Fact]
+    public void Adding_storage_in_a_paid_period_charges_the_rest_and_removing_it_waits_for_the_renewal()
+    {
+        var license = NewLicense();
+        license.Subscribe(BillingInterval.Monthly, 0, "mock", null, null, TestData.Now);
+        var periodEnd = Linked.AddDays(30).AddMonths(1);
+        license.RecordPaidPeriod(periodEnd, TestData.Now);
+        var periodDays = periodEnd.DayNumber - periodEnd.AddMonths(-1).DayNumber;
+        var today = periodEnd.AddDays(-9);
+
+        var added = license.ChangeStoragePacks(3, today, TestData.Now);
+        Assert.Equal((int)Math.Round(3 * 150m * 10 / periodDays, MidpointRounding.AwayFromZero), license.StoragePacksProrationCents(added, 150, today));
+
+        Assert.Equal(0, license.ChangeStoragePacks(1, today, TestData.Now));
+        // Lo pagado sigue contratado, pero el espacio ya es el de la renovación.
+        Assert.Equal((3, 1, 1, 1), (license.StoragePacks, license.NextStoragePacks, license.StoragePacksInEffect, license.RenewalStoragePacks));
+
+        license.RecordRenewal(periodEnd.AddMonths(1), TestData.Now);
+        Assert.Equal((1, (int?)null), (license.StoragePacks, license.NextStoragePacks));
+    }
+
+    [Fact]
+    public void Paid_storage_carries_over_to_a_new_subscription_while_the_period_lasts()
+    {
+        var license = NewLicense();
+        Assert.Equal(0, license.StoragePacksToCarry(Linked));
+
+        license.Subscribe(BillingInterval.Monthly, 0, "mock", null, null, TestData.Now);
+        license.ChangeStoragePacks(2, Linked, TestData.Now);
+        license.CancelRenewal(TestData.Now);
+        Assert.Equal(2, license.StoragePacksToCarry(Linked));
+
+        license.Subscribe(BillingInterval.Yearly, 0, "mock", null, null, TestData.Now, license.StoragePacksToCarry(Linked));
+        Assert.Equal(2, license.StoragePacks);
+        Assert.Equal(0, license.StoragePacksToCarry(license.ValidUntil.AddDays(30)));
+    }
+
+    [Fact]
+    public void An_individual_license_has_no_video_space()
+    {
+        var license = AccountLicense.StartForCoach(Guid.NewGuid(), Linked, 30, TestData.Now);
+
+        Assert.Equal(0, license.StorageLimitBytes(50, 50));
+        Assert.Equal(ErrorCode.LicenseStorageClubOnly, Assert.Throws<DomainException>(() => license.ChangeStoragePacks(1, Linked, TestData.Now)).Code);
+    }
+
+    [Theory]
+    [InlineData(2_500_000_000, "2,5 GB")]
+    [InlineData(50_000_000_000, "50 GB")]
+    [InlineData(123_400_000_000, "123 GB")]
+    [InlineData(349_500_000, "350 MB")]
+    [InlineData(0, "0 MB")]
+    public void Sizes_read_like_cloudflare_bills_them(long bytes, string expected) => Assert.Equal(expected, StorageUnits.Text(bytes));
+
+    [Fact]
     public void Coaches_are_only_bought_with_the_club_license_contracted_and_renewing()
     {
         var license = NewLicense();

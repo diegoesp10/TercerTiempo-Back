@@ -5,6 +5,7 @@ using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Teams;
+using TercerTiempo.Application.Videos;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Common;
@@ -55,7 +56,9 @@ public sealed record ClubLicenseDto(
     [property: Description("Importe del próximo cobro, si se renueva.")]
     int? RenewalPriceCents,
     [property: Description("Equipos que cubre la licencia (el primer equipo y sus filiales) con el cuerpo técnico de cada uno. Para un técnico o un jugador, solo los suyos.")]
-    IReadOnlyList<LicensedTeamDto> Teams);
+    IReadOnlyList<LicensedTeamDto> Teams,
+    [property: Description("Espacio de vídeo del club (lo incluido, las ampliaciones y lo que ocupan sus vídeos), para todos sus equipos.")]
+    ClubStorageDto Storage);
 
 public sealed record LicensePriceDto(int MonthlyPriceCents, int YearlyPriceCents);
 
@@ -107,7 +110,15 @@ public sealed record LicensingCatalogDto(
     [property: Description("Licencia individual de un jugador sin club: su seguimiento de equipos y jugadores.")]
     LicensePriceDto IndividualPlayer,
     [property: Description("Licencia individual de un entrenador sin club: su biblioteca, su planificación, su seguimiento y la previa de los partidos.")]
-    LicensePriceDto IndividualCoach);
+    LicensePriceDto IndividualCoach,
+    [property: Description("Cada ampliación del espacio de vídeo del club (StoragePackGb más).")]
+    LicensePriceDto StoragePack,
+    [property: Description("GB de vídeo que incluye la licencia de club, también durante la prueba (GB decimales, como los factura Cloudflare R2).")]
+    int IncludedStorageGb,
+    [property: Description("GB de cada ampliación del espacio.")]
+    int StoragePackGb,
+    [property: Description("Ampliaciones de espacio que puede tener un club como mucho.")]
+    int MaxStoragePacks);
 
 public sealed record LicensingStatusDto(
     [property: Description("true si la cuenta pertenece a algún equipo con licencia vigente (prueba o pagada).")]
@@ -143,7 +154,9 @@ public sealed record LicenseCheckoutDto(
     string Provider,
     PaymentStatus Status,
     [property: Description("Avisos de la pasarela de esta licencia desde que se abrió el pago (la cola de eventos), del más reciente al primero.")]
-    IReadOnlyList<PaymentEventDto>? Events = null);
+    IReadOnlyList<PaymentEventDto>? Events = null,
+    [property: Description("Ampliaciones de espacio que pasan a la suscripción nueva: las ya pagadas si se vuelve a contratar con el periodo en marcha.")]
+    int StoragePacks = 0);
 
 public sealed record GetLicensingCatalogQuery : IQuery<LicensingCatalogDto>;
 
@@ -166,6 +179,10 @@ public sealed record ChangeLicenseRenewalCommand(BillingInterval Interval) : ICo
 public sealed record ChangeStaffSeatsCommand(
     [property: Description("Licencias de técnico que quiere tener el club.")]
     int StaffSeats) : ICommand<ClubLicenseDto>;
+
+public sealed record ChangeStoragePacksCommand(
+    [property: Description("Ampliaciones del espacio de vídeo que quiere tener el club (0 = solo lo que incluye la licencia).")]
+    int StoragePacks) : ICommand<ClubLicenseDto>;
 
 public sealed record CancelLicenseRenewalCommand : ICommand<ClubLicenseDto>;
 
@@ -218,15 +235,22 @@ internal sealed class ChangeStaffSeatsValidator : AbstractValidator<ChangeStaffS
     public ChangeStaffSeatsValidator() => RuleFor(x => x.StaffSeats).GreaterThanOrEqualTo(0).WithName("Técnicos");
 }
 
+internal sealed class ChangeStoragePacksValidator : AbstractValidator<ChangeStoragePacksCommand>
+{
+    public ChangeStoragePacksValidator() => RuleFor(x => x.StoragePacks).GreaterThanOrEqualTo(0).WithName("Ampliaciones de espacio");
+}
+
 internal static class LicenseTexts
 {
     public static string Staff(int count) => count == 1 ? "1 técnico" : $"{count} técnicos";
 
-    public static string Subscription(AccountLicense license, int staffSeats) => license.Holder switch
+    public static string StoragePacks(int count) => count == 1 ? "1 ampliación de espacio" : $"{count} ampliaciones de espacio";
+
+    public static string Subscription(AccountLicense license, int staffSeats, int storagePacks = 0) => license.Holder switch
     {
         LicenseHolder.Player => "individual de jugador",
         LicenseHolder.Coach => "individual de entrenador",
-        _ => staffSeats > 0 ? $"club + {Staff(staffSeats)}" : "club",
+        _ => "club" + (staffSeats > 0 ? $" + {Staff(staffSeats)}" : "") + (storagePacks > 0 ? $" + {StoragePacks(storagePacks)}" : ""),
     };
 }
 
@@ -241,6 +265,7 @@ internal sealed class LicenseDescriber(
     ICompetitionStore competitions,
     ICoachAppointmentStore appointments,
     ILicensingCatalog catalog,
+    ClubVideoSpace videoSpace,
     IOptions<LicensingOptions> options,
     TimeProvider clock)
 {
@@ -248,7 +273,8 @@ internal sealed class LicenseDescriber(
     {
         var o = await catalog.GetAsync(cancellationToken);
         return new(Price(o, LicenseItem.Club), Price(o, LicenseItem.StaffSeat), o.Currency, o.TrialDays, o.TrialStaffSeats, o.MaxStaffSeats,
-            AccountLicense.RenewalGraceDays, options.Value.Provider, Price(o, LicenseItem.IndividualPlayer), Price(o, LicenseItem.IndividualCoach));
+            AccountLicense.RenewalGraceDays, options.Value.Provider, Price(o, LicenseItem.IndividualPlayer), Price(o, LicenseItem.IndividualCoach),
+            Price(o, LicenseItem.StoragePack), o.IncludedStorageGb, o.StoragePackGb, o.MaxStoragePacks);
     }
 
     private static LicensePriceDto Price(LicensingSettings settings, LicenseItem item) =>
@@ -329,13 +355,14 @@ internal sealed class LicenseDescriber(
                 staff.GetValueOrDefault(team.Id)))
             .ToList();
 
+        var used = club is null ? 0 : await videoSpace.UsedBytesAsync(club, cancellationToken);
         return new ClubLicenseDto(
             license.HolderId, club?.Name ?? "Club", license.StatusOn(today),
             license.TrialEndsOn, license.PaidUntil, license.ValidUntil,
             Math.Max(0, license.ValidUntil.DayNumber - today.DayNumber + 1),
             license.IsContracted, license.Interval, license.AutoRenew, license.NextInterval,
             license.StaffSeats, license.NextStaffSeats, license.StaffLimit(o.TrialStaffSeats), covered.Sum(t => t.StaffCount),
-            license.RenewsOn, RenewalPrice(license, o), covered);
+            license.RenewsOn, RenewalPrice(license, o), covered, ClubVideoSpace.Summary(license, o, used));
     }
 
     public async Task<IndividualLicenseDto> DescribeIndividualAsync(AccountLicense license, bool coveredByClub, CancellationToken cancellationToken)
@@ -352,7 +379,7 @@ internal sealed class LicenseDescriber(
 
     private static int? RenewalPrice(AccountLicense license, LicensingSettings settings) =>
         license.IsRenewing
-            ? settings.SubscriptionPriceCents(license.Item, license.NextInterval ?? license.Interval!.Value, license.RenewalStaffSeats)
+            ? settings.SubscriptionPriceCents(license.Item, license.NextInterval ?? license.Interval!.Value, license.RenewalStaffSeats, license.RenewalStoragePacks)
             : null;
 
     public async Task<LicenseCheckoutDto> DescribeAsync(LicensePayment payment, AccountLicense license, string url, CancellationToken cancellationToken)
@@ -371,7 +398,8 @@ internal sealed class LicenseDescriber(
             firstCharge = license.RenewsOn ?? license.ValidUntil.AddDays(1);
         return new LicenseCheckoutDto(
             payment.SessionId, url, license.Holder, await HolderNameAsync(license, cancellationToken), teamNames, payment.Interval,
-            payment.StaffSeats, payment.AmountCents, payment.PeriodPriceCents, firstCharge, payment.Currency, payment.Provider, payment.Status);
+            payment.StaffSeats, payment.AmountCents, payment.PeriodPriceCents, firstCharge, payment.Currency, payment.Provider, payment.Status,
+            StoragePacks: payment.StoragePacks);
     }
 }
 
@@ -434,17 +462,19 @@ internal sealed class LicenseSubscriptions(
             throw new ConflictException(ErrorCode.LicenseSubscriptionActive);
         var o = await catalog.GetAsync(cancellationToken);
 
-        // Lo que queda de prueba o de un periodo ya pagado no se pierde: el primer cobro llega al acabarse.
+        // Lo que queda de prueba o de un periodo ya pagado no se pierde: el primer cobro llega al acabarse. Las
+        // ampliaciones de espacio ya pagadas pasan a la suscripción nueva.
         var deferUntil = license.IsActiveOn(today) ? license.ValidUntil : (DateOnly?)null;
+        var storagePacks = license.StoragePacksToCarry(today);
         var request = new CheckoutRequest(
             license.Id, license.Holder, license.HolderId, await describer.HolderNameAsync(license, cancellationToken), license.Item,
             interval, staffSeats, o.PriceCents(license.Item, interval), o.PriceCents(LicenseItem.StaffSeat, interval),
-            o.Currency, deferUntil, license.CustomerRef);
+            o.Currency, deferUntil, license.CustomerRef, storagePacks, o.PriceCents(LicenseItem.StoragePack, interval));
 
         var session = await gateway.BeginCheckoutAsync(request, cancellationToken);
         var payment = LicensePayment.Begin(
             license, LicensePaymentKind.Subscription, interval, staffSeats, deferUntil is null ? request.PeriodPriceCents : 0,
-            request.PeriodPriceCents, o.Currency, gateway.Provider, session.SessionId, clock.GetUtcNow());
+            request.PeriodPriceCents, o.Currency, gateway.Provider, session.SessionId, clock.GetUtcNow(), storagePacks);
         licenses.AddPayment(payment);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -455,7 +485,7 @@ internal sealed class LicenseSubscriptions(
     {
         license.ChangeRenewal(interval, SquadAccess.Today(clock), clock.GetUtcNow());
         if (license.SubscriptionRef is { } subscription)
-            await gateway.ChangeRenewalAsync(subscription, license.Item, interval, license.RenewalStaffSeats, cancellationToken);
+            await gateway.ChangeRenewalAsync(subscription, license.Item, interval, license.RenewalStaffSeats, license.RenewalStoragePacks, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
@@ -501,7 +531,7 @@ internal sealed class LicenseCheckoutCompletion(
 
         var now = clock.GetUtcNow();
         var today = SquadAccess.Today(clock);
-        license.Subscribe(payment.Interval, payment.StaffSeats, gateway.Provider, result.SubscriptionRef, result.CustomerRef, now);
+        license.Subscribe(payment.Interval, payment.StaffSeats, gateway.Provider, result.SubscriptionRef, result.CustomerRef, now, payment.StoragePacks);
         if (payment.AmountCents > 0)
             license.RecordPaidPeriod(result.PeriodEnd ?? license.NextPeriodEnd(payment.Interval, today), now);
         payment.MarkPaid(now);
@@ -665,6 +695,38 @@ internal sealed class ChangeStaffSeatsHandler(
         if (license.SubscriptionRef is { } subscription)
             await gateway.ChangeStaffSeatsAsync(
                 new StaffSeatsChange(license.Id, subscription, license.RenewalStaffSeats, chargeNow, license.ValidUntil), cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return await describer.DescribeAsync(license, cancellationToken);
+    }
+}
+
+// Ampliaciones del espacio de vídeo del club, como los técnicos: una vez contratada la de club, las que se añaden valen ya
+// y, con un periodo pagado, se cobra al momento su parte proporcional hasta la renovación; las que se quitan, desde la
+// próxima renovación, y nunca por debajo de lo que ya ocupan los vídeos del club.
+internal sealed class ChangeStoragePacksHandler(
+    LicenseAccounts accounts,
+    ILicensePaymentGateway gateway,
+    LicenseDescriber describer,
+    ClubVideoSpace videoSpace,
+    ILicensingCatalog catalog,
+    IUnitOfWork unitOfWork,
+    TimeProvider clock) : ICommandHandler<ChangeStoragePacksCommand, ClubLicenseDto>
+{
+    public async Task<ClubLicenseDto> Handle(ChangeStoragePacksCommand command, CancellationToken cancellationToken)
+    {
+        var (club, license) = await accounts.CurrentClubAsync(cancellationToken);
+        var o = await catalog.GetAsync(cancellationToken);
+        o.EnsureStoragePacksAllowed(command.StoragePacks);
+        if (command.StoragePacks < license.StoragePacksInEffect)
+            await videoSpace.EnsureFitsAsync(club, o, command.StoragePacks, cancellationToken);
+
+        var today = SquadAccess.Today(clock);
+        var added = license.ChangeStoragePacks(command.StoragePacks, today, clock.GetUtcNow());
+        var interval = license.Interval!.Value;
+        var chargeNow = license.StoragePacksProrationCents(added, o.PriceCents(LicenseItem.StoragePack, interval), today);
+        if (license.SubscriptionRef is { } subscription)
+            await gateway.ChangeStoragePacksAsync(
+                new StoragePacksChange(license.Id, subscription, license.RenewalStoragePacks, chargeNow, license.ValidUntil), cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await describer.DescribeAsync(license, cancellationToken);
     }

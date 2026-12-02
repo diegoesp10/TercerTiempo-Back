@@ -391,6 +391,12 @@ public class ClubAsStaffTests
                 Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoStorage>((method, _) => throw new NotSupportedException(method)),
+                Stub<Licensing.ILicenseGate>((method, _) => throw new NotSupportedException(method)),
+                new ClubVideoSpace(
+                    Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
+                    Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
+                    Stub<Licensing.ILicensingCatalog>((method, _) => throw new NotSupportedException(method)),
+                    TimeProvider.System),
                 Microsoft.Extensions.Options.Options.Create(new VideoOptions()), Unit, TimeProvider.System);
     }
 

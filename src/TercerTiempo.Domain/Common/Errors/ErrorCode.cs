@@ -310,6 +310,10 @@ public static class ErrorCode
     public const string LicenseAccountRequired = "license.account_required";
     public const string LicenseIndividualOnly = "license.individual_only";
     public const string LicenseCoveredByClub = "license.covered_by_club";
+    public const string LicenseStorageClubOnly = "license.storage_club_only";
+    public const string LicenseStorageContractRequired = "license.storage_contract_required";
+    public const string LicenseStoragePacksRange = "license.storage_packs_range";
+    public const string LicenseStorageTooSmall = "license.storage_too_small";
     public const string AuthIndependentNotForClubs = "auth.independent_not_for_clubs";
     public const string FollowNotFound = "follow.not_found";
     public const string FollowLimit = "follow.limit";
@@ -359,6 +363,8 @@ public static class ErrorCode
     public const string VideoNotFound = "video.not_found";
     public const string VideoFormatNotAllowed = "video.format_not_allowed";
     public const string VideoTooLarge = "video.too_large";
+    public const string VideoClubStorageFull = "video.club_storage_full";
+    public const string VideoClubRequired = "video.club_required";
     public const string VideoTooSmall = "video.too_small";
     public const string VideoAlreadyDeleted = "video.already_deleted";
     public const string VideoTicketInvalid = "video.ticket_invalid";

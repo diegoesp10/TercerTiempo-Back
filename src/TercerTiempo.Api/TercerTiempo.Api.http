@@ -502,6 +502,32 @@ Content-Type: video/mp4
 GET {{baseUrl}}/api/matches/{{matchId}}/videos
 Authorization: Bearer {{token}}
 
+### Servicio de vídeo: espacio que le queda al club de la plantilla (cuerpo técnico), para saber antes de subir si cabe.
+### Abrir una subida que no cabe da 409 video.club_storage_full (con lo que ocupa y lo que queda)
+GET {{mediaUrl}}/media/squads/{{squadId}}/video-space
+Authorization: Bearer {{token}}
+
+### Servicio de vídeo: espacio de vídeo del club (solo la cuenta del club): lo incluido y las ampliaciones, lo que ocupa
+### cada equipo y cada vídeo (de mayor a menor) y las subidas en curso, que ya cuentan
+GET {{mediaUrl}}/media/clubs/me/storage
+Authorization: Bearer {{token}}
+
+### Servicio de vídeo: comprobar con el almacén lo que ocupa de verdad cada equipo del club (lista solo sus carpetas):
+### vídeos que cuadran, los que faltan, los que ocupan otra cosa y archivos sueltos
+POST {{mediaUrl}}/media/clubs/me/storage/check
+Authorization: Bearer {{token}}
+
+### Club: ampliaciones del espacio de vídeo (con la licencia contratada y renovándose; 0 a MaxStoragePacks). Añadir vale
+### ya y cobra la parte que queda del periodo; quitar baja el espacio ya y se deja de pagar en la renovación. Por debajo
+### de lo que ocupan sus vídeos, 409 license.storage_too_small
+PUT {{baseUrl}}/api/licensing/club/storage-packs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "storagePacks": 2
+}
+
 ### Servicio de vídeo: ticket de reproducción (después: GET {{mediaUrl}}/media/videos/{{videoId}}/stream?ticket=...)
 POST {{mediaUrl}}/media/videos/{{videoId}}/ticket
 Authorization: Bearer {{token}}

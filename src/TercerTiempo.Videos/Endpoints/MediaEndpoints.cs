@@ -15,8 +15,27 @@ internal static class MediaEndpoints
     {
         MapUploads(app);
         MapVideos(app);
+        MapClubStorage(app);
         MapAdmin(app);
         return app;
+    }
+
+    // El espacio de vídeo del club: lo ve aunque la licencia haya caducado (para saber qué ocupa antes de renovar).
+    private static void MapClubStorage(IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/media/clubs/me/storage").WithTags("Espacio de vídeo").RequireAuthorization();
+
+        group.MapGet("", (IVideosRepository videos, CancellationToken ct) => videos.GetClubStorageAsync(ct))
+            .WithName("GetClubVideoStorage")
+            .WithSummary("Espacio de vídeo del club, con lo que ocupa cada equipo y cada vídeo")
+            .WithDescription("Solo la cuenta del club. Lo que incluye la licencia (también en la prueba) más las ampliaciones contratadas, lo que ocupan los vídeos de todos sus equipos (todas las temporadas, sin los eliminados) y lo que reservan las subidas sin terminar; cada equipo y cada vídeo (partido, parte, estado, lo que ocupa ahora y al subirlo, quién lo subió), del que más ocupa al que menos. Los GB son decimales, como los factura Cloudflare R2. El espacio se amplía con PUT /api/licensing/club/storage-packs.")
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/check", (IVideosRepository videos, CancellationToken ct) => videos.CheckClubStorageAsync(ct))
+            .WithName("CheckClubVideoStorage")
+            .WithSummary("Comprobar el espacio del club con el almacén")
+            .WithDescription("Solo la cuenta del club. Lista en el almacén (Cloudflare R2) la carpeta de los vídeos del club y la cruza con la base: lo que ocupa de verdad cada equipo, los vídeos cuyo archivo falta o mide distinto y los archivos de su carpeta que no son de ningún vídeo (de más de un día; no cuentan en su espacio). No enseña las claves del almacén.")
+            .ProducesProblem(StatusCodes.Status403Forbidden);
     }
 
     // Lo del administrador va aquí y no en la API: el almacén (y sus claves de R2) solo los tiene el servicio de vídeo.
@@ -66,7 +85,7 @@ internal static class MediaEndpoints
             .DisableAntiforgery()
             .WithName("UploadMatchVideo")
             .WithSummary("Subir el vídeo de un partido de una sola vez")
-            .WithDescription("Club propietario o cuerpo técnico vigente. multipart/form-data con los campos file (mp4 o webm hasta Videos:MaxSizeMb) y part (Full, FirstHalf o SecondHalf; Full por defecto). El vídeo se llama como el partido («Local vs Visitante dd-mm-aaaa», con la parte si va en dos), no como el archivo. Para un partido entero usa la subida por trozos (…/video/uploads). El vídeo queda en cola para comprimirse; mientras tanto se sirve tal cual.")
+            .WithDescription("Club propietario o cuerpo técnico vigente. multipart/form-data con los campos file (mp4 o webm hasta Videos:MaxSizeMb) y part (Full, FirstHalf o SecondHalf; Full por defecto). 409 si no cabe en el espacio de vídeo del club. El vídeo se llama como el partido («Local vs Visitante dd-mm-aaaa», con la parte si va en dos), no como el archivo. Para un partido entero usa la subida por trozos (…/video/uploads). El vídeo queda en cola para comprimirse; mientras tanto se sirve tal cual.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -75,12 +94,19 @@ internal static class MediaEndpoints
         group.MapPost("/{squadId:guid}/matches/{matchId:guid}/video/uploads", (Guid squadId, Guid matchId, BeginVideoUploadRequest request, IVideosRepository videos, CancellationToken ct) => videos.BeginUploadAsync(squadId, matchId, request, ct))
             .WithName("BeginVideoUpload")
             .WithSummary("Empezar una subida de vídeo por trozos")
-            .WithDescription("Club propietario o cuerpo técnico vigente. Declara parte, archivo, tipo (mp4 o webm) y tamaño (hasta Videos:MaxSizeMb; un partido entero en 1080p ronda los 6 GB). 409 si no queda espacio en el servidor. Devuelve el id de la subida y el tamaño de trozo (Videos:ChunkSizeMb); los trozos se envían en orden a PUT …/video-uploads/{uploadId}/chunks/{index} y al final se llama a …/complete. La sesión caduca si pasan Videos:UploadExpiryHours horas sin recibir ningún trozo.")
+            .WithDescription("Club propietario o cuerpo técnico vigente. Declara parte, archivo, tipo (mp4 o webm) y tamaño (hasta Videos:MaxSizeMb; un partido entero en 1080p ronda los 6 GB). 409 si el vídeo no cabe en el espacio de vídeo del club (lo incluido en su licencia más las ampliaciones; ver GET /media/squads/{squadId}/video-space): desde aquí su tamaño queda reservado hasta terminar, cancelar o caducar. Devuelve el id de la subida y el tamaño de trozo (Videos:ChunkSizeMb); los trozos se envían en orden a PUT …/video-uploads/{uploadId}/chunks/{index} y al final se llama a …/complete. La sesión caduca si pasan Videos:UploadExpiryHours horas sin recibir ningún trozo.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{squadId:guid}/video-space", (Guid squadId, IVideosRepository videos, CancellationToken ct) => videos.GetSquadSpaceAsync(squadId, ct))
+            .WithName("GetSquadVideoSpace")
+            .WithSummary("Espacio de vídeo que le queda al club de la plantilla")
+            .WithDescription("Cuerpo técnico vigente de la plantilla: lo que incluye la licencia del club, sus ampliaciones, lo que ocupan los vídeos de todos sus equipos y lo que queda libre, para saber antes de subir si el vídeo cabe.")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("/{squadId:guid}/video-uploads/{uploadId:guid}", (Guid squadId, Guid uploadId, IVideosRepository videos, CancellationToken ct) => videos.GetUploadAsync(squadId, uploadId, ct))
             .WithName("GetVideoUpload")

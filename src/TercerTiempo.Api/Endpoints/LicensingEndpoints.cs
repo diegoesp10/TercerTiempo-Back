@@ -109,6 +109,14 @@ internal static class LicensingEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPut("/club/storage-packs", (StoragePacksRequest request, ILicensingRepository licensing, CancellationToken ct) => licensing.ChangeStoragePacksAsync(request, ct))
+            .WithName("ChangeStoragePacks")
+            .WithSummary("Ampliar o reducir el espacio de vídeo del club")
+            .WithDescription("Solo clubes, una vez contratada la licencia de club y con la renovación activa. Fija cuántas ampliaciones del espacio de vídeo tiene el club (cada una suma StoragePackGb a lo que incluye la licencia, para todos sus equipos). Las que se añaden valen ya y, con un periodo pagado, se cobra al momento su parte proporcional hasta la renovación. Las que se quitan valen desde la próxima renovación (el espacio baja ya) y nunca por debajo de lo que ocupan los vídeos del club: 409 si no cabrían.")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/club/renewal/cancel", (ILicensingRepository licensing, CancellationToken ct) => licensing.CancelRenewalAsync(ct))
             .WithName("CancelLicenseRenewal")
             .WithSummary("Cancelar la renovación")

@@ -2287,6 +2287,30 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "license.storage_club_only",
+                            Language = "es",
+                            Message = "El espacio de vídeo va con la licencia de club."
+                        },
+                        new
+                        {
+                            Code = "license.storage_contract_required",
+                            Language = "es",
+                            Message = "El espacio de vídeo se amplía una vez contratada la licencia de club; durante la prueba tienes el espacio que incluye."
+                        },
+                        new
+                        {
+                            Code = "license.storage_packs_range",
+                            Language = "es",
+                            Message = "Un club puede tener entre 0 y {0} ampliaciones de espacio."
+                        },
+                        new
+                        {
+                            Code = "license.storage_too_small",
+                            Language = "es",
+                            Message = "Los vídeos del club ocupan {0} y el espacio se quedaría en {1}. Borra vídeos antes de reducirlo."
+                        },
+                        new
+                        {
                             Code = "auth.independent_not_for_clubs",
                             Language = "es",
                             Message = "Solo los jugadores y los entrenadores pueden darse de alta sin club."
@@ -2554,6 +2578,18 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "video.too_large",
                             Language = "es",
                             Message = "El vídeo no puede superar {0} MB."
+                        },
+                        new
+                        {
+                            Code = "video.club_storage_full",
+                            Language = "es",
+                            Message = "El vídeo ocupa {0} y al club le quedan {1} libres de {2}. Borra vídeos que ya no necesitéis o amplía el espacio desde la licencia del club."
+                        },
+                        new
+                        {
+                            Code = "video.club_required",
+                            Language = "es",
+                            Message = "Los vídeos se guardan en el espacio del club: este equipo no tiene un club en Tercer Tiempo."
                         },
                         new
                         {
@@ -3445,6 +3481,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<int?>("NextStaffSeats")
                         .HasColumnType("int");
 
+                    b.Property<int?>("NextStoragePacks")
+                        .HasColumnType("int");
+
                     b.Property<DateOnly?>("PaidUntil")
                         .HasColumnType("date");
 
@@ -3456,6 +3495,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(40)");
 
                     b.Property<int>("StaffSeats")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StoragePacks")
                         .HasColumnType("int");
 
                     b.Property<string>("SubscriptionRef")
@@ -3549,6 +3591,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<int>("StoragePacks")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LicenseId");
@@ -3625,6 +3670,14 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             MonthlyPriceCents = 990,
                             SettingsId = new Guid("01a16f00-0000-7000-8000-000000000001"),
                             YearlyPriceCents = 9900
+                        },
+                        new
+                        {
+                            Id = new Guid("01a16f00-0000-7000-8000-000000000015"),
+                            Item = "StoragePack",
+                            MonthlyPriceCents = 150,
+                            SettingsId = new Guid("01a16f00-0000-7000-8000-000000000001"),
+                            YearlyPriceCents = 1500
                         });
                 });
 
@@ -3642,8 +3695,23 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("IncludedStorageGb")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(50);
+
                     b.Property<int>("MaxStaffSeats")
                         .HasColumnType("int");
+
+                    b.Property<int>("MaxStoragePacks")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(40);
+
+                    b.Property<int>("StoragePackGb")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(50);
 
                     b.Property<int>("TrialDays")
                         .HasColumnType("int");
@@ -3664,7 +3732,10 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Id = new Guid("01a16f00-0000-7000-8000-000000000001"),
                             Currency = "EUR",
                             ExpiryAlertDays = "[15,5]",
+                            IncludedStorageGb = 50,
                             MaxStaffSeats = 30,
+                            MaxStoragePacks = 40,
+                            StoragePackGb = 50,
                             TrialDays = 30,
                             TrialStaffSeats = 2,
                             UpdatedAt = new DateTimeOffset(new DateTime(2026, 10, 27, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))

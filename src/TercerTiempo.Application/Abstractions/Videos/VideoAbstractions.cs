@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace TercerTiempo.Application.Abstractions.Videos;
 
 // Dónde se guardan los archivos de los vídeos: un bucket de Cloudflare R2 (Videos:Storage:R2), dentro de la carpeta del
@@ -40,6 +42,16 @@ public interface IVideoStorage
 
     // Todo lo guardado, sin las subidas a medias ni la carpeta de trabajo: para la revisión del administrador.
     IAsyncEnumerable<StoredVideoObject> ListAsync(CancellationToken cancellationToken);
+
+    // Lo guardado dentro de una carpeta (la de los vídeos de un club, tal como empieza su clave). Por defecto filtra el
+    // listado entero; R2 pide solo esa carpeta.
+    async IAsyncEnumerable<StoredVideoObject> ListFolderAsync(string folder, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var prefix = folder.TrimEnd('/') + "/";
+        await foreach (var item in ListAsync(cancellationToken))
+            if (item.Key.StartsWith(prefix, StringComparison.Ordinal))
+                yield return item;
+    }
 }
 
 // Carpeta (clubs/cd-vallobin), nombre sin extensión (2026-11-30-vallobin-vs-astur) y extensión (.mp4).

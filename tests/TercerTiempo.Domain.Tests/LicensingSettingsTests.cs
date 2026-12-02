@@ -12,6 +12,7 @@ public class LicensingSettingsTests
         new(LicenseItem.StaffSeat, 290, 2900, null, null),
         new(LicenseItem.IndividualPlayer, 390, 3900, null, null),
         new(LicenseItem.IndividualCoach, 790, 7900, null, null),
+        new(LicenseItem.StoragePack, 200, 2000, null, null),
     ];
 
     [Fact]
@@ -30,6 +31,30 @@ public class LicensingSettingsTests
         // Las individuales, sin club: 4,90 € el jugador y 9,90 € el entrenador al mes (diez meses al año).
         Assert.Equal((490, 4900), (settings.PriceCents(LicenseItem.IndividualPlayer, BillingInterval.Monthly), settings.PriceCents(LicenseItem.IndividualPlayer, BillingInterval.Yearly)));
         Assert.Equal((990, 9900), (settings.PriceCents(LicenseItem.IndividualCoach, BillingInterval.Monthly), settings.PriceCents(LicenseItem.IndividualCoach, BillingInterval.Yearly)));
+    }
+
+    [Fact]
+    public void Defaults_include_fifty_gigabytes_and_packs_of_fifty_at_a_provisional_price()
+    {
+        var settings = LicensingSettings.CreateDefault(TestData.Now);
+
+        Assert.Equal((50, 50, 40), (settings.IncludedStorageGb, settings.StoragePackGb, settings.MaxStoragePacks));
+        Assert.Equal((150, 1500), (settings.PriceCents(LicenseItem.StoragePack, BillingInterval.Monthly), settings.PriceCents(LicenseItem.StoragePack, BillingInterval.Yearly)));
+        // El club con 2 técnicos y 3 ampliaciones: 9,90 € + 2 × 2,50 € + 3 × 1,50 € al mes.
+        Assert.Equal(1940, settings.SubscriptionPriceCents(LicenseItem.Club, BillingInterval.Monthly, 2, 3));
+    }
+
+    [Fact]
+    public void Storage_terms_are_edited_and_capped()
+    {
+        var settings = LicensingSettings.CreateDefault(TestData.Now);
+
+        settings.Update("EUR", 30, 2, 30, [15, 5], Prices(), TestData.Now, 20, 100, 5);
+
+        Assert.Equal((20, 100, 5), (settings.IncludedStorageGb, settings.StoragePackGb, settings.MaxStoragePacks));
+        settings.EnsureStoragePacksAllowed(5);
+        Assert.Equal(ErrorCode.LicenseStoragePacksRange, Assert.Throws<DomainException>(() => settings.EnsureStoragePacksAllowed(6)).Code);
+        Assert.Equal(ErrorCode.CommonOutOfRange, Assert.Throws<DomainException>(() => settings.Update("EUR", 30, 2, 30, [15, 5], Prices(), TestData.Now, 50, 0, 5)).Code);
     }
 
     [Fact]

@@ -383,7 +383,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
 | GET | `/api/matches/{id}/official-sheet` | Acta oficial de la federación (o `NotPlayed` / `Pending` / `Provisional` / `Fetching` / `Unavailable`); con `Provisional` (sin cerrar por el árbitro), `nextCheckAt`: desde cuándo se vuelve a pedir; público |
 | GET | `/api/matches/{id}/videos`, `/api/matches/{id}/videos/progress?id=` | Vídeos del partido con el acceso del usuario a cada uno y su estado de compresión (`status`, `progress`, tamaño original) / solo el estado y el avance de unos vídeos, en una consulta |
-| — | `/media/squads/{id}/matches/{matchId}/video/uploads`, `/media/squads/{id}/video-uploads/{uploadId}/…`, `/media/videos/{id}/ticket`, `/media/videos/{id}/stream?ticket=`, `/media/videos/{id}/download-ticket`, `/media/videos/{id}/download?ticket=`, `DELETE /media/videos/{id}`, `POST`/`GET /media/videos/{id}/views` | **Servicio de vídeo** (otro proceso, mismo token): subida por trozos, tickets, reproducción y descarga por rangos (206), borrado y visualizaciones (apuntar una y quién lo ha visto). Ver *Vídeos de partido* |
+| — | `/media/squads/{id}/matches/{matchId}/video/uploads`, `/media/squads/{id}/video-uploads/{uploadId}/…`, `/media/videos/{id}/ticket`, `/media/videos/{id}/stream?ticket=`, `/media/videos/{id}/download-ticket`, `/media/videos/{id}/download?ticket=`, `DELETE /media/videos/{id}`, `POST`/`GET /media/videos/{id}/views`, `/media/squads/{id}/video-space`, `/media/clubs/me/storage[/check]` | **Servicio de vídeo** (otro proceso, mismo token): subida por trozos, tickets, reproducción y descarga por rangos (206), borrado, visualizaciones (apuntar una y quién lo ha visto) y espacio de vídeo del club. Ver *Vídeos de partido* |
 | GET | `/api/league/table?competitionId=` | Clasificación de una liga (sin parámetro, la de la plantilla del usuario) |
 | GET | `/api/league/predictions`, `/api/league/predictions/evolution` | Previsor de resultados de una liga (campeón, ascenso, promoción, descenso y cada puesto, por simulación) y su evolución jornada a jornada. Público |
 | GET | `/api/referees/categories[/{category}]`, `/api/referees/{refereeId}`, `/api/referees/pending` | Árbitros por categoría, ficha de un árbitro con sus notas y equipos arbitrales que la cuenta tiene por puntuar |
@@ -402,7 +402,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/clubs/me/agenda?from=&to=[&teamId=]` | **Agenda del club** (solo la cuenta de club, con su licencia vigente): entrenamientos y partidos de las plantillas de todos sus equipos en la temporada que se ve, cada uno con su equipo y su plantilla; como mucho 120 días |
 | GET | `/api/licensing/plans` | Precios de las licencias (club, técnico e individuales de jugador y de entrenador), la prueba y la pasarela en uso. Público |
 | GET | `/api/licensing/status` | Licencia de la cuenta: la de los clubes de sus equipos, si puede usar sus herramientas propias (`accountLicensed`) y, jugador o entrenador, su licencia individual (`individual`, con `coveredByClub`) |
-| GET / POST / PUT | `/api/licensing/club[/checkout, /renewal, /staff-seats, /renewal/cancel, /renewal/resume]` | **Licencia del club**: contratarla, facturación mensual o anual, licencias de técnico, cancelar o reactivar la renovación |
+| GET / POST / PUT | `/api/licensing/club[/checkout, /renewal, /staff-seats, /storage-packs, /renewal/cancel, /renewal/resume]` | **Licencia del club**: contratarla, facturación mensual o anual, licencias de técnico, ampliaciones del espacio de vídeo, cancelar o reactivar la renovación |
 | GET | `/api/licensing/me` | Jugador o entrenador: su **licencia individual** (la primera vez estrena la prueba) |
 | POST | `/api/licensing/me/checkout` | Contratarla por meses o por años (409 si ya le cubre un club): devuelve la URL de la pasarela; con prueba o periodo pagado, hoy no se cobra nada |
 | POST | `/api/licensing/me/checkout/{sessionId}/confirm` | Confirmar el pago de la licencia individual (409 si aún no está pagado; repetirlo no cambia nada) |
@@ -459,8 +459,22 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
   renovación (`RenewalGraceDays`). Sin licencia vigente se pierde el acceso a lo privado (que se conserva), no a lo
   público: lo comprueban `RequireLicense(LicenseScope.Squad | Video | Player | Team)` en las rutas e `ILicenseGate`.
 - Moneda, días de prueba (30), técnicos de la prueba (2), tope de técnicos por club (30), días de los avisos de
-  caducidad (15 y 5) y los precios mensual y anual con IVA de cada partida son valores de partida de la tabla
-  `LicensingSettings` (con `LicensePrices`), que cambia el administrador; valen para las altas y renovaciones nuevas.
+  caducidad (15 y 5), el espacio de vídeo (50 GB incluidos, ampliaciones de 50 GB, tope de 40) y los precios mensual y
+  anual con IVA de cada partida son valores de partida de la tabla `LicensingSettings` (con `LicensePrices`), que cambia
+  el administrador; valen para las altas y renovaciones nuevas.
+- **Espacio de vídeo** (desde el 02-12-2026): la licencia de club incluye `IncludedStorageGb` para los vídeos de todos
+  sus equipos, también en la prueba, y se amplía por bloques de `StoragePackGb` (`LicenseItem.StoragePack`, precio
+  provisional 1,50 €/mes o 15 €/año). Las ampliaciones van como los técnicos: solo con la licencia contratada y
+  renovándose (`AccountLicense.ChangeStoragePacks`, `PUT /api/licensing/club/storage-packs`); añadir vale ya y cobra la
+  parte proporcional (`StoragePacksProrationCents`, pago `LicensePaymentKind.StoragePacks`); quitar deja
+  `NextStoragePacks` para la renovación, pero el espacio baja ya (`StoragePacksInEffect`, como `StaffLimit`) y nunca por
+  debajo de lo que ocupan los vídeos (`license.storage_too_small`). Al volver a contratar con el periodo aún pagado, las
+  ampliaciones pasan a la suscripción nueva (`StoragePacksToCarry`). GB de 10⁹ bytes, como factura R2
+  (`StorageUnits`). En Stripe, la suscripción lleva una línea más (`storage_pack`) y cada cambio a mitad de periodo deja
+  en sus metadatos `last_change` (`staff_seats` o `storage_packs`), que viaja en la factura y dice a qué apuntar el
+  cobro (sin el metadato, técnicos). Lo que ocupa se cuenta en la base (`ClubVideoSpace`): los vídeos sin borrar de
+  todos los equipos del club, de todas las temporadas, más lo declarado por las subidas abiertas sin caducar; ver
+  *Vídeos de partido*.
 - Pasarela: `Licensing:Provider`. Con `mock` (`MockPaymentGateway`, el de todos los `appsettings`, también Pilot y
   Production) se hace de Stripe sin cobrar: las sesiones de pago (`MockCheckoutSessions`) se completan en la página de
   pago con las tarjetas de prueba de Stripe, la pasarela deja en la cola los mismos avisos que mandaría Stripe y el
@@ -838,6 +852,17 @@ trozos y es reanudable**: `POST /media/squads/{id}/matches/{matchId}/video/uploa
 confirmado, así un reintento nunca corrompe el temporal) y `…/complete` publica el vídeo; `GET …/video-uploads/{uploadId}`
 dice por dónde va para reanudar y `DELETE …/video-uploads/{uploadId}` cancela la subida y borra el temporal. El
 `POST …/video` multipart de una sola vez sigue existiendo para archivos pequeños.
+
+**Espacio de vídeo del club.** R2 no tiene tope de gasto, así que lo pone la app: abrir una subida (y la subida de una
+vez) comprueba que el archivo quepa en el espacio del club (`ClubVideoSpace.EnsureRoomAsync`, 409
+`video.club_storage_full` con lo que ocupa y lo que queda; un equipo sin club, `video.club_required`) y la subida
+abierta reserva su tamaño hasta completarse, cancelarse o caducar. Cuenta lo que dice la base (`MatchVideo.SizeBytes`,
+que baja al comprimir), no el bucket: la app es la única que escribe en él. Dos subidas que se abren a la vez pueden
+pasarse un poco del espacio (no hay bloqueo entre ellas); la siguiente ya no cabe. `GET /media/squads/{id}/video-space`
+da al cuerpo técnico lo que queda antes de subir; `GET /media/clubs/me/storage` da a la cuenta del club el resumen, lo
+que ocupa cada equipo y cada vídeo y las subidas en curso; y `POST /media/clubs/me/storage/check` lo compara con el
+almacén listando solo las carpetas de los archivos del club (`IVideoStorage.ListFolderAsync`, dentro de la carpeta del
+entorno), sin devolver claves de archivos. El administrador ve en *Licencias* el espacio y lo ocupado de cada club.
 
 **Dónde se guarda**: siempre en un bucket de **Cloudflare R2** (`IVideoStorage` → `R2VideoStorage`, AWSSDK.S3,
 Apache-2.0; sección `Videos:Storage:R2` del servicio de vídeo, el único proceso que toca los archivos; desde el

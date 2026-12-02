@@ -10,14 +10,15 @@ public enum LicenseStatus
     Expired = 3,
 }
 
-// Lo que se cobra en una suscripción: la licencia de club y, aparte, cada licencia de técnico; o la licencia individual
-// de un jugador o de un entrenador sin club (los precios están en la configuración).
+// Lo que se cobra en una suscripción: la licencia de club y, aparte, cada licencia de técnico y cada ampliación del espacio
+// de vídeo; o la licencia individual de un jugador o de un entrenador sin club (los precios están en la configuración).
 public enum LicenseItem
 {
     Club = 1,
     StaffSeat = 2,
     IndividualPlayer = 3,
     IndividualCoach = 4,
+    StoragePack = 5,
 }
 
 // De quién es la licencia: de un club (cubre sus equipos, con su cuerpo técnico y sus jugadores) o de una persona, el
@@ -43,7 +44,8 @@ public static class BillingIntervals
 // Licencia de uso de una cuenta. La de club es una por club, cubre el primer equipo y todas sus filiales (los equipos que
 // tiene vinculados) y da todas las funciones al club, que hace lo mismo que su cuerpo técnico. Los técnicos con cuenta
 // van aparte: una bolsa de licencias de técnico del club, que las reparte entre sus equipos como quiera y que se amplía o
-// se reduce una vez contratada la licencia de club. Sin licencia de club vigente, el club, el cuerpo técnico y los
+// se reduce una vez contratada la licencia de club. Lo mismo el espacio de vídeo: la licencia de club (también en la prueba)
+// incluye unos GB para los vídeos de todos sus equipos y, contratada, se amplía por bloques. Sin licencia de club vigente, el club, el cuerpo técnico y los
 // jugadores de sus equipos pierden el acceso a los datos privados (que se conservan), no a los datos públicos.
 // La individual es la de un jugador o un entrenador para sus herramientas propias (su biblioteca, su planificación, su
 // seguimiento y, el entrenador, la previa de los partidos) cuando no le cubre la de un club; nunca abre los datos privados
@@ -72,9 +74,13 @@ public sealed class AccountLicense : AggregateRoot
     // Licencias de técnico contratadas: la bolsa del club para todos sus equipos (0 en la individual).
     public int StaffSeats { get; private set; }
 
-    // Cambios pedidos para la próxima renovación: facturación y reducción de técnicos.
+    // Ampliaciones del espacio de vídeo contratadas (bloques de LicensingSettings.StoragePackGb; 0 en la individual).
+    public int StoragePacks { get; private set; }
+
+    // Cambios pedidos para la próxima renovación: facturación y reducción de técnicos o de espacio.
     public BillingInterval? NextInterval { get; private set; }
     public int? NextStaffSeats { get; private set; }
+    public int? NextStoragePacks { get; private set; }
 
     // Referencias en la pasarela (cliente y suscripción de Stripe, o las simuladas).
     public string? Provider { get; private set; }
@@ -141,8 +147,9 @@ public sealed class AccountLicense : AggregateRoot
     // Día del próximo cobro de la suscripción: el siguiente al último con acceso.
     public DateOnly? RenewsOn => IsRenewing ? ValidUntil.AddDays(1) : null;
 
-    // Técnicos que entran en la próxima renovación.
+    // Técnicos y ampliaciones de espacio que entran en la próxima renovación.
     public int RenewalStaffSeats => NextStaffSeats ?? StaffSeats;
+    public int RenewalStoragePacks => NextStoragePacks ?? StoragePacks;
 
     // Técnicos que admite ahora la licencia: los de la prueba mientras no se ha contratado; después, los contratados o,
     // si hay una reducción pedida, los de la renovación, para no llegar a ella con más técnicos de los que se pagan. La
@@ -151,6 +158,19 @@ public sealed class AccountLicense : AggregateRoot
         IsIndividual ? 0
         : !IsContracted ? trialStaffSeats
         : NextStaffSeats is { } next && next < StaffSeats ? next : StaffSeats;
+
+    // Ampliaciones de espacio que valen ahora: ninguna en la prueba ni en la individual; después, las contratadas o, si hay
+    // una reducción pedida, las de la renovación (como los técnicos: no se llega a ella con más espacio del que se paga).
+    public int StoragePacksInEffect =>
+        IsIndividual || !IsContracted ? 0
+        : NextStoragePacks is { } next && next < StoragePacks ? next : StoragePacks;
+
+    // Espacio de vídeo del club: lo que incluye la licencia más las ampliaciones que valen ahora. La individual no sube vídeos.
+    public long StorageLimitBytes(int includedGb, int packGb) =>
+        IsIndividual ? 0 : (includedGb + (long)StoragePacksInEffect * packGb) * StorageUnits.BytesPerGb;
+
+    // Ampliaciones que pasan a una suscripción nueva: las ya pagadas si el periodo sigue en marcha; en la prueba, ninguna.
+    public int StoragePacksToCarry(DateOnly today) => !IsIndividual && IsContracted && IsActiveOn(today) ? StoragePacks : 0;
 
     // Hasta dónde llega un periodo nuevo que empieza al acabar lo que ya hay (o hoy, si ha caducado): pagar durante
     // la prueba o antes de que acabe el mes no quita días.
@@ -168,19 +188,23 @@ public sealed class AccountLicense : AggregateRoot
         return from.AddMonths(interval.Months());
     }
 
-    // Se ha completado el alta de la suscripción (la licencia y, en la de club, los técnicos que eligió). Lo pagado se
-    // extiende cuando la pasarela confirma el cobro (RecordPaidPeriod); si se contrata durante la prueba no se cobra nada
-    // hasta que acaba.
-    public void Subscribe(BillingInterval interval, int staffSeats, string provider, string? subscriptionRef, string? customerRef, DateTimeOffset now)
+    // Se ha completado el alta de la suscripción (la licencia y, en la de club, los técnicos que eligió y las ampliaciones
+    // de espacio que ya tenía pagadas, si vuelve a contratar con el periodo aún en marcha). Lo pagado se extiende cuando
+    // la pasarela confirma el cobro (RecordPaidPeriod); si se contrata durante la prueba no se cobra nada hasta que acaba.
+    public void Subscribe(
+        BillingInterval interval, int staffSeats, string provider, string? subscriptionRef, string? customerRef, DateTimeOffset now, int storagePacks = 0)
     {
         if (!Enum.IsDefined(interval)) throw new DomainException(ErrorCode.LicensePlanInvalid);
         EnsureStaffSeatsFit(staffSeats);
+        if (IsIndividual && storagePacks != 0) throw new DomainException(ErrorCode.LicenseStorageClubOnly);
 
         Interval = interval;
         StaffSeats = Guard.NotNegative(staffSeats, "técnicos");
+        StoragePacks = Guard.NotNegative(storagePacks, "ampliaciones de espacio");
         AutoRenew = true;
         NextInterval = null;
         NextStaffSeats = null;
+        NextStoragePacks = null;
         Provider = Guard.NotEmpty(provider, "pasarela", 40);
         SubscriptionRef = subscriptionRef ?? SubscriptionRef;
         CustomerRef = customerRef ?? CustomerRef;
@@ -200,8 +224,10 @@ public sealed class AccountLicense : AggregateRoot
     {
         if (NextInterval is { } interval) Interval = interval;
         if (NextStaffSeats is { } seats) StaffSeats = seats;
+        if (NextStoragePacks is { } packs) StoragePacks = packs;
         NextInterval = null;
         NextStaffSeats = null;
+        NextStoragePacks = null;
         RecordPaidPeriod(periodEnd, now);
     }
 
@@ -246,16 +272,46 @@ public sealed class AccountLicense : AggregateRoot
         return added;
     }
 
+    // Ampliaciones del espacio de vídeo, como los técnicos: solo con la licencia de club contratada; añadir vale ya (devuelve
+    // cuántas se añaden, para cobrar su parte proporcional) y quitar, con un periodo pagado, desde la próxima renovación.
+    public int ChangeStoragePacks(int storagePacks, DateOnly today, DateTimeOffset now)
+    {
+        if (IsIndividual) throw new DomainException(ErrorCode.LicenseStorageClubOnly);
+        if (!IsContracted) throw new DomainException(ErrorCode.LicenseStorageContractRequired);
+        if (!IsRenewing || !IsActiveOn(today)) throw new DomainException(ErrorCode.LicenseNoSubscription);
+        Guard.NotNegative(storagePacks, "ampliaciones de espacio");
+
+        var added = Math.Max(0, storagePacks - StoragePacks);
+        if (added > 0 || !HasPaidPeriod(today))
+        {
+            StoragePacks = storagePacks;
+            NextStoragePacks = null;
+        }
+        else
+        {
+            NextStoragePacks = storagePacks == StoragePacks ? null : storagePacks;
+        }
+        UpdatedAt = now;
+        return added;
+    }
+
     // Parte proporcional de los técnicos añadidos hasta el final del periodo pagado, contando hoy. Durante la prueba no
     // se cobra nada: entran en el primer cobro.
-    public int StaffSeatsProrationCents(int added, int seatPeriodPriceCents, DateOnly today)
+    public int StaffSeatsProrationCents(int added, int seatPeriodPriceCents, DateOnly today) =>
+        ProrationCents(added, seatPeriodPriceCents, today);
+
+    // Lo mismo para las ampliaciones de espacio añadidas.
+    public int StoragePacksProrationCents(int added, int packPeriodPriceCents, DateOnly today) =>
+        ProrationCents(added, packPeriodPriceCents, today);
+
+    private int ProrationCents(int added, int unitPeriodPriceCents, DateOnly today)
     {
         if (added <= 0 || !HasPaidPeriod(today) || Interval is not { } interval) return 0;
 
         var paid = PaidUntil!.Value;
         var periodDays = paid.DayNumber - paid.AddMonths(-interval.Months()).DayNumber;
         var remaining = Math.Min(paid.DayNumber - today.DayNumber + 1, periodDays);
-        return (int)Math.Round((decimal)added * seatPeriodPriceCents * remaining / periodDays, MidpointRounding.AwayFromZero);
+        return (int)Math.Round((decimal)added * unitPeriodPriceCents * remaining / periodDays, MidpointRounding.AwayFromZero);
     }
 
     // Deja de renovarse: el acceso sigue hasta el final de lo pagado (o de la prueba).
@@ -265,6 +321,7 @@ public sealed class AccountLicense : AggregateRoot
         AutoRenew = false;
         NextInterval = null;
         NextStaffSeats = null;
+        NextStoragePacks = null;
         UpdatedAt = now;
     }
 
@@ -281,6 +338,7 @@ public sealed class AccountLicense : AggregateRoot
         AutoRenew = false;
         NextInterval = null;
         NextStaffSeats = null;
+        NextStoragePacks = null;
         UpdatedAt = now;
     }
 
@@ -291,6 +349,27 @@ public sealed class AccountLicense : AggregateRoot
     }
 
     private bool HasPaidPeriod(DateOnly today) => PaidUntil is { } paid && paid >= today;
+}
+
+// Los GB del espacio de vídeo son decimales (10^9 bytes), como los factura Cloudflare R2.
+public static class StorageUnits
+{
+    public const long BytesPerGb = 1_000_000_000;
+    public const long BytesPerMb = 1_000_000;
+
+    public static long Gb(long gb) => gb * BytesPerGb;
+
+    // «4,8 GB» o «350 MB», para los mensajes.
+    public static string Text(long bytes)
+    {
+        var es = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+        if (bytes >= BytesPerGb)
+        {
+            var gb = (decimal)bytes / BytesPerGb;
+            return (gb >= 100 ? gb.ToString("0", es) : gb.ToString("0.#", es)) + " GB";
+        }
+        return Math.Max(0, (long)Math.Ceiling((decimal)bytes / BytesPerMb)).ToString("0", es) + " MB";
+    }
 }
 
 public enum PaymentStatus
@@ -311,6 +390,8 @@ public enum LicensePaymentKind
     Renewal = 2,
     // Técnicos añadidos a mitad de periodo: su parte proporcional hasta la renovación.
     StaffSeats = 3,
+    // Espacio de vídeo ampliado a mitad de periodo: igual.
+    StoragePacks = 4,
 }
 
 // Pago de una licencia a través de la pasarela: el alta de una suscripción (sesión de Checkout), cada renovación
@@ -320,8 +401,9 @@ public sealed class LicensePayment : AggregateRoot
     public Guid LicenseId { get; private set; }
     public LicensePaymentKind Kind { get; private set; }
     public BillingInterval Interval { get; private set; }
-    // Licencias de técnico de la suscripción con este pago (0 en la individual).
+    // Licencias de técnico y ampliaciones de espacio de la suscripción con este pago (0 en la individual).
     public int StaffSeats { get; private set; }
+    public int StoragePacks { get; private set; }
     public int Months { get; private set; }
     // Lo que se cobra en este pago (0 si se contrata durante la prueba: el primer cobro llega al acabarla).
     public int AmountCents { get; private set; }
@@ -338,11 +420,12 @@ public sealed class LicensePayment : AggregateRoot
 
     public static LicensePayment Begin(
         AccountLicense license, LicensePaymentKind kind, BillingInterval interval, int staffSeats, int amountCents, int periodPriceCents,
-        string currency, string provider, string sessionId, DateTimeOffset now)
+        string currency, string provider, string sessionId, DateTimeOffset now, int storagePacks = 0)
     {
         if (!Enum.IsDefined(interval)) throw new DomainException(ErrorCode.LicensePlanInvalid);
         Guard.NotNegative(staffSeats, "técnicos");
         license.EnsureStaffSeatsFit(staffSeats);
+        if (license.IsIndividual && storagePacks != 0) throw new DomainException(ErrorCode.LicenseStorageClubOnly);
         Guard.NotNegative(amountCents, "importe");
         Guard.NotNegative(periodPriceCents, "precio");
         return new LicensePayment
@@ -352,6 +435,7 @@ public sealed class LicensePayment : AggregateRoot
             Kind = kind,
             Interval = interval,
             StaffSeats = staffSeats,
+            StoragePacks = Guard.NotNegative(storagePacks, "ampliaciones de espacio"),
             Months = interval.Months(),
             AmountCents = amountCents,
             PeriodPriceCents = periodPriceCents,

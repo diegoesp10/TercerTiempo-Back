@@ -249,7 +249,19 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
 
     public int CleanWork() => VideoWorkFolder.Clean(WorkRoot);
 
-    public async IAsyncEnumerable<StoredVideoObject> ListAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    public IAsyncEnumerable<StoredVideoObject> ListAsync(CancellationToken cancellationToken) =>
+        ListUnderAsync(_prefix.Length == 0 ? null : _prefix, cancellationToken);
+
+    // Solo dentro de la carpeta del entorno: una carpeta de fuera no se lista.
+    public IAsyncEnumerable<StoredVideoObject> ListFolderAsync(string folder, CancellationToken cancellationToken)
+    {
+        var prefix = folder.TrimEnd('/') + "/";
+        if (!VideoKeys.IsSafe(prefix.TrimEnd('/')) || !prefix.StartsWith(_prefix, StringComparison.Ordinal))
+            throw new InvalidOperationException("Carpeta de almacenamiento no válida.");
+        return ListUnderAsync(prefix, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<StoredVideoObject> ListUnderAsync(string? prefix, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         string? token = null;
         do
@@ -257,7 +269,7 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
             var page = await _client.ListObjectsV2Async(new ListObjectsV2Request
             {
                 BucketName = Bucket,
-                Prefix = _prefix.Length == 0 ? null : _prefix,
+                Prefix = prefix,
                 ContinuationToken = token,
             }, cancellationToken);
             foreach (var item in page.S3Objects ?? [])

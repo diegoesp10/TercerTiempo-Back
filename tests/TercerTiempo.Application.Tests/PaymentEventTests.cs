@@ -88,6 +88,38 @@ public class PaymentEventTests
         Assert.Equal((LicensePaymentKind.StaffSeats, 83, 3, PaymentStatus.Paid), (payment.Kind, payment.AmountCents, payment.StaffSeats, payment.Status));
     }
 
+    [Fact]
+    public async Task Storage_added_mid_period_records_its_own_charge()
+    {
+        var store = new Store();
+        var license = store.Subscribed();
+        var paidUntil = license.PaidUntil;
+        license.ChangeStoragePacks(2, Today, Now);
+
+        var outcome = await Handler(store).Handle(new ApplyLicenseEventCommand(
+            new InvoicePaidEvent("in_storage", "sub_1", license.Id, "subscription_update", 60, "EUR", paidUntil!.Value, SubscriptionChanges.StoragePacks)), default);
+
+        Assert.True(outcome.Applied);
+        Assert.Contains("Espacio de vídeo ampliado (2 ampliaciones de espacio en total)", outcome.Summary);
+        Assert.Equal(paidUntil, license.PaidUntil);
+        var payment = Assert.Single(store.Payments);
+        Assert.Equal((LicensePaymentKind.StoragePacks, 60, 2, PaymentStatus.Paid), (payment.Kind, payment.AmountCents, payment.StoragePacks, payment.Status));
+    }
+
+    [Fact]
+    public async Task A_refused_storage_charge_is_recorded_as_storage()
+    {
+        var store = new Store();
+        var license = store.Subscribed();
+        license.ChangeStoragePacks(1, Today, Now);
+
+        await Handler(store).Handle(new ApplyLicenseEventCommand(
+            new InvoicePaymentFailedEvent("in_storage", "sub_1", license.Id, 30, "EUR", 1, null, "Tarjeta rechazada", "subscription_update", SubscriptionChanges.StoragePacks)), default);
+
+        var payment = Assert.Single(store.Payments);
+        Assert.Equal((LicensePaymentKind.StoragePacks, PaymentStatus.Failed, 1), (payment.Kind, payment.Status, payment.StoragePacks));
+    }
+
     private static ApplyLicenseEventHandler Handler(Store store) => new(
         store.Proxy(),
         new MockGateway(),
@@ -133,8 +165,9 @@ public class PaymentEventTests
         public Task<CheckoutResult> GetCheckoutAsync(string sessionId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task CancelRenewalAsync(string subscriptionRef, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task ResumeRenewalAsync(string subscriptionRef, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ChangeRenewalAsync(string subscriptionRef, LicenseItem item, BillingInterval interval, int staffSeats, int storagePacks, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task ChangeStaffSeatsAsync(StaffSeatsChange change, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ChangeStoragePacksAsync(StoragePacksChange change, CancellationToken cancellationToken) => Task.CompletedTask;
         public ReceivedWebhook ReadWebhook(string payload, string? signature) => throw new NotSupportedException();
     }
 

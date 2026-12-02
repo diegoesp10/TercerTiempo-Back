@@ -177,17 +177,17 @@ internal static class AdminEndpoints
         group.MapGet("/licenses", (IAdminRepository admin, CancellationToken ct) => admin.GetLicensesAsync(ct))
             .WithName("GetLicensesOverview")
             .WithSummary("Licencias y cobros de todos los clubes")
-            .WithDescription("Cada licencia con su estado de cobro (trial, trial-plan, active, grace, unpaid, cancelled, trial-ended), si da acceso, los técnicos contratados, la próxima renovación y su importe, lo que debe y desde cuándo, y lo cobrado; un resumen (en prueba, al día, en gracia, impagadas, lo que se debe, lo cobrado y el ingreso mensual recurrente) y los últimos pagos. Solo administradores.");
+            .WithDescription("Cada licencia con su estado de cobro (trial, trial-plan, active, grace, unpaid, cancelled, trial-ended), si da acceso, los técnicos y las ampliaciones del espacio de vídeo contratados, el espacio del club y lo que ocupan sus vídeos, la próxima renovación y su importe, lo que debe y desde cuándo, y lo cobrado; un resumen (en prueba, al día, en gracia, impagadas, lo que se debe, lo cobrado y el ingreso mensual recurrente) y los últimos pagos. Solo administradores.");
 
         group.MapGet("/licensing-settings", (IAdminRepository admin, CancellationToken ct) => admin.GetLicensingSettingsAsync(ct))
             .WithName("GetLicensingSettings")
             .WithSummary("Precios y prueba de las licencias")
-            .WithDescription("Moneda, días de prueba, técnicos de la prueba, tope de licencias de técnico por club y los precios mensual y anual en céntimos con IVA (con sus ids de precio de Stripe) de la licencia de club (Club) y de cada licencia de técnico (StaffSeat). provider es la pasarela del entorno (configuración, no editable aquí). Solo administradores.");
+            .WithDescription("Moneda, días de prueba, técnicos de la prueba, tope de licencias de técnico por club, espacio de vídeo (GB que incluye la licencia de club, GB de cada ampliación y ampliaciones por club como mucho) y los precios mensual y anual en céntimos con IVA (con sus ids de precio de Stripe) de la licencia de club (Club), de cada licencia de técnico (StaffSeat), de cada ampliación del espacio (StoragePack) y de las individuales (IndividualPlayer, IndividualCoach). provider es la pasarela del entorno (configuración, no editable aquí). Solo administradores.");
 
         group.MapPut("/licensing-settings", (UpdateLicensingSettingsCommand command, IAdminRepository admin, CancellationToken ct) => admin.UpdateLicensingSettingsAsync(command, ct))
             .WithName("UpdateLicensingSettings")
             .WithSummary("Cambiar precios y prueba de las licencias")
-            .WithDescription("Sustituye la moneda, la prueba (días y técnicos), el tope de técnicos por club y los dos precios (Club y StaffSeat). Vale para las altas, pruebas y renovaciones nuevas: las suscripciones ya creadas en Stripe siguen cobrando su precio hasta que se cambie su renovación (con la pasarela simulada, la próxima renovación ya cobra el precio nuevo). Los ids de Stripe empiezan por price_. Solo administradores.")
+            .WithDescription("Sustituye la moneda, la prueba (días y técnicos), el tope de técnicos por club, el espacio de vídeo (incluido, tamaño de cada ampliación y tope) y todos los precios (Club, StaffSeat, StoragePack, IndividualPlayer e IndividualCoach). Vale para las altas, pruebas y renovaciones nuevas: las suscripciones ya creadas en Stripe siguen cobrando su precio hasta que se cambie su renovación (con la pasarela simulada, la próxima renovación ya cobra el precio nuevo). Los ids de Stripe empiezan por price_. Solo administradores.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 

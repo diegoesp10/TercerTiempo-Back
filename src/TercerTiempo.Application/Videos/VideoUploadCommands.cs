@@ -5,6 +5,7 @@ using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Application.Licensing;
 using TercerTiempo.Domain.Coaches;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Common;
@@ -165,6 +166,8 @@ internal sealed class BeginVideoUploadHandler(
     IMatchVideoStore videos,
     IVideoUploadStore uploads,
     IVideoStorage storage,
+    ILicenseGate gate,
+    ClubVideoSpace space,
     IOptions<VideoOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<BeginVideoUploadCommand, VideoUploadDto>
@@ -176,6 +179,8 @@ internal sealed class BeginVideoUploadHandler(
         var match = await VideoUploads.MatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, command.Part, videos, cancellationToken);
         await VideoUploads.PurgeExpiredAsync(uploader.CoachId, uploader.ClubId, uploads, storage, clock, cancellationToken);
+        // El vídeo entero tiene que caber en el espacio del club; desde ahora su tamaño queda reservado.
+        await ClubVideoSpaceGuard.EnsureRoomAsync(squad, command.SizeBytes, clubs, gate, space, cancellationToken);
 
         var settings = options.Value;
 

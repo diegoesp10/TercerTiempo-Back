@@ -125,7 +125,7 @@ public class StripeLicenseGatewayTests
     {
         var stripe = new StripeStub(request => request.Method == HttpMethod.Get ? Subscription(withSeats: false) : """{"id":"sub_1"}""");
 
-        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.IndividualPlayer, BillingInterval.Yearly, 0, default);
+        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.IndividualPlayer, BillingInterval.Yearly, 0, 0, default);
 
         Assert.Equal(2, stripe.Requests.Count);
         var update = stripe.Requests.Last().Form;
@@ -154,7 +154,7 @@ public class StripeLicenseGatewayTests
             : request.RequestUri!.AbsolutePath.EndsWith("/products") ? """{"id":"prod_new"}"""
             : """{"id":"sub_1"}""");
 
-        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.Club, BillingInterval.Yearly, 2, default);
+        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.Club, BillingInterval.Yearly, 2, 0, default);
 
         Assert.Equal(("staff_seat", "Tercer Tiempo · Licencia de técnico"), (stripe.Requests[1].Form["metadata[item]"], stripe.Requests[1].Form["name"]));
         var update = stripe.Requests.Last().Form;
@@ -165,18 +165,83 @@ public class StripeLicenseGatewayTests
         Assert.DoesNotContain("items[1][id]", update.Keys);
     }
 
+    [Fact]
+    public async Task Adding_storage_mid_period_creates_its_line_charges_at_once_and_marks_the_change()
+    {
+        var stripe = new StripeStub(request =>
+            request.Method == HttpMethod.Get ? Subscription(withSeats: true)
+            : request.RequestUri!.AbsolutePath.EndsWith("/products") ? """{"id":"prod_storage"}"""
+            : """{"id":"sub_1"}""");
+
+        await Gateway(stripe).ChangeStoragePacksAsync(new StoragePacksChange(Guid.NewGuid(), "sub_1", 2, 60, new DateOnly(2026, 11, 20)), default);
+
+        Assert.Equal(("storage_pack", "Tercer Tiempo · Ampliación del espacio de vídeo"), (stripe.Requests[1].Form["metadata[item]"], stripe.Requests[1].Form["name"]));
+        var update = stripe.Requests.Last().Form;
+        Assert.Equal(("always_invoice", "storage_packs"), (update["proration_behavior"], update["metadata[last_change]"]));
+        Assert.Equal(("2", "prod_storage", "150"), (update["items[0][quantity]"], update["items[0][price_data][product]"], update["items[0][price_data][unit_amount]"]));
+        Assert.DoesNotContain("items[0][id]", update.Keys);
+    }
+
+    [Fact]
+    public async Task Coach_changes_are_marked_too_so_their_invoice_is_not_taken_for_storage()
+    {
+        var stripe = new StripeStub(request => request.Method == HttpMethod.Get ? Subscription(withSeats: true) : """{"id":"sub_1"}""");
+
+        await Gateway(stripe).ChangeStaffSeatsAsync(new StaffSeatsChange(Guid.NewGuid(), "sub_1", 2, 0, new DateOnly(2026, 11, 20)), default);
+
+        Assert.Equal(("none", "staff_seats"), (stripe.Requests.Last().Form["proration_behavior"], stripe.Requests.Last().Form["metadata[last_change]"]));
+    }
+
+    [Fact]
+    public async Task The_renewal_keeps_coaches_and_storage_on_consecutive_lines()
+    {
+        var stripe = new StripeStub(request =>
+            request.Method == HttpMethod.Get ? Subscription(withSeats: false, withStorage: true)
+            : """{"id":"sub_1"}""");
+
+        await Gateway(stripe).ChangeRenewalAsync("sub_1", LicenseItem.Club, BillingInterval.Monthly, 0, 3, default);
+
+        var update = stripe.Requests.Last().Form;
+        Assert.Equal(("si_storage", "3", "150"), (update["items[1][id]"], update["items[1][quantity]"], update["items[1][price_data][unit_amount]"]));
+        Assert.DoesNotContain("items[2][id]", update.Keys);
+    }
+
+    [Fact]
+    public async Task Contracting_again_carries_the_paid_storage_as_its_own_line()
+    {
+        var stripe = new StripeStub(_ => """{"id":"cs_3","url":"https://checkout.stripe.test/cs_3"}""");
+
+        await Gateway(stripe).BeginCheckoutAsync(
+            new CheckoutRequest(Guid.NewGuid(), LicenseHolder.Club, Guid.NewGuid(), "CD Vallobín", LicenseItem.Club, BillingInterval.Monthly, 0, 990, 250, "EUR", null, null, 2, 150), default);
+
+        var form = Assert.Single(stripe.Requests).Form;
+        Assert.Equal(("2", "150", "storage_pack"), (form["line_items[1][quantity]"], form["line_items[1][price_data][unit_amount]"], form["line_items[1][price_data][product_data][metadata][item]"]));
+    }
+
+    [Fact]
+    public void A_mid_period_invoice_says_what_was_changed()
+    {
+        var licenseId = Guid.NewGuid();
+        var payload = StripeEvents.InvoicePaid("evt_1", "in_1", "sub_1", licenseId, "subscription_update", 60, "EUR", new DateOnly(2026, 12, 20), Now, SubscriptionChanges.StoragePacks);
+
+        var paid = Assert.IsType<InvoicePaidEvent>(Gateway().ParseWebhook(payload, Header(payload, Now)));
+
+        Assert.Equal(("subscription_update", SubscriptionChanges.StoragePacks), (paid.BillingReason, paid.Change));
+    }
+
     private static StripeLicensePaymentGateway Gateway(StripeStub stripe) => new(
         new HttpClient(stripe) { BaseAddress = new Uri("https://api.stripe.test/") },
         Options.Create(new LicensingOptions { Stripe = new StripeOptions { SecretKey = "sk_test", WebhookSecret = Secret } }),
         new FixedCatalog(),
         new FixedClock(Now));
 
-    // Suscripción con la línea de club y, si se pide, la de técnicos (con la marca «item» en sus productos).
-    private static string Subscription(bool withSeats)
+    // Suscripción con la línea de club y, si se pide, la de técnicos y la de espacio (con la marca «item» en sus productos).
+    private static string Subscription(bool withSeats, bool withStorage = false)
     {
         const string club = """{"id":"si_club","quantity":1,"price":{"id":"price_c","recurring":{"interval":"month"},"product":{"id":"prod_club","metadata":{"item":"club"}}}}""";
         const string seats = """{"id":"si_seat","quantity":1,"price":{"id":"price_s","recurring":{"interval":"month"},"product":{"id":"prod_seat","metadata":{"item":"staff_seat"}}}}""";
-        return """{"id":"sub_1","items":{"data":[""" + club + (withSeats ? "," + seats : "") + "]}}";
+        const string storage = """{"id":"si_storage","quantity":1,"price":{"id":"price_st","recurring":{"interval":"month"},"product":{"id":"prod_st","metadata":{"item":"storage_pack"}}}}""";
+        return """{"id":"sub_1","items":{"data":[""" + club + (withSeats ? "," + seats : "") + (withStorage ? "," + storage : "") + "]}}";
     }
 
     private sealed class StripeStub(Func<HttpRequestMessage, string> respond) : HttpMessageHandler
