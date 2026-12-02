@@ -360,7 +360,6 @@ public static class ErrorCatalog
         (ErrorCode.VideoLocked, "Este vídeo es privado: pide acceso al club o canjea un pase de este partido."),
         (ErrorCode.VideoNotAllowed, "Solo el club, el cuerpo técnico y los jugadores de la plantilla, y quien tenga un pase de este partido, pueden ver este vídeo."),
         (ErrorCode.VideoDownloadDenied, "Tu acceso a este vídeo no incluye la descarga del archivo."),
-        (ErrorCode.VideoStorageFull, "No queda espacio para guardar un vídeo de {0}: avisa al administrador."),
         (ErrorCode.VideoNotPending, "Este vídeo no está en cola para comprimir."),
         (ErrorCode.VideoNotProcessing, "Este vídeo no se está comprimiendo."),
         (ErrorCode.VideoViewTooSoon, "Para contar como visualización hay que reproducir el vídeo unos segundos."),

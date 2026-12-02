@@ -53,12 +53,12 @@ try {
     $volume = if (Test-Path -LiteralPath $envFile) { Get-DataVolume $envFile } else { $null }
     $dockerAnalyses = $null
     if ($volume) {
-        # Docker Desktop expone sus volúmenes a Windows por aquí; con la app en este equipo, el analizador deja cada análisis
-        # junto a los vídeos, en videos\analysis\<vídeo>.
+        # Docker Desktop expone sus volúmenes a Windows por aquí: los análisis de antes del 02-12-2026, cuando el trabajador
+        # dejaba la salida junto a los vídeos (videos\analysis\<vídeo>), si quedan.
         $dockerAnalyses = "\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$volume\_data\videos\analysis"
         if (Test-Path -LiteralPath $dockerAnalyses) { $folders.Add($dockerAnalyses) }
     }
-    # Si el trabajador baja los vídeos por la API (la app en otro equipo, o Start-Analyzer.ps1 -Download), en su carpeta.
+    # Ahora el trabajador siempre baja los vídeos de R2 por la app y deja la salida en su carpeta.
     $workerAnalyses = Join-Path $env:LOCALAPPDATA "TercerTiempo\analizador\$Environment\analisis"
     if (Test-Path -LiteralPath $workerAnalyses) { $folders.Add($workerAnalyses) }
     if ($folders.Count -eq 0) {

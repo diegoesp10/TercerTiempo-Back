@@ -478,8 +478,7 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta de salida>/<id d
 - Con `--exigir-gpu`, sin CUDA sale con el código 3 y la app deja el análisis como fallido con el motivo.
 - Configuración del trabajador en `AnalysisWorker:*` (`src/TercerTiempo.AnalysisWorker/appsettings.{Entorno}.json`):
   `Server` y `Key` (la dirección de la app y su clave), `UvPath`, `Directory` (esta carpeta), `WorkDirectory` (su
-  carpeta), `SharedVideosDirectory` (la de los vídeos si la app está en el mismo equipo), `Segment` para probar con un
-  tramo, `Camera`, `RequireGpu`, `TimeoutMinutes` (480, sin contar las pausas), `InactivityMinutes` (15 sin ninguna
+  carpeta: `descargas\` y `analisis\`), `Segment` para probar con un tramo, `Camera`, `RequireGpu`, `TimeoutMinutes` (480, sin contar las pausas), `InactivityMinutes` (15 sin ninguna
   línea del analizador: se da por colgado y se mata con su árbol) y `PollSeconds`. En el servicio de vídeo,
   `Analysis:*`: `Enabled` (se admiten análisis: la API deja pedirlos y el compresor encola cada vídeo; sí en
   Development y FakeDatos, en Pilot y Production según su `.env`), `MaxAttempts`, `LeaseMinutes`, `DownloadLinkMinutes`
@@ -488,9 +487,10 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta de salida>/<id d
 - En Docker el servicio de vídeo encola y reparte pero no analiza (la imagen no lleva Python ni GPU). Analiza el
   trabajador, que arranca `Start-Analyzer.ps1` en el equipo con la GPU; `Start-Docker.ps1` lo lanza solo en Development
   y FakeDatos si el equipo tiene GPU y `uv`. Antes de arrancar comprueba `uv`, hace `uv sync --frozen`, mira que torch
-  vea CUDA, que estén los tres `.pth` y, si lee del volumen, que se pueda escribir en él (`-Environment
-  FakeDatos|Development|Pilot|Production`, `-Server` con la dirección de la app, `-Download` para bajar el vídeo aunque
-  la app corra en este equipo, `-Segment` para un tramo, `-VideosDirectory` si los vídeos están en otro sitio). En Pilot
+  vea CUDA y que estén los tres `.pth` (`-Environment FakeDatos|Development|Pilot|Production`, `-Server` con la
+  dirección de la app, `-Segment` para un tramo). Los vídeos están siempre en Cloudflare R2: el trabajador baja cada uno
+  por la app (que responde con un enlace firmado del bucket) a su carpeta, también con la app en el mismo equipo; desde
+  el 02-12-2026 ya no lee el volumen de Docker. En Pilot
   y Production entra con la clave que crea `New-AnalyzerKey.ps1` (ver
   [El trabajador en otro equipo](../../README.md#el-trabajador-en-otro-equipo)).
 

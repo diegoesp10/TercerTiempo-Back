@@ -19,6 +19,7 @@ builder.Services
     .AddApplication()
     .AddRepositoryLayer()
     .AddInfrastructureCore(builder.Configuration)
+    .AddVideoStorageCheck()
     .AddWebHost(builder.Configuration)
     .AddAnalyzerAuthentication()
     .AddOpenApiDocs(builder.Configuration, MediaDocs.Info);

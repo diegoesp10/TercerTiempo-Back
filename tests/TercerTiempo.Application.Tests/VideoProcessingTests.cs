@@ -377,7 +377,6 @@ public class VideoProcessorTests
         public Task<long> AppendUploadAsync(string uploadKey, int chunkIndex, Stream chunk, long offset, long length, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<string> CommitUploadAsync(string uploadKey, long expectedBytes, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task DiscardUploadAsync(string uploadKey, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<long?> AvailableBytesAsync(CancellationToken cancellationToken) => Task.FromResult<long?>(null);
         public Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
 
         public Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken) =>

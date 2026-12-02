@@ -1,15 +1,13 @@
 ﻿# Arranca el trabajador de análisis (TercerTiempo.AnalysisWorker) en este equipo, con su GPU y TercerTiempo.Analisis: pide
-# trabajo a la app por HTTPS con su propia clave (/media/analyzer), baja cada vídeo (o lo lee del volumen de Docker si la
-# app corre en este mismo equipo), lanza el analizador y devuelve la propuesta. Nunca toca la base ni el disco del
+# trabajo a la app por HTTPS con su propia clave (/media/analyzer), baja cada vídeo (el servicio de vídeo lo manda a un
+# enlace firmado de Cloudflare R2), lanza el analizador y devuelve la propuesta. Nunca toca la base ni el disco del
 # servidor. Mientras corre late cada medio minuto: si no hay ningún trabajador conectado, el acta interna lo avisa.
 #   -Environment FakeDatos   (por defecto), Development, Pilot o Production: el entorno de la app.
 #   -Server <dirección>      la de la app (https://...). Sin ella, TT_PUBLIC_URL del .env del entorno en este equipo; si
 #                            tampoco está, en Development y FakeDatos la de Docker en este equipo (http://127.0.0.1:8180)
 #                            y en Pilot y Production hay que darla.
-#   -Download                baja siempre el vídeo por HTTPS aunque la app corra en este equipo (el camino de un equipo
-#                            aparte, para probarlo).
-#   -VideosDirectory         la carpeta de los vídeos de la app si no es la del volumen de Docker (solo con la app en
-#                            este equipo).
+#   -Download, -VideosDirectory  ya no hacen nada (los vídeos están en R2 y siempre se bajan); se aceptan para no
+#                            romper a quien los pase.
 #   -Segment 20:00-25:00     analiza solo ese tramo de cada vídeo (para probar sin esperar el partido entero).
 #   -Background              lo lanza Start-Docker.ps1 en una ventana minimizada: si algo falla, la ventana espera a que
 #                            se lea el mensaje.
@@ -73,21 +71,6 @@ function Find-Uv {
     return $null
 }
 
-# La carpeta de los vídeos de la app en este equipo, si se puede leer y escribir (el analizador deja su salida en analysis\).
-function Test-SharedVideos([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return "no se encuentra $Path" }
-    $outputFolder = Join-Path $Path 'analysis'
-    try {
-        New-Item -ItemType Directory -Force -Path $outputFolder | Out-Null
-        $probe = Join-Path $outputFolder ".escritura-$PID"
-        Set-Content -LiteralPath $probe -Value 'ok' -Encoding ascii
-        Remove-Item -LiteralPath $probe -Force
-        return $null
-    } catch {
-        return "no se puede escribir en $outputFolder ($($_.Exception.Message))"
-    }
-}
-
 $mutex = $null
 try {
     # Solo un trabajador por entorno: Start-Docker.ps1 mira este mismo nombre antes de lanzar otro.
@@ -100,6 +83,7 @@ try {
         return
     }
     if ($Database -or $Port) { Write-Host 'El trabajador de análisis ya no usa -Database ni -Port: habla con la app por HTTPS.' -ForegroundColor DarkGray }
+    if ($Download -or $VideosDirectory) { Write-Host 'El trabajador de análisis ya no usa -Download ni -VideosDirectory: los vídeos están en R2 y siempre se bajan.' -ForegroundColor DarkGray }
 
     $local = $Environment -in 'Development', 'FakeDatos'
     $envFile = Join-Path $PSScriptRoot ".env.$($Environment.ToLowerInvariant())"
@@ -125,22 +109,6 @@ try {
             $env:AnalysisWorker__Key = (New-Object System.Net.NetworkCredential('', $secure)).Password
         } catch {
             throw "No se puede abrir la clave guardada en $keyFile (solo la abre el usuario de Windows que la creó, en este equipo): vuelve a crearla con .\New-AnalyzerKey.ps1 -Environment $Environment -Force."
-        }
-    }
-
-    # Con la app en este mismo equipo, el vídeo se lee de su carpeta sin bajarlo (salvo con -Download).
-    $shared = $null
-    if (-not $Download) {
-        if ($VideosDirectory) {
-            $problem = Test-SharedVideos $VideosDirectory
-            if ($problem) { throw "La carpeta de vídeos indicada no vale: $problem." }
-            $shared = $VideosDirectory
-        } elseif ($Environment -ne 'Production' -and $settings['TT_DATA_VOLUME']) {
-            # Docker Desktop expone sus volúmenes a Windows por aquí (una sola distribución docker-desktop desde la 4.30).
-            $volume = "\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$($settings['TT_DATA_VOLUME'])\_data\videos"
-            $problem = Test-SharedVideos $volume
-            if ($problem) { Write-Warning "Los vídeos de $Environment no se pueden leer de Docker ($problem): se bajan por la API." }
-            else { $shared = $volume }
         }
     }
 
@@ -178,13 +146,12 @@ try {
     $env:DOTNET_ENVIRONMENT = $Environment
     $env:AnalysisWorker__Directory = $analyzer
     $env:AnalysisWorker__UvPath = $uv
-    # En Windows PowerShell, dejar vacía una variable de entorno la quita: sin carpeta compartida, siempre por HTTPS.
-    $env:AnalysisWorker__SharedVideosDirectory = if ($shared) { $shared } else { '' }
+    # La carpeta compartida de antes ya no existe: que no quede de una sesión anterior de esta consola.
+    Remove-Item Env:AnalysisWorker__SharedVideosDirectory -ErrorAction SilentlyContinue
     if ($Segment) { $env:AnalysisWorker__Segment = $Segment } else { Remove-Item Env:AnalysisWorker__Segment -ErrorAction SilentlyContinue }
 
     $where = if ($Server) { $Server } else { 'la app de este equipo' }
-    $how = if ($shared) { "lee los vídeos de $shared" } else { 'baja los vídeos por la API' }
-    Write-Host "Trabajador de análisis ($Environment) contra ${where}: $how$(if ($Segment) { ", solo el tramo $Segment" })" -ForegroundColor Cyan
+    Write-Host "Trabajador de análisis ($Environment) contra ${where}: baja los vídeos de R2 por la app$(if ($Segment) { ", solo el tramo $Segment" })" -ForegroundColor Cyan
     Write-Host "Atiende la cola de análisis de la app; Ctrl+C para parar. Registro: $logFile" -ForegroundColor Cyan
     $ErrorActionPreference = 'Continue'
     dotnet run --project src\TercerTiempo.AnalysisWorker --no-launch-profile

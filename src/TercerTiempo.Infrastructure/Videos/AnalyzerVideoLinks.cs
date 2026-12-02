@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Abstractions.Videos;
 using TercerTiempo.Infrastructure.Identity;
@@ -37,23 +36,4 @@ internal sealed class AnalyzerVideoLinks : IAnalyzerVideoLinks
 
     private string Sign(Guid videoId, long expires) =>
         Convert.ToHexStringLower(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{videoId:N}.{expires}"))));
-}
-
-// La carpeta del analizador en el disco del servidor (analysis/<vídeo> junto a los vídeos): solo existe si el trabajador de
-// análisis escribe en el mismo volumen (FakeDatos, Development) o si es de cuando el servicio de vídeo analizaba él mismo.
-internal sealed class VideoAnalysisOutputs(IOptions<VideoOptions> options, ILogger<VideoAnalysisOutputs> logger) : IVideoAnalysisOutputs
-{
-    public Task DeleteAsync(Guid videoId, CancellationToken cancellationToken)
-    {
-        var folder = Path.Combine(Path.GetFullPath(options.Value.Directory), "analysis", videoId.ToString("N"));
-        try
-        {
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.LogWarning(ex, "No se pudo borrar la carpeta del análisis del vídeo {Video}", videoId);
-        }
-        return Task.CompletedTask;
-    }
 }

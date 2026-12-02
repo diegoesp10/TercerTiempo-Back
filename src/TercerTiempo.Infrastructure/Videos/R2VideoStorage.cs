@@ -13,9 +13,10 @@ using TercerTiempo.Application.Abstractions.Videos;
 
 namespace TercerTiempo.Infrastructure.Videos;
 
-// Los vídeos en un bucket de Cloudflare R2 por su API compatible con S3. La subida por trozos es una subida por partes de
+// Los vídeos, en un bucket de Cloudflare R2 por su API compatible con S3. La subida por trozos es una subida por partes de
 // R2 (cada trozo, una parte), el navegador ve y descarga el archivo con un enlace firmado directamente desde R2, y la
-// compresión se baja el original a la carpeta de trabajo y sube el resultado.
+// compresión se baja el original a la carpeta de trabajo y sube el resultado. Todo va dentro de la carpeta del entorno
+// (Videos:Storage:R2:Prefix): una clave de fuera no se lee, ni se lista, ni se borra.
 internal sealed class R2VideoStorage : IVideoStorage, IDisposable
 {
     private readonly R2StorageOptions _r2;
@@ -24,6 +25,7 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
     private readonly AmazonS3Client _client;
     private readonly AmazonS3Client _signer;
     private readonly bool _https;
+    private readonly string _prefix;
 
     public R2VideoStorage(IOptions<VideoStorageOptions> storage, IOptions<VideoOptions> videos, ILogger<R2VideoStorage> logger)
     {
@@ -33,6 +35,7 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
         var credentials = new BasicAWSCredentials(_r2.AccessKeyId.Trim(), _r2.SecretAccessKey.Trim());
         var endpoint = _r2.Endpoint();
         _https = endpoint.Scheme == Uri.UriSchemeHttps;
+        _prefix = _r2.KeyPrefix() ?? "";
         _client = new AmazonS3Client(credentials, Config(endpoint));
         // Firmar no hace ninguna petición: con otra dirección para el navegador (solo en pruebas) basta otro cliente.
         _signer = new AmazonS3Client(credentials, Config(_r2.PublicEndpoint()));
@@ -40,11 +43,11 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
 
     private string Bucket => _r2.Bucket.Trim();
 
-    public VideoStorageInfo Info => new(VideoStorageOptions.R2Provider, Bucket, DirectLinks: true);
+    public VideoStorageInfo Info => new(VideoStorageOptions.R2Provider, _prefix.Length == 0 ? Bucket : $"{Bucket}/{_prefix.TrimEnd('/')}", DirectLinks: true);
 
     public async Task<string> SaveAsync(Stream content, long length, VideoObjectName name, string contentType, CancellationToken cancellationToken)
     {
-        var key = VideoKeys.New(name);
+        var key = NewKey(name);
         using var transfer = new TransferUtility(_client);
         await transfer.UploadAsync(new TransferUtilityUploadRequest
         {
@@ -78,7 +81,7 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
     // La clave de la subida es «clave final|id de la subida por partes de R2».
     public async Task<string> BeginUploadAsync(VideoObjectName name, string contentType, CancellationToken cancellationToken)
     {
-        var key = VideoKeys.New(name);
+        var key = NewKey(name);
         var response = await _client.InitiateMultipartUploadAsync(new InitiateMultipartUploadRequest
         {
             BucketName = Bucket,
@@ -172,8 +175,6 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
         }
     }
 
-    public Task<long?> AvailableBytesAsync(CancellationToken cancellationToken) => Task.FromResult<long?>(null);
-
     public async Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken)
     {
         // R2 no admite enlaces de más de 7 días.
@@ -225,7 +226,7 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
     public async Task<string> PublishAsync(string workFile, VideoObjectName name, string contentType, CancellationToken cancellationToken)
     {
         // Subido o no, el archivo de trabajo sobra: si falla, el vídeo vuelve a comprimirse en el siguiente intento.
-        var key = VideoKeys.New(name);
+        var key = NewKey(name);
         try
         {
             using var transfer = new TransferUtility(_client);
@@ -253,7 +254,12 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
         string? token = null;
         do
         {
-            var page = await _client.ListObjectsV2Async(new ListObjectsV2Request { BucketName = Bucket, ContinuationToken = token }, cancellationToken);
+            var page = await _client.ListObjectsV2Async(new ListObjectsV2Request
+            {
+                BucketName = Bucket,
+                Prefix = _prefix.Length == 0 ? null : _prefix,
+                ContinuationToken = token,
+            }, cancellationToken);
             foreach (var item in page.S3Objects ?? [])
                 yield return new StoredVideoObject(item.Key, item.Size ?? 0, new DateTimeOffset(DateTime.SpecifyKind(item.LastModified ?? DateTime.UtcNow, DateTimeKind.Utc)));
             token = page.IsTruncated == true ? page.NextContinuationToken : null;
@@ -284,10 +290,14 @@ internal sealed class R2VideoStorage : IVideoStorage, IDisposable
         Timeout = TimeSpan.FromMinutes(5),
     };
 
-    private static string Checked(string storageKey) =>
-        VideoKeys.IsSafe(storageKey) ? storageKey : throw new InvalidOperationException("Clave de almacenamiento no válida.");
+    private string NewKey(VideoObjectName name) => _prefix + VideoKeys.New(name);
 
-    private static (string Key, string UploadId) UploadOf(string uploadKey)
+    private string Checked(string storageKey) =>
+        VideoKeys.IsSafe(storageKey) && storageKey.StartsWith(_prefix, StringComparison.Ordinal)
+            ? storageKey
+            : throw new InvalidOperationException("Clave de almacenamiento no válida.");
+
+    private (string Key, string UploadId) UploadOf(string uploadKey)
     {
         var separator = uploadKey.IndexOf('|');
         if (separator <= 0 || separator == uploadKey.Length - 1)

@@ -374,7 +374,6 @@ public static class ErrorCode
     public const string VideoLocked = "video.locked";
     public const string VideoNotAllowed = "video.not_allowed";
     public const string VideoDownloadDenied = "video.download_denied";
-    public const string VideoStorageFull = "video.storage_full";
     public const string VideoNotPending = "video.not_pending";
     public const string VideoNotProcessing = "video.not_processing";
     public const string VideoViewTooSoon = "video.view_too_soon";

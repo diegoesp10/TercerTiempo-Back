@@ -139,7 +139,7 @@ internal static class MediaEndpoints
             })
             .WithName("StreamVideo")
             .WithSummary("Reproducir un vídeo")
-            .WithDescription("Sirve el archivo (el comprimido si ya está listo; si no, el original) con soporte de rangos (Range/206). Con los vídeos en R2 (Videos:Storage:Provider = r2) no lo sirve: responde 302 a un enlace firmado de R2 (válido Videos:Storage:R2:LinkMinutes) y el navegador pide allí los rangos. Requiere un ticket vigente de POST /media/videos/{videoId}/ticket.")
+            .WithDescription("Sirve el archivo (el comprimido si ya está listo; si no, el original) con soporte de rangos (Range/206). Los vídeos están en R2, así que no lo sirve: responde 302 a un enlace firmado de R2 (válido Videos:Storage:R2:LinkMinutes) y el navegador pide allí los rangos. Requiere un ticket vigente de POST /media/videos/{videoId}/ticket.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -161,7 +161,7 @@ internal static class MediaEndpoints
             })
             .WithName("DownloadVideo")
             .WithSummary("Descargar el archivo de un vídeo")
-            .WithDescription("Sirve el archivo como adjunto, con soporte de rangos para reanudar. Con los vídeos en R2, 302 a un enlace firmado de R2 que lo descarga con el nombre del partido. Requiere un ticket de descarga vigente; el de reproducción no sirve.")
+            .WithDescription("Sirve el archivo como adjunto, con soporte de rangos para reanudar. Responde 302 a un enlace firmado de R2 que lo descarga con el nombre del partido. Requiere un ticket de descarga vigente; el de reproducción no sirve.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 

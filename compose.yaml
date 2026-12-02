@@ -69,10 +69,10 @@ services:
       # appsettings.{Entorno}.json: Development y FakeDatos sí; Pilot y Production, lo que diga su .env), se ENCOLAN al
       # terminar. Los analiza el trabajador de análisis desde el equipo con la GPU (Start-Analyzer.ps1; Start-Docker.ps1
       # lo arranca solo si el equipo tiene GPU y uv), que pide el trabajo a este servicio por /media/analyzer con su
-      # propia clave (Analysis:Workers) y nunca toca la base. En el mismo equipo y con los vídeos en el disco, los lee del
-      # volumen a través de \\wsl.localhost en vez de bajarlos.
-      # Vídeos en Cloudflare R2 (Videos:Storage:Provider = r2, con la cuenta y el bucket en appsettings.{Entorno}.json):
-      # las claves del token de R2, del .env del entorno. Con el disco (por defecto) van vacías y no se usan.
+      # propia clave (Analysis:Workers), nunca toca la base y baja cada vídeo por un enlace firmado de R2.
+      # Los vídeos están siempre en Cloudflare R2 (la cuenta, el bucket y la carpeta del entorno, en
+      # appsettings.{Entorno}.json): aquí, la clave del token de R2, del .env del entorno. Sin ella este servicio no
+      # arranca. La API no la recibe: no toca los archivos de los vídeos.
       Videos__Storage__R2__AccessKeyId: "${TT_R2_ACCESS_KEY_ID:-}"
       Videos__Storage__R2__SecretAccessKey: "${TT_R2_SECRET_ACCESS_KEY:-}"
     ports:
@@ -105,12 +105,13 @@ networks:
     external: true
 
 volumes:
-  # Escudos, fotos y vídeos. Cada entorno tiene el suyo (TT_DATA_VOLUME en su .env).
+  # Escudos, fotos y documentos, y la carpeta de trabajo de la compresión (los vídeos van a R2). Cada entorno tiene el
+  # suyo (TT_DATA_VOLUME en su .env).
   api-data:
     name: "${TT_DATA_VOLUME:?Falta TT_DATA_VOLUME: arranca con Start-Docker.ps1 o pasa --env-file}"
     external: true
-  # Claves de Data Protection de la API. Aparte de api-data, que también monta el servicio de vídeo y lee el analizador
-  # desde Windows: estas solo las ve la API. Cada entorno tiene el suyo (TT_KEYS_VOLUME; Start-Docker.ps1 lo saca de
+  # Claves de Data Protection de la API. Aparte de api-data, que también monta el servicio de vídeo: estas solo las ve la
+  # API. Cada entorno tiene el suyo (TT_KEYS_VOLUME; Start-Docker.ps1 lo saca de
   # TT_DATA_VOLUME si falta). Si se pierde no pasa nada grave: los enlaces ya mandados dejan de valer y se piden otros.
   api-keys:
     name: "${TT_KEYS_VOLUME:?Falta TT_KEYS_VOLUME: arranca con Start-Docker.ps1 o pasa --env-file}"

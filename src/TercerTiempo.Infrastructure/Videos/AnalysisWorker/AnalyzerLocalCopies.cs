@@ -8,11 +8,10 @@ namespace TercerTiempo.Infrastructure.Videos.AnalysisWorker;
 
 // El archivo que analiza el analizador y la carpeta donde deja lo suyo. OutputKey es cómo se apunta esa carpeta en el
 // servidor (no la usa nadie para leer: el resultado viaja en la petición).
-internal sealed record AnalyzerFiles(string VideoPath, string OutputFolder, string OutputKey, bool Shared);
+internal sealed record AnalyzerFiles(string VideoPath, string OutputFolder, string OutputKey);
 
-// Dónde están el vídeo y lo que deja el analizador en el equipo del trabajador. Con todo en el mismo equipo
-// (SharedVideosDirectory: el volumen de los vídeos del servidor) el vídeo se lee de ahí sin bajarlo y la salida queda junto
-// a los vídeos (analysis\<vídeo>), como antes. Si no, el vídeo se baja a WorkDirectory\descargas\<vídeo> y la salida va a
+// Dónde están el vídeo y lo que deja el analizador en el equipo del trabajador. El vídeo siempre se baja por HTTPS (el
+// servicio de vídeo responde con un enlace firmado de R2) a WorkDirectory\descargas\<vídeo> y la salida va a
 // WorkDirectory\analisis\<vídeo>; las dos se quedan hasta que el club borra el vídeo en la app (CleanUpAsync lo pregunta).
 internal sealed class AnalyzerLocalCopies(IOptions<AnalysisWorkerOptions> options, IAnalyzerApi api, AnalysisWorkerTimings timings, TimeProvider clock, ILogger<AnalyzerLocalCopies> logger)
 {
@@ -28,24 +27,6 @@ internal sealed class AnalyzerLocalCopies(IOptions<AnalysisWorkerOptions> option
 
     public string OutputFolder(Guid videoId) => Path.Combine(WorkDirectory, OutputsFolder, videoId.ToString("N"));
 
-    // El vídeo en el volumen compartido, si está configurado y el archivo está ahí; si no, null (se baja por HTTPS).
-    public AnalyzerFiles? Shared(AnalyzerJob job)
-    {
-        var configured = options.Value.SharedVideosDirectory;
-        if (string.IsNullOrWhiteSpace(configured)) return null;
-
-        var root = Path.GetFullPath(Environment.ExpandEnvironmentVariables(configured));
-        var video = Inside(root, job.Video.StorageKey);
-        if (video is null || !File.Exists(video))
-        {
-            logger.LogWarning("Vídeo {Video}: no está en la carpeta compartida ({Folder}); se baja por la API", job.VideoId, root);
-            return null;
-        }
-
-        var key = UvVideoAnalyzer.OutputKey(job.VideoId);
-        return new AnalyzerFiles(video, Path.Combine(root, key.Replace('/', Path.DirectorySeparatorChar)), key, Shared: true);
-    }
-
     // Baja el vídeo (o sigue con lo que hubiera bajado) y devuelve dónde queda. Si ya estaba entero (se vuelve a analizar),
     // no lo baja otra vez. Los fallos pasajeros (la red, un corte del servidor) se reintentan, siguiendo donde se quedó.
     public async Task<AnalyzerFiles> DownloadAsync(AnalyzerJob job, JobReporter reporter, CancellationToken cancellationToken)
@@ -54,7 +35,7 @@ internal sealed class AnalyzerLocalCopies(IOptions<AnalysisWorkerOptions> option
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, FileName(job.Video.StorageKey));
         var part = target + ".part";
-        var output = new AnalyzerFiles(target, OutputFolder(job.VideoId), $"{OutputsFolder}/{job.VideoId:N}", Shared: false);
+        var output = new AnalyzerFiles(target, OutputFolder(job.VideoId), $"{OutputsFolder}/{job.VideoId:N}");
 
         // Lo de un archivo anterior del mismo vídeo (otra clave en el almacenamiento) ya no sirve.
         foreach (var file in Directory.EnumerateFiles(folder))
@@ -157,15 +138,6 @@ internal sealed class AnalyzerLocalCopies(IOptions<AnalysisWorkerOptions> option
         {
             // Una ruta de red u otra unidad que DriveInfo no sabe medir: se intenta igualmente.
         }
-    }
-
-    // La ruta dentro de la carpeta compartida, nunca fuera de ella (la clave viene del servidor, pero no se da por buena).
-    private static string? Inside(string root, string storageKey)
-    {
-        if (string.IsNullOrWhiteSpace(storageKey)) return null;
-        var path = Path.GetFullPath(Path.Combine(root, storageKey.Replace('/', Path.DirectorySeparatorChar)));
-        var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
     private static string FileName(string storageKey)

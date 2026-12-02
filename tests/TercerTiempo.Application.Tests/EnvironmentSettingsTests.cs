@@ -9,6 +9,7 @@ using TercerTiempo.Infrastructure.Email;
 using TercerTiempo.Infrastructure.FootballData;
 using TercerTiempo.Infrastructure.Jobs;
 using TercerTiempo.Infrastructure.OfficialSheets.Asturfutbol;
+using TercerTiempo.Infrastructure.Videos;
 
 namespace TercerTiempo.Application.Tests;
 
@@ -181,6 +182,33 @@ public class EnvironmentSettingsTests
             Assert.Equal(api[key], videos[key]);
         Assert.True(videos.GetValue<bool>("VideoProcessing:Enabled"));
         Assert.Equal(1080, videos.GetValue<int>("VideoProcessing:MaxHeight"));
+    }
+
+    // Los vídeos van siempre a R2. Desarrollo, datos falsos y el piloto comparten el bucket de pruebas, cada uno en su
+    // carpeta (ninguno ve ni borra lo de otro); la publicación no arranca hasta tener su propio bucket. La clave nunca va en
+    // el repositorio.
+    [Theory]
+    [InlineData("Development", "development/")]
+    [InlineData("FakeDatos", "fakedatos/")]
+    [InlineData("Pilot", "pilot/")]
+    public void Each_environment_keeps_its_videos_in_its_own_folder_of_the_test_bucket(string environment, string prefix)
+    {
+        var storage = Load(environment, VideoService).GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>()!;
+
+        Assert.Equal("tercertiempo-videos-pruebas", storage.R2.Bucket);
+        Assert.Equal(prefix, storage.R2.KeyPrefix());
+        Assert.Matches("^[0-9a-f]{32}$", storage.R2.AccountId);
+        Assert.Equal("", storage.R2.AccessKeyId + storage.R2.SecretAccessKey);
+    }
+
+    [Fact]
+    public void Production_never_uses_the_test_bucket()
+    {
+        var storage = Load("Production", VideoService).GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>()!;
+
+        Assert.NotEqual("tercertiempo-videos-pruebas", storage.R2.Bucket);
+        Assert.Equal("", storage.R2.AccessKeyId + storage.R2.SecretAccessKey);
+        Assert.Contains("Bucket", storage.Problem(16));
     }
 
     private const string Api = "TercerTiempo.Api";

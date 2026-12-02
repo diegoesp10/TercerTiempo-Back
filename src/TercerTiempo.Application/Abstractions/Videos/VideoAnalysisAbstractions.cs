@@ -61,10 +61,6 @@ public sealed class AnalysisWorkerOptions
     // club borre el vídeo en la app. Admite variables de entorno.
     public string WorkDirectory { get; set; } = @"%LOCALAPPDATA%\TercerTiempo\analizador";
 
-    // Solo con todo en el mismo equipo (FakeDatos, Development): la carpeta de los vídeos del servidor (el volumen de
-    // Docker). El vídeo se lee de ahí sin bajarlo y la salida queda en su analysis\, como antes. Vacía = siempre por HTTPS.
-    public string SharedVideosDirectory { get; set; } = "";
-
     // Solo un tramo del vídeo (20:00-25:00), para probar sin esperar el partido entero.
     public string? Segment { get; set; }
 
@@ -240,11 +236,4 @@ public interface IAnalyzerVideoLinks
     string Create(Guid videoId, DateTimeOffset expiresAt);
 
     bool IsValid(Guid videoId, long expires, string? signature, DateTimeOffset now);
-}
-
-// La carpeta que el analizador dejó en el disco del servidor (solo cuando el trabajador escribe en el mismo volumen, como
-// en FakeDatos, o de cuando el servicio de vídeo analizaba él mismo): se va con el vídeo.
-public interface IVideoAnalysisOutputs
-{
-    Task DeleteAsync(Guid videoId, CancellationToken cancellationToken);
 }

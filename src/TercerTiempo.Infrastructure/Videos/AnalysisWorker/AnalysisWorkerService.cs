@@ -24,11 +24,8 @@ internal sealed class AnalysisWorkerService(
     {
         var settings = options.Value;
         var started = clock.GetUtcNow();
-        logger.LogInformation("Trabajador de análisis {Instance} en marcha contra {Server}; {Files}", AnalyzerInstance.Current,
-            AnalysisWorkerRegistration.ServerAddress(settings.Server),
-            string.IsNullOrWhiteSpace(settings.SharedVideosDirectory)
-                ? $"baja los vídeos a {copies.WorkDirectory}"
-                : $"lee los vídeos de {settings.SharedVideosDirectory} (los baja a {copies.WorkDirectory} si no están ahí)");
+        logger.LogInformation("Trabajador de análisis {Instance} en marcha contra {Server}; baja los vídeos a {Folder}", AnalyzerInstance.Current,
+            AnalysisWorkerRegistration.ServerAddress(settings.Server), copies.WorkDirectory);
 
         try
         {

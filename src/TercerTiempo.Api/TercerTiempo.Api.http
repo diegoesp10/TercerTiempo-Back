@@ -521,7 +521,7 @@ GET {{mediaUrl}}/media/videos/{{videoId}}/views
 Authorization: Bearer {{token}}
 
 ### Administrador, servicio de vídeo: todos los vídeos con club, quién lo subió, estado, tamaño, vistas y archivo, y
-### dónde se guardan (disk o r2)
+### dónde se guardan (siempre r2: el bucket y la carpeta del entorno)
 GET {{mediaUrl}}/media/admin/videos
 Authorization: Bearer {{adminToken}}
 
@@ -529,7 +529,7 @@ Authorization: Bearer {{adminToken}}
 POST {{mediaUrl}}/media/admin/videos/{{videoId}}/ticket
 Authorization: Bearer {{adminToken}}
 
-### Administrador: revisar el almacén (archivos sin vídeo y vídeos sin archivo)
+### Administrador: revisar el almacén (archivos sin vídeo y vídeos sin archivo; solo la carpeta de este entorno en R2)
 GET {{mediaUrl}}/media/admin/videos/storage
 Authorization: Bearer {{adminToken}}
 

@@ -88,7 +88,7 @@ OpenApi__Enabled=true OpenApi__BasicAuth__Username=docs OpenApi__BasicAuth__Pass
 | `TercerTiempo.Domain` | Entidades, value objects, reglas de negocio, eventos de dominio y contratos de persistencia (`ISquadStore`, `IClubStore`, `ICoachAppointmentStore`, `IOfficialSheetStore`, `IMatchVideoStore`, `ILicenseStore`, `IMatchPassStore`...). Sin frameworks. | — |
 | `TercerTiempo.Application` | Casos de uso (commands/queries con handlers), DTOs, validación (FluentValidation), cálculo de estadísticas, reglas de acceso a cada plantilla (`SquadAccess`) y puerta de licencias (`LicenseGate`), comparador de actas, los orquestadores de la compresión (`VideoProcessor`) y del análisis de vídeos (`VideoAnalysisProcessor`) y abstracciones que implementa la infraestructura (`IIdentityService`, `ITokenService`, `ICurrentUser`, `IFootballDataProvider`, `IOfficialSheetProvider`, `IRealData`, `IVideoStorage`, `IVideoTranscoder`, `IVideoAnalyzer`, `IVideoTickets`, `ILicensePaymentGateway`, `IPaymentGateway`, `IClubPayoutProvider`...). | Domain |
 | `TercerTiempo.Repository` | Fachada entre la API y la aplicación: una interfaz por recurso (`IAuthRepository`, `IClubsRepository`, `ICoachesRepository`, `ISquadsRepository`, `IPlayersRepository`, `ITrainingsRepository`, `ICompetitionsRepository`, `ITeamsRepository`, `IMatchesRepository`, `IVideosRepository`, `IVideoAnalysisRepository`, `IStatsRepository`, `IRefereesRepository`, `IPassesRepository`, `ILicensingRepository`, `IAttendanceRepository`, `IPersonalRepository`, `IAlertsRepository`, `ISearchRepository`, `IPresenceRepository`, `IPrivacyRepository`, `IModerationRepository`, `IAdminRepository`) que despacha el command/query correspondiente. Cada endpoint la llama en una línea. | Application |
-| `TercerTiempo.Infrastructure` | EF Core + SQL Server con dos contextos (`AppDbContext`, la base del entorno; `RealDataDbContext`, la de datos reales, con su bloqueo y su copia), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol, lector de actas y sanciones de asturfutbol.es, OpenStreetMap (Nominatim) para los campos, el planificador de trabajos (`JobScheduler`) y sus workers, almacenamiento de vídeos en disco, ffmpeg (`FfmpegTranscoder`), el analizador como proceso externo (`UvVideoAnalyzer`), tickets de reproducción y las pasarelas: licencias con Stripe o simulada; pagos de los pases y cobros de los clubes, simulados. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
+| `TercerTiempo.Infrastructure` | EF Core + SQL Server con dos contextos (`AppDbContext`, la base del entorno; `RealDataDbContext`, la de datos reales, con su bloqueo y su copia), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol, lector de actas y sanciones de asturfutbol.es, OpenStreetMap (Nominatim) para los campos, el planificador de trabajos (`JobScheduler`) y sus workers, almacenamiento de vídeos en Cloudflare R2 (`R2VideoStorage`), ffmpeg (`FfmpegTranscoder`), el analizador como proceso externo (`UvVideoAnalyzer`), tickets de reproducción y las pasarelas: licencias con Stripe o simulada; pagos de los pases y cobros de los clubes, simulados. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
 | `TercerTiempo.Hosting` | Lo común de los dos procesos web: autenticación JWT (con la huella de la sesión) y políticas, usuario de la petición (`ICurrentUser`), errores como `ProblemDetails` (también los del propio framework: `FrameworkProblems`), cabeceras de seguridad, límite de llamadas, puerta de licencias (`RequireLicense`), salud y documento OpenAPI nativo + referencia Scalar (cada proceso pone su título y su flujo). | Application, Infrastructure |
 | `TercerTiempo.Api` | Minimal APIs agrupadas por recurso y composición de dependencias; aplica las migraciones de las dos bases y lanza los trabajos en segundo plano. | Repository, Hosting |
 | `TercerTiempo.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado), el worker que comprime con ffmpeg y el reparto de la cola de análisis al trabajador de análisis (`/media/analyzer`, con su propia clave). Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
@@ -838,26 +838,33 @@ trozos y es reanudable**: `POST /media/squads/{id}/matches/{matchId}/video/uploa
 confirmado, así un reintento nunca corrompe el temporal) y `…/complete` publica el vídeo; `GET …/video-uploads/{uploadId}`
 dice por dónde va para reanudar y `DELETE …/video-uploads/{uploadId}` cancela la subida y borra el temporal. El
 `POST …/video` multipart de una sola vez sigue existiendo para archivos pequeños.
-Antes de empezar se comprueba que el archivo cabe en el disco con margen (`Videos:MinFreeSpaceMb`; con R2 no hay tope).
 
-**Dónde se guarda** (`IVideoStorage`, sección `Videos:Storage` del servicio de vídeo, el único proceso que toca los
-archivos; 02-12-2026). Cada archivo tiene un nombre legible, por club: `clubs/<club>/2026-11-28-ad-lloreda-vs-quintueles-cf-<12 hex>.mp4`
-(`equipos/<equipo>/…` si el equipo no tiene club; con `-1a-parte`/`-2a-parte` si va en dos; `VideoKeys` y
-`VideoObjectNames`). El final aleatorio evita choques y que se adivine el nombre; los vídeos subidos antes de las carpetas
-conservan su nombre (un guid en la raíz).
+**Dónde se guarda**: siempre en un bucket de **Cloudflare R2** (`IVideoStorage` → `R2VideoStorage`, AWSSDK.S3,
+Apache-2.0; sección `Videos:Storage:R2` del servicio de vídeo, el único proceso que toca los archivos; desde el
+02-12-2026 no hay almacenamiento en disco). Cada archivo tiene un nombre legible, por club:
+`<carpeta del entorno>/clubs/<club>/2026-11-28-ad-lloreda-vs-quintueles-cf-<12 hex>.mp4` (`equipos/<equipo>/…` si el
+equipo no tiene club; con `-1a-parte`/`-2a-parte` si va en dos; `VideoKeys` y `VideoObjectNames`). El final aleatorio
+evita choques y que se adivine el nombre.
 
-- `Provider = disk` (por defecto): en `Videos:Directory` (`FileSystemVideoStorage`), con las subidas a medias en
-  `uploads/`, las compresiones en curso en `processing/` y lo del analizador en `analysis/`; en Docker, el volumen de
-  datos del entorno.
-- `Provider = r2`: en un bucket de **Cloudflare R2** (`R2VideoStorage`, AWSSDK.S3, Apache-2.0). `R2:AccountId`,
-  `R2:Bucket` y `R2:Jurisdiction` (`eu` por defecto: bucket creado con la jurisdicción de la UE, los datos no salen de
-  ella) van en `appsettings.{Entorno}.json` del servicio de vídeo; la clave de acceso (`R2:AccessKeyId` y
-  `R2:SecretAccessKey`) nunca: user-secrets, o `TT_R2_ACCESS_KEY_ID` y `TT_R2_SECRET_ACCESS_KEY` del `.env` del entorno.
-  La subida por trozos es una subida por partes de R2 (cada trozo, una parte: `Videos:ChunkSizeMb` tiene que ser de 5 o
-  más), así que el archivo nunca pasa entero por el servidor. La compresión baja el original a `processing/`, comprime
-  allí y sube el resultado por partes (`R2:PublishPartSizeMb`); el trabajador de análisis se baja el vídeo
-  directamente del bucket (302 a un enlace firmado, con rangos para reanudar). Con una configuración incompleta el servicio no arranca.
-  En el bucket conviene una regla de ciclo de vida que aborte las subidas por partes sin terminar a 1 día; no hace
+- `R2:AccountId` (en `appsettings.json`: la cuenta es la misma en todos los entornos), `R2:Jurisdiction` (`eu`: bucket
+  creado con la jurisdicción de la UE, los datos no salen de ella), `R2:Bucket` y `R2:Prefix` van en
+  `appsettings.{Entorno}.json` del servicio de vídeo. La clave de acceso (`R2:AccessKeyId` y `R2:SecretAccessKey`)
+  nunca va en el repositorio: user-secrets (para `dotnet run`), o `TT_R2_ACCESS_KEY_ID` y `TT_R2_SECRET_ACCESS_KEY` del
+  `.env` del entorno, que `compose.yaml` pasa solo al contenedor de vídeo (la API no la tiene ni la necesita).
+  Sin ella, o con el bucket vacío, el servicio de vídeo no arranca (`AddVideoStorageCheck`, solo en ese proceso), y
+  `Start-Docker.ps1` lo dice antes de construir nada si el `.env` no la trae.
+- **Un bucket de pruebas para tres entornos**: Development, FakeDatos y Pilot usan `tercertiempo-videos-pruebas`, cada
+  uno en su carpeta (`R2:Prefix` = `development`, `fakedatos`, `pilot`). Cada entorno solo crea, lee, lista y borra
+  dentro de la suya (una clave de fuera da error), así que la revisión del almacén de uno nunca toma por sobrantes los
+  vídeos de otro. Production tendrá su propio bucket, sin carpeta; hasta crearlo, su `R2:Bucket` va vacío y el servicio
+  de vídeo de publicación no arranca.
+- La subida por trozos es una subida por partes de R2 (cada trozo, una parte: `Videos:ChunkSizeMb` tiene que ser de 5 o
+  más), así que el archivo nunca pasa entero por el servidor. La compresión baja el original a la carpeta de trabajo
+  (`processing/` dentro de `Videos:Directory`, en el volumen del entorno: lo único de los vídeos que pasa por el disco
+  del servidor, y se vacía al terminar), comprime allí y sube el resultado por partes (`R2:PublishPartSizeMb`). El
+  navegador ve y descarga el vídeo con un 302 a un enlace firmado del bucket (`R2:LinkMinutes`), y el trabajador de
+  análisis lo baja igual (con rangos para reanudar).
+- En el bucket conviene una regla de ciclo de vida que aborte las subidas por partes sin terminar a 1 día; no hace
   falta ninguna regla CORS (el reproductor no pide el vídeo con `crossorigin`).
 
 **Compresión.** Un partido entero grabado con un móvil a 1080p pesa unos 6 GB (8 Mbps). Al publicarse, el vídeo queda
@@ -919,7 +926,7 @@ equipo, que dirían el usuario de Windows) y devuelve el resultado
   ficha del equipo; sin ellas el analizador calibra con su campo genérico de 120 × 70 m y la propuesta lo dice.
 - **Nunca frena la compresión**: es otra cola y otro proceso, en otro equipo. Si no hay `uv`, no existe la carpeta del
   analizador o no hay GPU (`--exigir-gpu`, código de salida 3), el análisis queda `Failed` con un mensaje claro y se
-  puede volver a pedir. Al eliminar el vídeo se borran el análisis, los recortes y su carpeta de salida del volumen; el
+  puede volver a pedir. Al eliminar el vídeo se borran el análisis y los recortes (y el archivo de R2); el
   trabajador recibe `Stop` en su siguiente aviso (la descarga ya no abre), para el analizador y, en su limpieza de cada
   hora (`POST /media/analyzer/videos/gone`), borra su copia del vídeo y su salida.
 - **Fallos y reintentos**: un fallo del propio análisis (`VideoAnalysisException`: sin GPU, vídeo ilegible, propuesta
@@ -979,32 +986,28 @@ equipo, que dirían el usuario de Windows) y devuelve el resultado
   `http://127.0.0.1:8180`), `Key` (solo la de pruebas de los entornos locales; la de publicación la pone
   `Start-Analyzer.ps1`), `UvPath` (admite variables de entorno: `%APPDATA%\Python\Python314\Scripts\uv.exe`),
   `Directory` (carpeta del analizador, `../TercerTiempo.Analisis` desde el proyecto), `WorkDirectory` (su carpeta,
-  `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>`), `SharedVideosDirectory` (la carpeta de los vídeos del servidor si
-  está en el mismo equipo; vacía, siempre por HTTPS), `Segment` (solo un tramo, para probar:
+  `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>`, donde baja los vídeos y deja la salida), `Segment` (solo un
+  tramo, para probar:
   `AnalysisWorker__Segment=20:00-25:00`), `Camera`, `RequireGpu`, `PollSeconds` (cada cuánto pide trabajo con la cola
   vacía), `TimeoutMinutes` e `InactivityMinutes`. Una petición sin nadie que la atienda espera en cola, y la app lo dice.
 - **En Docker el analizador no corre**: la imagen del servicio de vídeo solo lleva .NET y ffmpeg; comprime, encola y
   reparte (`Analysis:Enabled` y las huellas salen de su `appsettings.{Entorno}.json`), pero no analiza. Quien analiza es
   el trabajador, que arranca **`Start-Analyzer.ps1`** en el equipo con la GPU (`dotnet run --project
   src\TercerTiempo.AnalysisWorker`). En Development y FakeDatos va con la clave de pruebas contra `TT_PUBLIC_URL` del
-  `.env` (`http://127.0.0.1:8180`) y lee los vídeos del volumen de Docker Desktop a través de
-  `\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\<TT_DATA_VOLUME>\_data\videos` en vez de
-  bajarlos; con `-Download` los baja por la API igualmente (el camino de un equipo aparte, para probarlo), y
-  `-VideosDirectory` sirve si los vídeos están en otra carpeta. Además: `-Environment FakeDatos|Development|Pilot|Production`,
-  `-Server https://…` y `-Segment 20:00-25:00` para probar; `-Database` y `-Port` ya no hacen nada. Antes de arrancar
-  comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea CUDA, los pesos de `modelos/` y,
-  si lee del volumen, que pueda escribir en él. Solo uno por entorno a la vez (mutex
+  `.env` (`http://127.0.0.1:8180`) y, como en cualquier otro equipo, baja cada vídeo por la app (302 al enlace firmado
+  de R2): ya no hay carpeta compartida con el volumen de Docker. Además: `-Environment FakeDatos|Development|Pilot|Production`,
+  `-Server https://…` y `-Segment 20:00-25:00` para probar; `-Database`, `-Port`, `-Download` y `-VideosDirectory` ya
+  no hacen nada. Antes de arrancar comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea
+  CUDA y los pesos de `modelos/`. Solo uno por entorno a la vez (mutex
   `Local\TercerTiempo.Analizador.<Entorno>`), y su salida queda en `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log`.
   **`Start-Docker.ps1 -Environment FakeDatos|Development` lo lanza solo** en una ventana minimizada si encuentra
-  `nvidia-smi` y `uv` y no hay ya uno en marcha (`-NoAnalyzer` para no lanzarlo). Si lee del volumen, la salida queda
-  junto al vídeo (`analysis/<vídeo>`) y el servicio la borra con él; si lo baja, el vídeo y la salida se quedan en la
-  carpeta del trabajador hasta que el club borra el vídeo.
+  `nvidia-smi` y `uv` y no hay ya uno en marcha (`-NoAnalyzer` para no lanzarlo). El vídeo bajado y la salida se
+  quedan en la carpeta del trabajador hasta que el club borra el vídeo.
 - **Visor del Ojeador** (`Start-Visor.ps1`, o doble clic en `Visor-Ojeador.cmd`): un programa aparte, en una ventana
   propia de este equipo, para ver encima del vídeo lo que hizo el analizador en cada análisis (jugadores, balón, campo
-  y cómo salen las estadísticas). Lee las carpetas de salida del volumen de Docker del entorno por `\\wsl.localhost`
-  (del `.env` solo toma `TT_DATA_VOLUME`), las de la carpeta del trabajador cuando baja los vídeos
-  (`%LOCALAPPDATA%\TercerTiempo\analizador\<entorno>\analisis`) y las de prueba del analizador; no toca la app ni la
-  base. Ver el [README del analizador](src/TercerTiempo.Analisis/README.md#el-visor-del-ojeador-25-11-2026).
+  y cómo salen las estadísticas). Lee las carpetas de salida de la carpeta del trabajador
+  (`%LOCALAPPDATA%\TercerTiempo\analizador\<entorno>\analisis`) y las de prueba del analizador (y, si quedan, las de
+  antes del 02-12-2026 en el volumen de Docker, por `\\wsl.localhost`); no toca la app ni la base. Ver el [README del analizador](src/TercerTiempo.Analisis/README.md#el-visor-del-ojeador-25-11-2026).
 
 #### El trabajador en otro equipo
 
@@ -1270,9 +1273,9 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   pone `compose.yaml` con `TT_PUBLIC_URL`. `Passes:*`: días para canjear, parte del club, moneda y, con sus valores en
   `PassOptions`, el mínimo para cobrar, el cobro automático y la demora de la pasarela de cobros simulada.
 - `OfficialSheets:*` (asturfutbol.es: URL base, ritmo, códigos de sección, minutos reglamentarios), `Videos:*`
-  (carpeta, tamaño máximo, trozo, formatos, vida de los tickets), `Videos:Storage:*` solo en el servicio de vídeo
-  (`disk` o `r2` y el bucket; la clave de R2, user-secrets o `TT_R2_ACCESS_KEY_ID`/`TT_R2_SECRET_ACCESS_KEY`, que
-  `compose.yaml` pasa al contenedor de vídeo y a ningún otro) y, en el servicio de vídeo, `VideoProcessing:*` (CRF,
+  (carpeta de trabajo, tamaño máximo, trozo, formatos, vida de los tickets), `Videos:Storage:R2:*` solo en el servicio
+  de vídeo (cuenta, bucket y carpeta del entorno; la clave de R2, user-secrets o
+  `TT_R2_ACCESS_KEY_ID`/`TT_R2_SECRET_ACCESS_KEY`, que `compose.yaml` pasa al contenedor de vídeo y a ningún otro) y, en el servicio de vídeo, `VideoProcessing:*` (CRF,
   preset, alto máximo, audio, umbral para dejar tal cual, intentos, rutas de ffmpeg y ffprobe) y `Analysis:*` (el
   reparto del análisis: activado, intentos, alquiler, enlace de descarga y huellas de las claves de los trabajadores);
   en el trabajador de análisis, `AnalysisWorker:*` (dirección de la app, clave, ruta de `uv`, carpeta del analizador,
@@ -1448,8 +1451,8 @@ Es por proceso: con varias instancias haría falta compartir los contadores (Red
   queda por decidir si algunas acciones (la visibilidad, los pases) se reservan al primer entrenador.
 - **Pagos y vídeo**: activar Stripe en las licencias (el código está, pero todos los entornos usan la pasarela
   simulada); una pasarela real para el cobro de los pases y los cobros de los clubes, en lugar de `FakePaymentGateway`
-  y `SimulatedPayoutProvider`; los vídeos fuera del disco del servidor (hoy `FileSystemVideoStorage`) y la
-  retransmisión en directo.
+  y `SimulatedPayoutProvider`; el bucket de R2 de publicación (hoy solo el de pruebas, con una carpeta por entorno)
+  y la retransmisión en directo.
 - **Estadísticas**: importar las estadísticas oficiales por jugador que publica SportsPress en los eventos jugados.
   La comparativa en la liga (`GetLeagueComparisonQuery`) usa las mismas plantillas que las medias del panel del
   jugador: la suya y las abiertas a solicitudes, y de esas solo nombra a quien ha hecho público su perfil. Los pesos de la nota están en `PerformanceRating` y se pueden afinar

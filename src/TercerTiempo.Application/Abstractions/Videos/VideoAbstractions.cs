@@ -1,6 +1,7 @@
 namespace TercerTiempo.Application.Abstractions.Videos;
 
-// Dónde se guardan los archivos de los vídeos: el disco del servidor (Videos:Storage:Provider = disk) o Cloudflare R2 (r2).
+// Dónde se guardan los archivos de los vídeos: un bucket de Cloudflare R2 (Videos:Storage:R2), dentro de la carpeta del
+// entorno. En el servidor solo queda la carpeta de trabajo de la compresión.
 // La clave de cada archivo lleva carpeta y nombre legibles (clubs/cd-vallobin/2026-11-30-vallobin-vs-astur-1a2b3c4d5e6f.mp4)
 // para que el almacén se pueda revisar a mano; el sufijo al azar hace que dos archivos nunca se pisen.
 public interface IVideoStorage
@@ -21,11 +22,8 @@ public interface IVideoStorage
 
     Task DiscardUploadAsync(string uploadKey, CancellationToken cancellationToken);
 
-    // Bytes libres donde se guardan los vídeos; null si el almacenamiento no lo sabe o no tiene límite (R2).
-    Task<long?> AvailableBytesAsync(CancellationToken cancellationToken);
-
     // Enlace firmado para que el navegador pida el archivo directamente al almacén, sin pasar por el servicio de vídeo;
-    // null si el almacén no los da (disco): entonces lo sirve el servicio.
+    // null si el almacén no los da (solo los dobles de las pruebas): entonces lo sirve el servicio.
     Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken);
 
     // Compresión: ffmpeg trabaja con archivos del disco. En R2 la copia se baja a la carpeta de trabajo y se borra al
@@ -97,9 +95,6 @@ public sealed class VideoOptions
 
     // Horas sin recibir trozos tras las que caduca una subida.
     public int UploadExpiryHours { get; set; } = 24;
-
-    // Espacio que se deja libre en el disco además del propio vídeo.
-    public int MinFreeSpaceMb { get; set; } = 2048;
 
     // Sin valor por defecto: al enlazar la configuración, .NET añade los elementos de appsettings a los que ya hubiera.
     public string[] AllowedContentTypes { get; set; } = [];

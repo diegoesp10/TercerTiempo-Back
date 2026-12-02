@@ -2647,12 +2647,6 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
-                            Code = "video.storage_full",
-                            Language = "es",
-                            Message = "No queda espacio para guardar un vídeo de {0}: avisa al administrador."
-                        },
-                        new
-                        {
                             Code = "video.not_pending",
                             Language = "es",
                             Message = "Este vídeo no está en cola para comprimir."

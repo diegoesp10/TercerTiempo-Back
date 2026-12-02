@@ -2,17 +2,18 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Abstractions.Videos;
 
-namespace TercerTiempo.Infrastructure.Videos;
+using TercerTiempo.Infrastructure.Videos;
 
-// Los vídeos en el disco del servidor (Videos:Directory): cada clave es una ruta relativa a esa carpeta. Junto a los vídeos
-// están uploads/ (subidas a medias), processing/ (compresiones en marcha) y analysis/ (lo que deja el analizador).
-internal sealed class FileSystemVideoStorage(IOptions<VideoOptions> options) : IVideoStorage
+namespace TercerTiempo.Application.Tests;
+
+// Doble de pruebas: un almacén de vídeos en una carpeta temporal, para probar lo que hacen los handlers con los archivos sin
+// R2. En la aplicación los vídeos van siempre a R2 (R2VideoStorage). Cada clave es una ruta relativa a la carpeta, con
+// uploads/ (subidas a medias) y processing/ (compresiones en marcha) al lado.
+internal sealed class DiskVideoStorage(IOptions<VideoOptions> options) : IVideoStorage
 {
-    private const string AnalysisFolder = "analysis";
-
     private string Root => Path.GetFullPath(options.Value.Directory);
 
-    public VideoStorageInfo Info => new(VideoStorageOptions.DiskProvider, Root, DirectLinks: false);
+    public VideoStorageInfo Info => new("disk", Root, DirectLinks: false);
 
     public async Task<string> SaveAsync(Stream content, long length, VideoObjectName name, string contentType, CancellationToken cancellationToken)
     {
@@ -109,19 +110,6 @@ internal sealed class FileSystemVideoStorage(IOptions<VideoOptions> options) : I
         return Task.CompletedTask;
     }
 
-    public Task<long?> AvailableBytesAsync(CancellationToken cancellationToken)
-    {
-        Directory.CreateDirectory(Root);
-        try
-        {
-            return Task.FromResult<long?>(new DriveInfo(Root).AvailableFreeSpace);
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            return Task.FromResult<long?>(null);
-        }
-    }
-
     public Task<Uri?> DirectLinkAsync(string storageKey, VideoLink link, CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
 
     public Task<VideoLocalCopy> LocalCopyAsync(string storageKey, CancellationToken cancellationToken)
@@ -162,7 +150,7 @@ internal sealed class FileSystemVideoStorage(IOptions<VideoOptions> options) : I
         {
             cancellationToken.ThrowIfCancellationRequested();
             var key = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
-            if (VideoKeys.IsInternal(key) || key.StartsWith(AnalysisFolder + "/", StringComparison.Ordinal)) continue;
+            if (VideoKeys.IsInternal(key)) continue;
 
             var info = new FileInfo(path);
             yield return new StoredVideoObject(key, info.Length, info.LastWriteTimeUtc);
@@ -172,16 +160,10 @@ internal sealed class FileSystemVideoStorage(IOptions<VideoOptions> options) : I
 
     private string TempPath(string temp) => Path.Combine(Root, VideoKeys.UploadsFolder, $"{temp}.part");
 
-    // Las subidas empezadas antes de las carpetas guardaban solo «uploads/<id>.part»: el vídeo se queda con ese id.
     private (string Key, string Temp) UploadOf(string uploadKey)
     {
         var separator = uploadKey.IndexOf('|');
-        if (separator < 0)
-        {
-            var legacy = Path.GetFileNameWithoutExtension(uploadKey);
-            if (!VideoKeys.IsSafe(legacy)) throw new InvalidOperationException("Clave de subida no válida.");
-            return ($"{legacy}.mp4", TempPath(legacy));
-        }
+        if (separator < 0) throw new InvalidOperationException("Clave de subida no válida.");
 
         var key = uploadKey[..separator];
         var temp = uploadKey[(separator + 1)..];

@@ -179,11 +179,6 @@ internal sealed class BeginVideoUploadHandler(
 
         var settings = options.Value;
 
-        // El archivo entero tiene que caber, con margen, antes de empezar: mejor avisar ahora que a mitad de 6 GB.
-        if (await storage.AvailableBytesAsync(cancellationToken) is { } free
-            && free < command.SizeBytes + (long)settings.MinFreeSpaceMb * 1024 * 1024)
-            throw new ConflictException(ErrorCode.VideoStorageFull, $"{command.SizeBytes / (1024d * 1024 * 1024):0.#} GB");
-
         var contentType = command.ContentType.ToLowerInvariant();
         var name = await VideoObjectNames.ForAsync(squad.TeamId, match, command.Part, MatchVideoNames.Extension(command.FileName, contentType), clubs, teams, cancellationToken);
         var storageKey = await storage.BeginUploadAsync(name, contentType, cancellationToken);

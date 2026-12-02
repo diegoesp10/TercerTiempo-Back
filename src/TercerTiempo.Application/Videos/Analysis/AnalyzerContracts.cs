@@ -71,7 +71,7 @@ public sealed record AnalyzerJob(
     Guid? JobRunId);
 
 public sealed record AnalyzerVideoFile(
-    [property: Description("Nombre del archivo en el almacenamiento del servidor: con todo en el mismo equipo se lee de la carpeta compartida sin bajarlo.")]
+    [property: Description("Clave del archivo en el bucket de R2: el trabajador toma de ella el nombre del archivo que baja.")]
     string StorageKey,
     long SizeBytes,
     string ContentType,

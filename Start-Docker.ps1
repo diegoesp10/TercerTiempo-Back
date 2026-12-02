@@ -126,6 +126,12 @@ if ($Environment -ne 'Production' -and -not ($settings['TT_VAPID_PUBLIC_KEY'] -a
     Write-Host "Añadidas a $envFile las claves VAPID de las notificaciones push." -ForegroundColor Cyan
 }
 
+# Los vídeos van siempre a Cloudflare R2: sin la clave del token en el .env, el servicio de vídeo no arrancaría. Mejor
+# decirlo ahora, antes de construir nada (nunca se muestra el valor).
+if (-not ($settings['TT_R2_ACCESS_KEY_ID'] -and $settings['TT_R2_SECRET_ACCESS_KEY'])) {
+    throw "Faltan TT_R2_ACCESS_KEY_ID y TT_R2_SECRET_ACCESS_KEY en ${envFile}: los vídeos se guardan en Cloudflare R2 (token «Object Read & Write» del bucket; mira .env.example)."
+}
+
 # La contraseña de /jobs del desarrollo, del piloto y de los datos falsos es la de los user-secrets de la API (nunca se
 # escribe en disco).
 if ($Environment -in 'Development', 'Pilot', 'FakeDatos' -and -not $settings['TT_ADMIN_PASSWORD']) {

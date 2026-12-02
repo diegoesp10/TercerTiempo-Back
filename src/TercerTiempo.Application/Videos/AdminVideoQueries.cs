@@ -14,8 +14,8 @@ using TercerTiempo.Domain.Videos;
 namespace TercerTiempo.Application.Videos;
 
 public sealed record VideoStorageInfoDto(
-    [property: Description("disk (el disco del servidor) o r2 (Cloudflare R2).")] string Provider,
-    [property: Description("La carpeta del servidor o el bucket de R2.")] string Location,
+    [property: Description("Siempre r2 (Cloudflare R2).")] string Provider,
+    [property: Description("El bucket de R2 y, si la tiene, la carpeta del entorno («bucket/carpeta»).")] string Location,
     [property: Description("El navegador pide el archivo directamente al almacén con un enlace firmado (R2).")] bool DirectLinks);
 
 public sealed record AdminVideoDto(
@@ -37,7 +37,7 @@ public sealed record AdminVideoDto(
     DateTimeOffset UploadedAt,
     [property: Description("Personas distintas que lo han visto.")] int Views,
     [property: Description("Estado del análisis del Ojeador (Pending, Running, Ready, Failed, Cancelled, Paused); null si nunca se pidió.")] VideoAnalysisStatus? Analysis,
-    [property: Description("Clave del archivo en el almacén: la ruta dentro de la carpeta de vídeos o del bucket.")] string StorageKey,
+    [property: Description("Clave del archivo en el bucket de R2, con la carpeta del entorno delante.")] string StorageKey,
     string? ProcessingError);
 
 public sealed record AdminVideosDto(
@@ -46,8 +46,7 @@ public sealed record AdminVideosDto(
     [property: Description("Lo que ocupan los vídeos publicados.")] long TotalBytes,
     [property: Description("Lo que se ha ahorrado al comprimir (lo que ocupaban al subirlos menos lo que ocupan ahora).")] long SavedBytes,
     [property: Description("Subidas por trozos sin cerrar: aún no son vídeos.")] int UploadsInProgress,
-    [property: Description("Bytes recibidos de esas subidas.")] long UploadBytes,
-    [property: Description("Bytes libres del disco donde se guardan; null en R2, que no tiene tope.")] long? AvailableBytes);
+    [property: Description("Bytes recibidos de esas subidas.")] long UploadBytes);
 
 // Todos los vídeos de la web, con su club, quién lo subió, lo que ocupan y dónde está cada archivo. Solo el administrador.
 public sealed record ListAdminVideosQuery : IQuery<AdminVideosDto>;
@@ -69,11 +68,10 @@ internal sealed class ListAdminVideosHandler(
 
         var list = await videos.GetAllAsync(cancellationToken);
         var pending = await uploads.GetAllAsync(cancellationToken);
-        var available = await storage.AvailableBytesAsync(cancellationToken);
         var info = AdminVideoStorage.Info(storage);
 
         if (list.Count == 0)
-            return new AdminVideosDto(info, [], 0, 0, pending.Count, pending.Sum(u => u.ReceivedBytes), available);
+            return new AdminVideosDto(info, [], 0, 0, pending.Count, pending.Sum(u => u.ReceivedBytes));
 
         var ids = list.Select(v => v.Id).ToList();
         var teamIds = list.Select(v => v.TeamId).Distinct().ToList();
@@ -102,7 +100,7 @@ internal sealed class ListAdminVideosHandler(
             .ToList();
 
         var saved = list.Where(v => v.OriginalSizeBytes is not null).Sum(v => Math.Max(0, v.OriginalSizeBytes!.Value - v.SizeBytes));
-        return new AdminVideosDto(info, rows, list.Sum(v => v.SizeBytes), saved, pending.Count, pending.Sum(u => u.ReceivedBytes), available);
+        return new AdminVideosDto(info, rows, list.Sum(v => v.SizeBytes), saved, pending.Count, pending.Sum(u => u.ReceivedBytes));
     }
 }
 

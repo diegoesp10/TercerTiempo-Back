@@ -96,7 +96,6 @@ internal sealed class DeleteVideoHandler(
     IMatchVideoViewStore views,
     IVideoStorage storage,
     IVideoProcessingSignal processing,
-    IVideoAnalysisOutputs analysisOutputs,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<DeleteVideoCommand, bool>
 {
@@ -109,7 +108,7 @@ internal sealed class DeleteVideoHandler(
         await Resolvers.SquadForStaffAsync(squads, currentUser, clubs, video.SquadId, clock, cancellationToken);
 
         video.Delete(clock.GetUtcNow());
-        // Con el vídeo se va su análisis: la propuesta, los recortes de los jugadores y la carpeta del analizador.
+        // Con el vídeo se va su análisis: la propuesta y los recortes de los jugadores.
         if (await analyses.GetByVideoAsync(video.Id, cancellationToken) is { } analyzed)
             analyses.Remove(analyzed);
         // Y quién lo había visto: sin el vídeo ya no hace falta guardarlo.
@@ -120,10 +119,10 @@ internal sealed class DeleteVideoHandler(
         // estaba analizando, el trabajador de análisis lo nota en unos segundos (su fila ya no está) y para; la copia que
         // guarda en su equipo la borra él al preguntar por los vídeos que ya no existen.
         processing.Cancel(video.Id);
-        // El vídeo ya está borrado para todos: si el disco falla al quitar los archivos, la respuesta no puede ser un error
-        // (el club volvería a intentarlo y recibiría «no encontrado»); queda un sobrante en disco y nada más.
+        // El vídeo ya está borrado para todos: si R2 falla al quitar el archivo, la respuesta no puede ser un error (el club
+        // volvería a intentarlo y recibiría «no encontrado»); queda un sobrante en el bucket, que la revisión del almacén
+        // del administrador encuentra.
         await BestEffortAsync(() => storage.DeleteAsync(video.StorageKey, CancellationToken.None));
-        await BestEffortAsync(() => analysisOutputs.DeleteAsync(video.Id, CancellationToken.None));
 
         return true;
     }

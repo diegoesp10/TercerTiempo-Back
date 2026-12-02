@@ -52,6 +52,14 @@ namespace TercerTiempo.Infrastructure;
 public static class DependencyInjection
 {
     // La API: todo, con los trabajos en segundo plano (descargas, copias, renovaciones, avisos...).
+    // Solo en el servicio de vídeo: sin la cuenta, el bucket y la clave de R2 no arranca (mejor eso que descubrirlo al subir
+    // el primer vídeo).
+    public static IServiceCollection AddVideoStorageCheck(this IServiceCollection services)
+    {
+        services.AddOptions<VideoStorageOptions>().ValidateOnStart();
+        return services;
+    }
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddInfrastructureCore(configuration);
@@ -420,27 +428,19 @@ public static class DependencyInjection
         services.AddSingleton<IPaymentEventSignal>(sp => sp.GetRequiredService<PaymentEventSignal>());
 
         services.AddMemoryCache();
-        // Los archivos de los vídeos, en disco o en Cloudflare R2 (Videos:Storage:Provider). El servicio de vídeo los sube,
-        // sirve y comprime; la API los lista para el administrador. El analizador local abre los del disco por su ruta.
-        services.AddOptions<VideoStorageOptions>().Bind(configuration.GetSection(VideoStorageOptions.SectionName)).ValidateOnStart();
+        // Los archivos de los vídeos, siempre en Cloudflare R2 (Videos:Storage:R2). Solo el servicio de vídeo los toca (sube,
+        // sirve, comprime y borra) y solo él comprueba la configuración al arrancar (AddVideoStorageCheck): la API no tiene
+        // la clave del bucket ni ninguna ruta que la use, así que nunca crea el almacén.
+        services.AddOptions<VideoStorageOptions>().Bind(configuration.GetSection(VideoStorageOptions.SectionName));
         services.AddSingleton<IValidateOptions<VideoStorageOptions>, VideoStorageOptionsValidator>();
-        services.AddSingleton<FileSystemVideoStorage>();
-        if (configuration.GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>() is { IsR2: true })
-        {
-            services.AddSingleton<R2VideoStorage>();
-            services.AddSingleton<IVideoStorage>(sp => sp.GetRequiredService<R2VideoStorage>());
-        }
-        else
-        {
-            services.AddSingleton<IVideoStorage>(sp => sp.GetRequiredService<FileSystemVideoStorage>());
-        }
+        services.AddSingleton<R2VideoStorage>();
+        services.AddSingleton<IVideoStorage>(sp => sp.GetRequiredService<R2VideoStorage>());
         services.AddSingleton<IVideoTickets, MemoryVideoTickets>();
         services.AddSingleton<IVideoTranscoder, FfmpegTranscoder>();
         services.AddSingleton<IVideoProcessingSignal, VideoProcessingSignal>();
         // El analizador de vídeo (TercerTiempo.Analisis) lo lanza el trabajador de análisis desde el equipo con la GPU
         // (AddAnalysisWorker); el servicio de vídeo le reparte la cola por /media/analyzer y la API solo lee el resultado.
         services.AddSingleton<IAnalyzerVideoLinks, AnalyzerVideoLinks>();
-        services.AddSingleton<IVideoAnalysisOutputs, VideoAnalysisOutputs>();
         services.AddSingleton<IVideoJobLog, VideoJobLog>();
         services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
         services.AddSingleton<TercerTiempo.Application.Passes.IClubPayoutProvider, TercerTiempo.Infrastructure.Passes.SimulatedPayoutProvider>();

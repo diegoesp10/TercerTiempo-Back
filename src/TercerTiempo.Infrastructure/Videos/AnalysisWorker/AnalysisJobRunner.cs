@@ -38,7 +38,7 @@ internal sealed class AnalysisJobRunner(
         {
             try
             {
-                files = copies.Shared(job) ?? await copies.DownloadAsync(job, reporter, running.Token);
+                files = await copies.DownloadAsync(job, reporter, running.Token);
                 run = await analyzer.AnalyzeAsync(
                     new VideoAnalysisRequest(job.VideoId, job.Label, files.VideoPath, files.OutputFolder, job.OurTeam, job.RivalTeam, job.PitchLengthM, job.PitchWidthM, job.Roster),
                     reporter.OnUpdateAsync,

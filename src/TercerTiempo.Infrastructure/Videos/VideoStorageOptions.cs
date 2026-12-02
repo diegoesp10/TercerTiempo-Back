@@ -3,30 +3,21 @@ using TercerTiempo.Application.Abstractions.Videos;
 
 namespace TercerTiempo.Infrastructure.Videos;
 
-// Dónde se guardan los vídeos (sección Videos:Storage de appsettings.{Entorno}.json del servicio de vídeo, que es el único
-// que toca los archivos). Provider "disk": en Videos:Directory del servidor. Provider "r2": en un bucket de Cloudflare R2;
-// la clave de acceso nunca va en el repositorio (user-secrets, o TT_R2_ACCESS_KEY_ID y TT_R2_SECRET_ACCESS_KEY del .env,
-// que compose.yaml pasa como Videos__Storage__R2__AccessKeyId y Videos__Storage__R2__SecretAccessKey).
+// Dónde se guardan los vídeos: siempre en un bucket de Cloudflare R2 (sección Videos:Storage:R2 de
+// appsettings.{Entorno}.json del servicio de vídeo, que es el único que toca los archivos). En el servidor solo queda la
+// carpeta de trabajo de la compresión (Videos:Directory). La clave de acceso nunca va en el repositorio (user-secrets, o
+// TT_R2_ACCESS_KEY_ID y TT_R2_SECRET_ACCESS_KEY del .env, que compose.yaml pasa como Videos__Storage__R2__AccessKeyId y
+// Videos__Storage__R2__SecretAccessKey).
 public sealed class VideoStorageOptions
 {
     public const string SectionName = "Videos:Storage";
-    public const string DiskProvider = "disk";
     public const string R2Provider = "r2";
 
-    public string Provider { get; set; } = DiskProvider;
-
     public R2StorageOptions R2 { get; set; } = new();
-
-    public bool IsR2 => string.Equals(Provider?.Trim(), R2Provider, StringComparison.OrdinalIgnoreCase);
-
-    public bool IsDisk => string.IsNullOrWhiteSpace(Provider) || string.Equals(Provider.Trim(), DiskProvider, StringComparison.OrdinalIgnoreCase);
 
     // Por qué no se puede arrancar con esta configuración; null si se puede.
     public string? Problem(int chunkSizeMb)
     {
-        if (IsDisk) return null;
-        if (!IsR2) return $"Videos:Storage:Provider tiene que ser {DiskProvider} o {R2Provider}";
-
         var r2 = R2;
         if (string.IsNullOrWhiteSpace(r2.ServiceUrl) && string.IsNullOrWhiteSpace(r2.AccountId))
             return "falta Videos:Storage:R2:AccountId, el id de la cuenta de Cloudflare";
@@ -35,6 +26,8 @@ public sealed class VideoStorageOptions
         if (!string.IsNullOrWhiteSpace(r2.PublicServiceUrl) && !Uri.TryCreate(r2.PublicServiceUrl.Trim(), UriKind.Absolute, out _))
             return "Videos:Storage:R2:PublicServiceUrl no es una dirección válida";
         if (string.IsNullOrWhiteSpace(r2.Bucket)) return "falta Videos:Storage:R2:Bucket, el nombre del bucket";
+        if (r2.KeyPrefix() is null)
+            return "Videos:Storage:R2:Prefix solo admite minúsculas, números y guiones, con «/» entre carpetas (por ejemplo «fakedatos»)";
         if (string.IsNullOrWhiteSpace(r2.AccessKeyId) || string.IsNullOrWhiteSpace(r2.SecretAccessKey))
             return "faltan Videos:Storage:R2:AccessKeyId y SecretAccessKey, la clave de acceso al bucket (user-secrets o variables de entorno)";
         // R2, como S3, pide que cada parte de una subida por partes mida al menos 5 MiB (menos la última): cada trozo de la
@@ -64,6 +57,11 @@ public sealed class R2StorageOptions
 
     public string Bucket { get; set; } = "";
 
+    // Carpeta del entorno dentro del bucket (development, fakedatos, pilot): varios entornos pueden compartir uno sin
+    // verse. Cada entorno solo lee, lista y borra lo de su carpeta, así que la revisión del almacén de uno nunca toma los
+    // vídeos de otro por sobrantes. Vacío: todo el bucket es de este entorno (producción, con su propio bucket).
+    public string Prefix { get; set; } = "";
+
     public string AccessKeyId { get; set; } = "";
 
     public string SecretAccessKey { get; set; } = "";
@@ -89,4 +87,14 @@ public sealed class R2StorageOptions
     }
 
     public Uri PublicEndpoint() => string.IsNullOrWhiteSpace(PublicServiceUrl) ? Endpoint() : new Uri(PublicServiceUrl.Trim());
+
+    // Lo que va delante de cada clave («fakedatos/»); "" sin carpeta y null si Prefix no vale.
+    public string? KeyPrefix()
+    {
+        var prefix = (Prefix ?? "").Trim().Trim('/');
+        if (prefix.Length == 0) return "";
+        return prefix.Length <= 60 && VideoKeys.IsSafe(prefix) && prefix.Split('/').All(part => part.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'z' or '-'))
+            ? prefix + "/"
+            : null;
+    }
 }

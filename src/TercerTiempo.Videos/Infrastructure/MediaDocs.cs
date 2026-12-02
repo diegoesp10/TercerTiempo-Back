@@ -28,10 +28,10 @@ internal static class MediaDocs
         2. `POST /media/videos/{videoId}/download-ticket` → `GET /media/videos/{videoId}/download?ticket=` (solo el club,
            el cuerpo técnico y quien tenga un pase con descarga).
 
-        **Dónde se guardan** (`Videos:Storage:Provider`): `disk`, la carpeta `Videos:Directory` del servidor (por defecto),
-        o `r2`, un bucket de Cloudflare R2 por su API de S3. Cada archivo va en una carpeta legible por club
-        (`clubs/<club>/2026-11-30-local-vs-visitante-<sufijo>.mp4`, o `equipos/<equipo>/` si el equipo no es de ningún
-        club). Con R2, `stream` y `download` responden **302** a un enlace firmado de R2 y el navegador pide allí el
+        **Dónde se guardan**: siempre en un bucket de Cloudflare R2 por su API de S3 (`Videos:Storage:R2`), dentro de la
+        carpeta del entorno (`Prefix`: los entornos de prueba comparten bucket). Cada archivo va en una carpeta legible por
+        club (`<entorno>/clubs/<club>/2026-11-30-local-vs-visitante-<sufijo>.mp4`, o `equipos/<equipo>/` si el equipo no es
+        de ningún club). `stream` y `download` responden **302** a un enlace firmado de R2 y el navegador pide allí el
         archivo (con rangos); la subida por trozos va a una subida multiparte de R2.
 
         **Analizar** (solo el trabajador de análisis, con su propia clave: `Authorization: Analyzer <clave>`)

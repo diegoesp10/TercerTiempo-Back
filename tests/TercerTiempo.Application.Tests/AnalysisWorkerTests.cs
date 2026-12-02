@@ -188,22 +188,22 @@ public class AnalysisWorkerTests
     }
 
     [Fact]
-    public async Task With_everything_on_one_computer_the_video_is_read_from_the_shared_folder_and_the_result_goes_back_with_its_models()
+    public async Task The_video_is_downloaded_to_the_worker_and_the_result_goes_back_with_its_models()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         world.Analyzer.Run = VideoAnalysisSamples.Run() with { Models = [new VideoAnalysisModel("balon", "RF-DETR Medium", "rfdetr-balon-20261117-v2", "PyTorch", "7ac16f16")] };
         world.Analyzer.Updates = [new(Log: "Equipos separados"), new(Percent: 50, Live: new VideoAnalysisLive("tracking", false))];
         var job = WorkerWorld.Job();
 
         await world.Runner.RunAsync(job, default);
 
-        Assert.Equal(Path.Combine(world.SharedFolder!, "comprimido.mp4"), world.Analyzer.Request!.VideoPath);
-        Assert.Equal(Path.Combine(world.SharedFolder!, "analysis", job.VideoId.ToString("N")), world.Analyzer.Request.OutputFolder);
+        Assert.Equal(Path.Combine(world.Copies.DownloadFolder(job.VideoId), "comprimido.mp4"), world.Analyzer.Request!.VideoPath);
+        Assert.Equal(world.Copies.OutputFolder(job.VideoId), world.Analyzer.Request.OutputFolder);
         Assert.Equal(("CD Vallobín", "Real Titánico", (decimal?)100m), (world.Analyzer.Request.OurTeam, world.Analyzer.Request.RivalTeam, world.Analyzer.Request.PitchLengthM));
-        Assert.Equal(0, world.Api.Downloads);
+        Assert.Equal(1, world.Api.Downloads);
         var result = Assert.Single(world.Api.Results);
-        Assert.Equal(($"analysis/{job.VideoId:N}", job.JobRunId, "Ojeador", "7ac16f16"), (result.OutputPath, result.JobRunId, result.AnalyzerName, result.Models.Single().Fingerprint));
+        Assert.Equal(($"analisis/{job.VideoId:N}", job.JobRunId, "Ojeador", "7ac16f16"), (result.OutputPath, result.JobRunId, result.AnalyzerName, result.Models.Single().Fingerprint));
         Assert.Equal([696, 781], result.Crops.Select(c => c.Tracklet));
         Assert.Contains("Equipos separados", world.Api.LogLines);
         Assert.Empty(world.Api.Failures);
@@ -243,7 +243,7 @@ public class AnalysisWorkerTests
     public async Task When_the_server_says_stop_the_analyzer_is_cut_nothing_is_delivered_and_its_run_is_closed()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         world.Analyzer.Run = VideoAnalysisSamples.Run();
         var cut = false;
         world.Analyzer.WhileRunning = async (_, token) =>
@@ -258,7 +258,8 @@ public class AnalysisWorkerTests
                 throw;
             }
         };
-        world.Api.Answer = _ => AnalyzerCommand.Stop;
+        // Mientras se baja el vídeo sigue; con el analizador ya en marcha, el servidor dice que pare.
+        world.Api.Answer = _ => world.Analyzer.Request is null ? AnalyzerCommand.Continue : AnalyzerCommand.Stop;
         var job = WorkerWorld.Job();
 
         await world.Runner.RunAsync(job, default);
@@ -274,15 +275,16 @@ public class AnalysisWorkerTests
     public async Task A_pause_from_the_app_reaches_the_analyzer_and_so_does_the_resume()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         world.Analyzer.Run = VideoAnalysisSamples.Run();
-        var answer = new StrongBox<AnalyzerCommand>(AnalyzerCommand.Continue);
+        var answer = new StrongBox<AnalyzerCommand>(AnalyzerCommand.Pause);
         world.Api.Answer = _ => answer.Value;
         var timeline = new List<bool>();
         world.Analyzer.WhileRunning = async (control, token) =>
         {
-            // Pausado ya al pedirlo: empieza parado hasta que lo reanudan.
+            // Pausado ya al pedirlo (y mientras se bajaba el vídeo): empieza parado hasta que lo reanudan.
             timeline.Add(control.Paused);
+            answer.Value = AnalyzerCommand.Continue;
             await WaitFor(() => !control.Paused, token);
             answer.Value = AnalyzerCommand.Pause;
             await WaitFor(() => control.Paused, token);
@@ -302,7 +304,7 @@ public class AnalysisWorkerTests
     public async Task A_failure_of_the_analysis_itself_is_definitive_and_a_passing_one_is_not()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         var job = WorkerWorld.Job();
         world.Analyzer.Failure = new VideoAnalysisException("Este equipo no tiene una GPU que el analizador pueda usar (torch no ve CUDA): el vídeo no se analiza.");
 
@@ -320,7 +322,7 @@ public class AnalysisWorkerTests
     public async Task Shutting_down_mid_analysis_gives_the_video_back_to_the_queue()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         var job = WorkerWorld.Job();
         using var stopping = new CancellationTokenSource();
         world.Analyzer.WhileRunning = async (_, token) =>
@@ -340,7 +342,7 @@ public class AnalysisWorkerTests
     public async Task The_result_is_delivered_again_after_a_passing_error_and_a_refused_one_ends_as_a_failure()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         world.Analyzer.Run = VideoAnalysisSamples.Run();
         var job = WorkerWorld.Job();
         world.Api.CompleteFailures.Enqueue(new AnalyzerServerException(503, "El servidor contestó 503: se está reiniciando", transient: true));
@@ -362,7 +364,7 @@ public class AnalysisWorkerTests
     public async Task Crops_that_do_not_fit_in_one_request_are_left_out()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         var crops = Enumerable.Range(1, 30).ToDictionary(i => i, _ => new byte[AnalyzerProtocol.MaxCropBytes]);
         crops[100] = new byte[AnalyzerProtocol.MaxCropBytes + 1];
         world.Analyzer.Run = VideoAnalysisSamples.Run() with { Crops = crops };
@@ -395,18 +397,6 @@ public class AnalysisWorkerTests
     }
 
     [Fact]
-    public void A_storage_key_outside_the_shared_folder_is_never_read()
-    {
-        using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
-        File.WriteAllBytes(Path.Combine(disk.Path, "secreto.mp4"), [1]);
-
-        Assert.NotNull(world.Copies.Shared(WorkerWorld.Job()));
-        Assert.Null(world.Copies.Shared(WorkerWorld.Job(key: "../secreto.mp4")));
-        Assert.Null(world.Copies.Shared(WorkerWorld.Job(key: "no-existe.mp4")));
-    }
-
-    [Fact]
     public async Task The_copies_of_the_videos_the_club_deleted_are_removed_and_nothing_else()
     {
         using var disk = new TempFolder();
@@ -433,7 +423,7 @@ public class AnalysisWorkerTests
     public async Task The_worker_introduces_itself_analyzes_what_it_is_given_and_says_goodbye_when_stopped()
     {
         using var disk = new TempFolder();
-        var world = new WorkerWorld(disk, sharedVideo: true);
+        var world = new WorkerWorld(disk);
         world.Analyzer.Run = VideoAnalysisSamples.Run();
         world.Api.Jobs.Enqueue(WorkerWorld.Job());
         var service = world.Service();
@@ -561,23 +551,16 @@ internal sealed class WorkerWorld
     public readonly FakeAnalyzer Analyzer = new();
     public readonly AnalyzerLocalCopies Copies;
     public readonly AnalysisJobRunner Runner;
-    public readonly string? SharedFolder;
     private readonly AnalysisWorkerOptions _options;
 
-    public WorkerWorld(TempFolder disk, bool sharedVideo = false)
+    public WorkerWorld(TempFolder disk)
     {
-        if (sharedVideo)
-        {
-            SharedFolder = disk.Create("videos");
-            File.WriteAllBytes(Path.Combine(SharedFolder, "comprimido.mp4"), [1, 2, 3, 4]);
-        }
         _options = new AnalysisWorkerOptions
         {
             Server = "http://127.0.0.1:8180",
             Key = "clave",
             Directory = disk.Path,
             WorkDirectory = Path.Combine(disk.Path, "trabajador"),
-            SharedVideosDirectory = SharedFolder ?? "",
             PollSeconds = 5,
         };
         Copies = new AnalyzerLocalCopies(Options.Create(_options), Api, Fast, TimeProvider.System, NullLogger<AnalyzerLocalCopies>.Instance);

@@ -81,7 +81,7 @@ internal static class AnalyzerEndpoints
             .WithTags("Analizador")
             .WithName("DownloadVideoForAnalysis")
             .WithSummary("Bajar el vídeo para analizarlo")
-            .WithDescription("El archivo del vídeo tal como está guardado, con rangos (Range/206) para seguir una descarga cortada. Con los vídeos en R2 (Videos:Storage:Provider = r2) no lo sirve: responde 302 a un enlace firmado de R2, que también admite rangos (el cliente HTTP no lleva allí la cabecera Authorization). Con la clave del trabajador y el enlace firmado de …/jobs/claim.")
+            .WithDescription("El archivo del vídeo tal como está guardado, con rangos (Range/206) para seguir una descarga cortada. Los vídeos están en R2, así que no lo sirve: responde 302 a un enlace firmado de R2, que también admite rangos (el cliente HTTP no lleva allí la cabecera Authorization). Con la clave del trabajador y el enlace firmado de …/jobs/claim.")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return app;

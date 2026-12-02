@@ -68,22 +68,33 @@ public class VideoKeysTests
 public class VideoStorageOptionsTests
 {
     [Fact]
-    public void Disk_needs_nothing_and_r2_says_what_is_missing()
+    public void Without_the_bucket_it_says_what_is_missing()
     {
-        Assert.Null(new VideoStorageOptions().Problem(16));
-        Assert.Contains("Provider", new VideoStorageOptions { Provider = "s4" }.Problem(16));
-
-        var r2 = new VideoStorageOptions { Provider = "r2" };
-        Assert.Contains("AccountId", r2.Problem(16));
-        r2.R2.AccountId = "abc123";
-        Assert.Contains("Bucket", r2.Problem(16));
-        r2.R2.Bucket = "tercertiempo-videos";
-        Assert.Contains("AccessKeyId", r2.Problem(16));
-        r2.R2.AccessKeyId = "id";
-        r2.R2.SecretAccessKey = "secreto";
-        Assert.Null(r2.Problem(16));
-        Assert.Contains("ChunkSizeMb", r2.Problem(4));
+        var options = new VideoStorageOptions();
+        Assert.Contains("AccountId", options.Problem(16));
+        options.R2.AccountId = "abc123";
+        Assert.Contains("Bucket", options.Problem(16));
+        options.R2.Bucket = "tercertiempo-videos";
+        Assert.Contains("AccessKeyId", options.Problem(16));
+        options.R2.AccessKeyId = "id";
+        options.R2.SecretAccessKey = "secreto";
+        Assert.Null(options.Problem(16));
+        Assert.Contains("ChunkSizeMb", options.Problem(4));
+        options.R2.Prefix = "Fake Datos";
+        Assert.Contains("Prefix", options.Problem(16));
     }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("fakedatos", "fakedatos/")]
+    [InlineData("/pilot/", "pilot/")]
+    [InlineData("pruebas/diego-1", "pruebas/diego-1/")]
+    [InlineData("FakeDatos", null)]
+    [InlineData("fake datos", null)]
+    [InlineData("../fuera", null)]
+    [InlineData("a//b", null)]
+    public void The_prefix_is_a_plain_folder(string prefix, string? expected) =>
+        Assert.Equal(expected, new R2StorageOptions { Prefix = prefix }.KeyPrefix());
 
     [Fact]
     public void The_endpoint_carries_the_jurisdiction_of_the_bucket()
@@ -97,103 +108,50 @@ public class VideoStorageOptionsTests
     }
 }
 
-public class FileSystemVideoStorageTests : IDisposable
+// Firmar un enlace no hace ninguna petición: se prueba la carpeta del entorno sin un bucket de verdad.
+public class R2VideoStoragePrefixTests
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "tt-videos-" + Guid.NewGuid().ToString("N"));
-    private readonly FileSystemVideoStorage _storage;
-    private static readonly VideoObjectName Name = new("clubs/cd-vallobin", "2026-11-30-cd-vallobin-vs-astur", ".mp4");
-
-    public FileSystemVideoStorageTests() =>
-        _storage = new FileSystemVideoStorage(Options.Create(new VideoOptions { Directory = _root }));
+    private static R2VideoStorage Storage(string prefix) => new(
+        Options.Create(new VideoStorageOptions
+        {
+            R2 = new R2StorageOptions { AccountId = "abc123", Bucket = "tercertiempo-videos-pruebas", Prefix = prefix, AccessKeyId = "id", SecretAccessKey = "secreto" },
+        }),
+        Options.Create(new VideoOptions { Directory = Path.GetTempPath() }),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<R2VideoStorage>.Instance);
 
     [Fact]
-    public async Task Chunked_upload_lands_in_the_club_folder_once_it_measures_what_was_announced()
+    public async Task Each_environment_only_reaches_its_own_folder()
     {
-        var upload = await _storage.BeginUploadAsync(Name, "video/mp4", default);
-        Assert.Equal(5, await _storage.AppendUploadAsync(upload, 0, Bytes("hola "), 0, 5, default));
-        // Un trozo cortado no deja nada y el reintento entra limpio.
-        Assert.Equal(0, await _storage.AppendUploadAsync(upload, 1, Bytes("mun"), 5, 5, default));
-        Assert.Equal(5, await _storage.AppendUploadAsync(upload, 1, Bytes("mundo"), 5, 5, default));
+        using var storage = Storage("fakedatos");
+        Assert.Equal("tercertiempo-videos-pruebas/fakedatos", storage.Info.Location);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _storage.CommitUploadAsync(upload, 11, default));
-        var key = await _storage.CommitUploadAsync(upload, 10, default);
+        var link = await storage.DirectLinkAsync("fakedatos/clubs/cd-vallobin/partido.mp4", new VideoLink("video/mp4", null), default);
+        Assert.Contains("/tercertiempo-videos-pruebas/fakedatos/clubs/cd-vallobin/partido.mp4", link!.AbsoluteUri);
 
-        Assert.StartsWith("clubs/cd-vallobin/2026-11-30-cd-vallobin-vs-astur-", key);
-        Assert.Equal("hola mundo", await File.ReadAllTextAsync(Path.Combine(_root, key)));
-        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "uploads")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storage.DirectLinkAsync("pilot/clubs/cd-vallobin/partido.mp4", new VideoLink("video/mp4", null), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storage.DirectLinkAsync("clubs/cd-vallobin/partido.mp4", new VideoLink("video/mp4", null), default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storage.DeleteAsync("fakedatos/../pilot/partido.mp4", default));
     }
 
     [Fact]
-    public async Task Uploads_started_before_the_folders_still_complete()
+    public async Task Without_prefix_the_whole_bucket_is_the_environment()
     {
-        Directory.CreateDirectory(Path.Combine(_root, "uploads"));
-        await File.WriteAllTextAsync(Path.Combine(_root, "uploads", "0193f2c1a7b84e2f9c3d5e6f7a8b9c0d.part"), "abc");
-
-        var key = await _storage.CommitUploadAsync("uploads/0193f2c1a7b84e2f9c3d5e6f7a8b9c0d.part", 3, default);
-
-        Assert.Equal("0193f2c1a7b84e2f9c3d5e6f7a8b9c0d.mp4", key);
-        Assert.Equal("abc", await File.ReadAllTextAsync(Path.Combine(_root, key)));
-    }
-
-    [Fact]
-    public async Task Listing_shows_the_saved_videos_but_not_uploads_work_or_analyses()
-    {
-        var saved = await _storage.SaveAsync(Bytes("vídeo"), 6, Name, "video/mp4", default);
-        await File.WriteAllTextAsync(Path.Combine(_root, "antiguo.mp4"), "x");
-        await _storage.BeginUploadAsync(Name, "video/mp4", default);
-        await File.WriteAllTextAsync(_storage.NewWorkFile(".mp4"), "trabajo");
-        Directory.CreateDirectory(Path.Combine(_root, "analysis", "abc"));
-        await File.WriteAllTextAsync(Path.Combine(_root, "analysis", "abc", "acta.json"), "{}");
-
-        var listed = new List<StoredVideoObject>();
-        await foreach (var item in _storage.ListAsync(default)) listed.Add(item);
-
-        Assert.Equal(["antiguo.mp4", saved], listed.Select(o => o.Key).Order(StringComparer.Ordinal));
-        Assert.Equal(1, _storage.CleanWork());
-    }
-
-    [Fact]
-    public async Task Compression_works_on_the_file_itself_and_publishes_into_the_folder()
-    {
-        var original = await _storage.SaveAsync(Bytes("original"), 8, Name, "video/webm", default);
-        await using (var copy = await _storage.LocalCopyAsync(original, default))
-            Assert.Equal(Path.Combine(_root, original.Replace('/', Path.DirectorySeparatorChar)), copy.Path);
-
-        var work = _storage.NewWorkFile(".mp4");
-        await File.WriteAllTextAsync(work, "comprimido");
-        var key = await _storage.PublishAsync(work, Name, "video/mp4", default);
-
-        Assert.False(File.Exists(work));
-        Assert.Equal("comprimido", await File.ReadAllTextAsync(Path.Combine(_root, key)));
-        Assert.Null(await _storage.DirectLinkAsync(key, new VideoLink("video/mp4", null), default));
-    }
-
-    [Fact]
-    public async Task Keys_that_leave_the_folder_are_refused()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _storage.OpenReadAsync("../fuera.mp4", default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _storage.DeleteAsync("clubs/../../fuera.mp4", default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _storage.CommitUploadAsync("clubs/x.mp4|../../a", 1, default));
-    }
-
-    private static MemoryStream Bytes(string text) => new(Encoding.UTF8.GetBytes(text));
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        using var storage = Storage("");
+        Assert.Equal("tercertiempo-videos-pruebas", storage.Info.Location);
+        Assert.NotNull(await storage.DirectLinkAsync("clubs/cd-vallobin/partido.mp4", new VideoLink("video/mp4", null), default));
     }
 }
 
 public class AdminVideoStorageCheckTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "tt-videos-" + Guid.NewGuid().ToString("N"));
-    private readonly FileSystemVideoStorage _storage;
+    private readonly DiskVideoStorage _storage;
     private readonly List<MatchVideo> _videos = [];
     private readonly List<VideoUploadSession> _uploads = [];
     private static readonly VideoObjectName Name = new("clubs/cd-vallobin", "2026-11-30-cd-vallobin-vs-astur", ".mp4");
 
     public AdminVideoStorageCheckTests() =>
-        _storage = new FileSystemVideoStorage(Options.Create(new VideoOptions { Directory = _root }));
+        _storage = new DiskVideoStorage(Options.Create(new VideoOptions { Directory = _root }));
 
     [Fact]
     public async Task The_check_finds_files_without_video_and_videos_without_file()
