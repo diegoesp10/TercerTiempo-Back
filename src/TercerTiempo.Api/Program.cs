@@ -65,6 +65,9 @@ app.UseCors();
 // Límite de llamadas por IP y por endpoint (429 + Retry-After; bloqueos de 5 min, 30 min, 1 día... por reincidencia).
 app.UseClientThrottling();
 
+// Y uno más estricto, por IP, para recuperar la contraseña (PasswordResetRateLimits).
+app.UseRateLimiter();
+
 app.UseAuthentication();
 app.UseAuthorization();
 

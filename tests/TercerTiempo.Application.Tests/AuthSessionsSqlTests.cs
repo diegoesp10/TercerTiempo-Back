@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Infrastructure.Identity;
 using TercerTiempo.Infrastructure.Persistence;
 
@@ -108,7 +109,7 @@ public class AuthSessionsSqlTests
 
             // Y al cambiarla se cierran todas: también una abierta con el sello nuevo.
             var after = await sessions.OpenAsync(user.Id, persistent: true, default);
-            await sessions.CloseAllAsync(user.Id, default);
+            await sessions.CloseAllAsync(user.Id, SessionsClosedBy.PasswordChange, default);
             Assert.Null(await sessions.RenewAsync(after.Refresh.Token, default));
 
             // Lo cerrado hace más de una semana se borra al abrir otra; nunca se guarda el token, solo su huella.

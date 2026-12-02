@@ -11,6 +11,14 @@ public sealed record OpenedSession(Guid SessionId, RefreshCredential Refresh);
 // la que se dio entonces; no se toca.
 public sealed record RenewedSession(Guid UserId, string Email, Guid SessionId, RefreshCredential? Refresh);
 
+// Por qué se cierran todas las sesiones de una cuenta: el cambio de contraseña desde la cuenta o la contraseña nueva
+// puesta con el enlace del correo.
+public enum SessionsClosedBy
+{
+    PasswordChange,
+    PasswordReset,
+}
+
 // Sesiones de las cuentas (club, cuerpo técnico y jugador; el administrador no renueva: entra cada vez con su segundo
 // paso). El token de acceso dura poco y la sesión se alarga con cada renovación hasta su tope.
 public interface IAuthSessions
@@ -26,6 +34,6 @@ public interface IAuthSessions
     // «Salir»: por la cookie o, si no llega, por la sesión del token de acceso.
     Task CloseAsync(string? refreshToken, Guid? sessionId, CancellationToken cancellationToken);
 
-    // Todas las de la cuenta (al cambiar la contraseña).
-    Task CloseAllAsync(Guid userId, CancellationToken cancellationToken);
+    // Todas las de la cuenta (al cambiar la contraseña o al poner una nueva con el enlace del correo).
+    Task CloseAllAsync(Guid userId, SessionsClosedBy reason, CancellationToken cancellationToken);
 }

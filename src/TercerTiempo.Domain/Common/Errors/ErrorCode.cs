@@ -13,6 +13,7 @@ public static class ErrorCode
     public const string TitleBadRequest = "title.bad_request";
     public const string TitleInternal = "title.internal";
     public const string TitleTooManyRequests = "title.too_many_requests";
+    public const string TitleUnavailable = "title.unavailable";
 
     // Comunes (Guard y errores no controlados)
     public const string CommonRequired = "common.required";
@@ -63,6 +64,9 @@ public static class ErrorCode
     public const string AuthCurrentPasswordWrong = "auth.current_password_wrong";
     public const string AuthPasswordChangeTooSoon = "auth.password_change_too_soon";
     public const string AuthLockedOut = "auth.locked_out";
+    public const string AuthResetLinkInvalid = "auth.reset_link_invalid";
+    public const string AuthResetTooMany = "auth.reset_too_many";
+    public const string EmailUnavailable = "email.unavailable";
     public const string AuthClubNotInCatalog = "auth.club_not_in_catalog";
     public const string AuthClubAlreadyRegistered = "auth.club_already_registered";
     public const string AuthClubInviteRequired = "auth.club_invite_required";

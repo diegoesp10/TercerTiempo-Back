@@ -18,6 +18,10 @@ services:
       # Pagos: tras pagar en Stripe se vuelve a la web pública.
       Licensing__Stripe__SuccessUrl: "${TT_PUBLIC_URL:-http://127.0.0.1:8180}/pago/{CHECKOUT_SESSION_ID}"
       Licensing__Stripe__CancelUrl: "${TT_PUBLIC_URL:-http://127.0.0.1:8180}/licencias"
+      # Los enlaces de los correos (poner una contraseña nueva) llevan a la web pública.
+      Email__WebUrl: "${TT_PUBLIC_URL:-http://127.0.0.1:8180}"
+      # Claves de Data Protection (firman esos enlaces): en su volumen, para que un reinicio no los deje sin valor.
+      DataProtection__KeysDirectory: /app/keys
       # Si la API admite pedir análisis lo dice su appsettings.{Entorno}.json (Analysis:Enabled: Development y FakeDatos
       # sí, Pilot y Production no). En Docker no hay quien los haga (ver el servicio videos): los atiende un analizador
       # fuera de Docker, Start-Analyzer.ps1, que lee los vídeos del volumen desde Windows. Si no hay ninguno encendido,
@@ -27,6 +31,7 @@ services:
       - "127.0.0.1:${TT_API_PORT:-8181}:8080"
     volumes:
       - api-data:/app/data
+      - api-keys:/app/keys
     networks:
       tercertiempo:
         aliases:
@@ -97,4 +102,10 @@ volumes:
   # Escudos, fotos y vídeos. Cada entorno tiene el suyo (TT_DATA_VOLUME en su .env).
   api-data:
     name: "${TT_DATA_VOLUME:?Falta TT_DATA_VOLUME: arranca con Start-Docker.ps1 o pasa --env-file}"
+    external: true
+  # Claves de Data Protection de la API. Aparte de api-data, que también monta el servicio de vídeo y lee el analizador
+  # desde Windows: estas solo las ve la API. Cada entorno tiene el suyo (TT_KEYS_VOLUME; Start-Docker.ps1 lo saca de
+  # TT_DATA_VOLUME si falta). Si se pierde no pasa nada grave: los enlaces ya mandados dejan de valer y se piden otros.
+  api-keys:
+    name: "${TT_KEYS_VOLUME:?Falta TT_KEYS_VOLUME: arranca con Start-Docker.ps1 o pasa --env-file}"
     external: true

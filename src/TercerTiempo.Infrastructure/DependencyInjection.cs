@@ -1,10 +1,12 @@
 using System.Net.Http.Headers;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using TercerTiempo.Application.Abstractions.Email;
 using TercerTiempo.Application.Abstractions.FootballData;
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Medical;
@@ -24,6 +26,7 @@ using TercerTiempo.Domain.Squads;
 using TercerTiempo.Domain.Standings;
 using TercerTiempo.Domain.Teams;
 using TercerTiempo.Domain.Videos;
+using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Licensing;
 using TercerTiempo.Domain.Licensing;
 using TercerTiempo.Infrastructure.Licensing;
@@ -31,6 +34,7 @@ using TercerTiempo.Infrastructure.FootballData;
 using TercerTiempo.Infrastructure.FootballData.Fake;
 using TercerTiempo.Infrastructure.FootballData.FutbolAsturiano;
 using TercerTiempo.Infrastructure.FootballData.JsonFiles;
+using TercerTiempo.Infrastructure.Email;
 using TercerTiempo.Infrastructure.Identity;
 using TercerTiempo.Infrastructure.Jobs;
 using TercerTiempo.Infrastructure.Medical;
@@ -65,6 +69,7 @@ public static class DependencyInjection
 
         AddPersistence(services, configuration);
         AddIdentity(services, configuration);
+        AddEmail(services, configuration);
         AddFootballData(services, configuration);
         AddOfficialSheets(services, configuration);
         AddVideos(services, configuration);
@@ -116,6 +121,22 @@ public static class DependencyInjection
 
         // Cola de avisos de la pasarela (webhooks de Stripe o eventos de la simulada) y el proceso que los aplica.
         services.AddHostedService<PaymentEventWorker>();
+
+        // Los correos encolados (enlace de la contraseña nueva, aviso de que ha cambiado) salen por aquí.
+        services.AddHostedService<EmailOutboxWorker>();
+    }
+
+    // Correo: la cola la tiene cualquier proceso (los handlers que encolan se registran en todos), pero solo la API la
+    // vacía (EmailOutboxWorker). Email:Provider elige la carpeta de pruebas o el servidor SMTP.
+    private static void AddEmail(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<EmailOptions>().Bind(configuration.GetSection(EmailOptions.SectionName));
+        services.AddSingleton<EmailOutbox>();
+        services.AddSingleton<IEmailOutbox>(sp => sp.GetRequiredService<EmailOutbox>());
+
+        var settings = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+        if (settings.IsFolder) services.AddSingleton<IEmailSender, FolderEmailSender>();
+        else services.AddSingleton<IEmailSender, SmtpEmailSender>();
     }
 
     private static void AddPersistence(IServiceCollection services, IConfiguration configuration)
@@ -213,12 +234,25 @@ public static class DependencyInjection
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<AppDbContext>()
             .AddPasswordValidator<PasswordRulesValidator>()
-            .AddTokenProvider<AuthenticatorTokenProvider<ApplicationUser>>(TokenOptions.DefaultAuthenticatorProvider);
+            .AddTokenProvider<AuthenticatorTokenProvider<ApplicationUser>>(TokenOptions.DefaultAuthenticatorProvider)
+            // El del enlace para poner una contraseña nueva: firmado y cifrado con Data Protection, caduca a la hora y deja
+            // de valer en cuanto cambia la contraseña (lleva la SecurityStamp).
+            .AddTokenProvider<DataProtectorTokenProvider<ApplicationUser>>(TokenOptions.DefaultProvider);
 
+        services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordPolicy.ResetLinkLifetime);
         services.Configure<PasswordHasherOptions>(IdentitySetup.ConfigureHasher);
         services.AddSingleton<SessionStamps>();
-        // Solo para el billete del segundo paso del administrador (5 minutos): no hace falta guardar las claves.
-        services.AddDataProtection();
+
+        // Las claves de Data Protection firman los enlaces de la contraseña nueva (1 hora) y el billete del segundo paso
+        // del administrador (5 minutos). Con DataProtection:KeysDirectory se guardan ahí (en Docker, un volumen que solo
+        // monta la API), y un reinicio no deja sin valor los enlaces ya mandados; en Windows, además, cifradas con DPAPI.
+        // Sin él, donde las deja el sistema: en Windows, el perfil del usuario; en un contenedor, solo en memoria.
+        var dataProtection = services.AddDataProtection().SetApplicationName("TercerTiempo");
+        if (configuration["DataProtection:KeysDirectory"] is { Length: > 0 } keysDirectory)
+        {
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.GetFullPath(keysDirectory)));
+            if (OperatingSystem.IsWindows()) dataProtection.ProtectKeysWithDpapi();
+        }
 
         services.AddOptions<JwtOptions>()
             .Bind(configuration.GetSection(JwtOptions.SectionName))

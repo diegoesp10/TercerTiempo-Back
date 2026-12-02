@@ -58,6 +58,7 @@ internal static class AuthSessionClosed
 {
     public const string Logout = "logout";
     public const string PasswordChanged = "password";
+    public const string PasswordReset = "password-reset";
     public const string Reused = "reused";
     public const string TooMany = "too-many";
     public const string NoAccount = "no-account";

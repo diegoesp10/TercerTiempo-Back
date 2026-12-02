@@ -26,7 +26,10 @@ internal sealed class GlobalExceptionHandler(
         var problem = await MapAsync(messages, exception, language, cancellationToken);
         var status = problem.Status ?? StatusCodes.Status500InternalServerError;
 
-        if (status >= 500)
+        // Lo que no está disponible ahora (503) es un aviso de configuración, no un fallo del código.
+        if (exception is ServiceUnavailableException unavailable)
+            logger.LogWarning("{Method} {Path} no disponible: {Code}", httpContext.Request.Method, httpContext.Request.Path, unavailable.Code);
+        else if (status >= 500)
             logger.LogError(exception, "Error no controlado en {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
 
         httpContext.Response.StatusCode = status;
@@ -58,6 +61,7 @@ internal sealed class GlobalExceptionHandler(
                     ForbiddenException => (StatusCodes.Status403Forbidden, ErrorCode.TitleForbidden),
                     UnauthenticatedException => (StatusCodes.Status401Unauthorized, ErrorCode.TitleUnauthenticated),
                     InvalidCredentialsException => (StatusCodes.Status401Unauthorized, ErrorCode.TitleInvalidCredentials),
+                    ServiceUnavailableException => (StatusCodes.Status503ServiceUnavailable, ErrorCode.TitleUnavailable),
                     _ => (StatusCodes.Status422UnprocessableEntity, ErrorCode.TitleDomain),
                 };
                 var problem = Problem(status, await TitleAsync(messages, titleCode, language, cancellationToken), await messages.ResolveAsync(ex.Code, language, ex.Args, cancellationToken));

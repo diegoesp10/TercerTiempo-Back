@@ -19,6 +19,8 @@
 @recipientId = PEGA_AQUI_EL_ID_DE_UNA_CUENTA_DE_GET_PASS_RECIPIENTS
 @doorToken = PEGA_AQUI_EL_CODIGO_DEL_ENLACE_DE_LA_PUERTA
 @ticketId = PEGA_AQUI_EL_ID_DE_UN_TIPO_DE_ENTRADA_DE_LA_TAQUILLA
+# Lo que va detrás de # en el enlace del correo de la contraseña nueva (en Development y FakeDatos, en el .eml de Email:Folder).
+@resetToken = PEGA_AQUI_LO_QUE_VA_DETRAS_DE_LA_ALMOHADILLA_EN_EL_ENLACE
 # Un identificador por móvil (lo crea la web la primera vez): con él la taquilla da las cifras de cada puerta.
 @deviceId = 0b0e4a52-6f1d-4f43-9a55-2a8c41d1c001
 
@@ -299,6 +301,32 @@ POST {{baseUrl}}/api/auth/refresh
 ### Cerrar la sesión en el servidor (con la cookie o, si no llega, con el token) y borrar la cookie
 POST {{baseUrl}}/api/auth/logout
 Authorization: Bearer {{token}}
+
+### ¿Has olvidado tu contraseña?: manda el enlace al correo (202 siempre, exista o no la cuenta; 503 sin correo configurado)
+POST {{baseUrl}}/api/auth/password/forgot
+Content-Type: application/json
+
+{
+  "email": "mister@example.com"
+}
+
+### ¿Vale aún el enlace del correo? Sin gastarlo: el email de su cuenta, o 409 auth.reset_link_invalid
+POST {{baseUrl}}/api/auth/password/reset/check
+Content-Type: application/json
+
+{
+  "token": "{{resetToken}}"
+}
+
+### Contraseña nueva con el enlace (204): lo gasta y cierra todas las sesiones de la cuenta; después se entra con ella
+POST {{baseUrl}}/api/auth/password/reset
+Content-Type: application/json
+
+{
+  "token": "{{resetToken}}",
+  "newPassword": "{{password}}",
+  "confirmNewPassword": "{{password}}"
+}
 
 ### Mi cuenta (jugador con su plantilla / técnico con sus plantillas)
 GET {{baseUrl}}/api/auth/me

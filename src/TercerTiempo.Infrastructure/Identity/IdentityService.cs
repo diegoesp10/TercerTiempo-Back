@@ -155,6 +155,66 @@ internal sealed class IdentityService(
         return user.Email!;
     }
 
+    public async Task<PasswordResetTicket?> CreatePasswordResetAsync(string email, CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByEmailAsync(email);
+        if (user is null || !await CanResetAsync(user)) return null;
+
+        var token = await userManager.GeneratePasswordResetTokenAsync(user);
+        return new PasswordResetTicket(user.Id, user.Email!, PasswordResetTokens.Encode(user.Id, token));
+    }
+
+    public async Task<string?> CheckPasswordResetAsync(string token, CancellationToken cancellationToken)
+    {
+        if (await FindResetTargetAsync(token) is not { } target) return null;
+
+        var valid = await userManager.VerifyUserTokenAsync(target.User, userManager.Options.Tokens.PasswordResetTokenProvider,
+            UserManager<ApplicationUser>.ResetPasswordTokenPurpose, target.IdentityToken);
+        return valid ? target.User.Email : null;
+    }
+
+    public async Task<PasswordResetDone> ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken)
+    {
+        var (user, identityToken) = await FindResetTargetAsync(token) ?? throw new ConflictException(ErrorCode.AuthResetLinkInvalid);
+
+        // ResetPasswordAsync comprueba el enlace antes que la contraseña y guarda el usuario (contraseña nueva, SecurityStamp
+        // nueva, que gasta el enlace, y lo de aquí) solo si todo vale; si no, se deshace para que no lo guarde otro SaveChanges.
+        // Quien recupera la contraseña por el correo vuelve a poder entrar aunque la cuenta estuviera bloqueada.
+        var previous = (user.PasswordChangedAt, user.AccessFailedCount, user.LockoutEnd);
+        user.PasswordChangedAt = clock.GetUtcNow();
+        user.AccessFailedCount = 0;
+        user.LockoutEnd = null;
+
+        var result = await userManager.ResetPasswordAsync(user, identityToken, newPassword);
+        if (!result.Succeeded)
+        {
+            (user.PasswordChangedAt, user.AccessFailedCount, user.LockoutEnd) = previous;
+            if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.InvalidToken)))
+                throw new ConflictException(ErrorCode.AuthResetLinkInvalid);
+            throw Failures(result, passwordField: "newPassword");
+        }
+
+        sessions.Forget(user.Id);
+        return new PasswordResetDone(user.Id, user.Email!);
+    }
+
+    private sealed record ResetTarget(ApplicationUser User, string IdentityToken);
+
+    // La cuenta del enlace, si aún puede recuperar la contraseña; el token de Identity se comprueba aparte.
+    private async Task<ResetTarget?> FindResetTargetAsync(string token)
+    {
+        if (!PasswordResetTokens.TryDecode(token, out var userId, out var identityToken)) return null;
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        return user is not null && await CanResetAsync(user) ? new ResetTarget(user, identityToken) : null;
+    }
+
+    // Solo las cuentas con el alta terminada. El administrador no: su contraseña sale de la configuración y entra con su
+    // propio segundo paso, que un correo no debe poder saltarse.
+    private async Task<bool> CanResetAsync(ApplicationUser user) =>
+        user.ConfirmedAt is not null
+        && !string.IsNullOrWhiteSpace(user.Email)
+        && !await userManager.IsInRoleAsync(user, AuthClaims.AdminRole);
+
     private async Task<ApplicationUser> RequireAsync(Guid userId) =>
         await userManager.FindByIdAsync(userId.ToString()) ?? throw new UnauthenticatedException();
 

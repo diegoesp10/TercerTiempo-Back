@@ -29,8 +29,10 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false \
     TZ=Europe/Madrid
 COPY --from=build /out/ ./
-# Escudos, fotos y vídeos (Crests:Directory, Crests:PhotosDirectory, Videos:Directory) viven en el volumen /app/data.
-RUN mkdir -p /app/data/crests /app/data/photos /app/data/videos && chown -R app:app /app/data
+# Escudos, fotos y vídeos (Crests:Directory, Crests:PhotosDirectory, Videos:Directory) viven en el volumen /app/data; las
+# claves de Data Protection (DataProtection:KeysDirectory), en el volumen /app/keys, solo para el usuario de la API.
+RUN mkdir -p /app/data/crests /app/data/photos /app/data/videos /app/keys \
+ && chown -R app:app /app/data /app/keys && chmod 700 /app/keys
 USER $APP_UID
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=6 \

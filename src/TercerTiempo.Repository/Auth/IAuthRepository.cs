@@ -1,6 +1,7 @@
 using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.Login;
+using TercerTiempo.Application.Auth.PasswordReset;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Application.Clubs.Invitations;
 using TercerTiempo.Application.Squads;
@@ -19,4 +20,7 @@ public interface IAuthRepository
     Task<AuthResponse> ChangePasswordAsync(ChangePasswordCommand command, CancellationToken cancellationToken = default);
     Task<AuthResponse> RefreshAsync(string? refreshToken, CancellationToken cancellationToken = default);
     Task<bool> LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default);
+    Task RequestPasswordResetAsync(RequestPasswordResetCommand command, CancellationToken cancellationToken = default);
+    Task<PasswordResetLinkDto> VerifyPasswordResetAsync(VerifyPasswordResetQuery query, CancellationToken cancellationToken = default);
+    Task ResetPasswordAsync(ResetPasswordCommand command, CancellationToken cancellationToken = default);
 }

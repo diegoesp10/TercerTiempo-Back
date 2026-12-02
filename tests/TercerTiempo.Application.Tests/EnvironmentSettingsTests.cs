@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TercerTiempo.Application.Jobs;
 using TercerTiempo.Application.Licensing;
+using TercerTiempo.Infrastructure.Email;
 using TercerTiempo.Infrastructure.FootballData;
 using TercerTiempo.Infrastructure.Jobs;
 using TercerTiempo.Infrastructure.OfficialSheets.Asturfutbol;
@@ -83,6 +85,35 @@ public class EnvironmentSettingsTests
 
         Assert.Contains("Analysis__RunWorker: \"false\"", compose);
         Assert.DoesNotContain("Analysis__Enabled", compose);
+    }
+
+    // Desarrollo y datos falsos no mandan correos: los dejan en una carpeta para probar los enlaces. El piloto y la
+    // publicación, por SMTP; hasta tener proveedor no sale ninguno (nunca a la carpeta) y ninguna clave va en el repositorio.
+    [Theory]
+    [InlineData("Development", "folder")]
+    [InlineData("FakeDatos", "folder")]
+    [InlineData("Pilot", "smtp")]
+    [InlineData("Production", "smtp")]
+    public void Only_development_and_fake_data_keep_the_emails_in_a_folder(string environment, string provider)
+    {
+        var email = Load(environment).GetSection(EmailOptions.SectionName).Get<EmailOptions>()!;
+
+        Assert.Equal(provider, email.Provider);
+        Assert.True(string.IsNullOrEmpty(email.Smtp.UserName) && string.IsNullOrEmpty(email.Smtp.Password));
+        if (provider == EmailOptions.FolderProvider) Assert.Null(email.Problem());
+        else Assert.NotNull(email.Problem());
+    }
+
+    // En Docker las claves de Data Protection (firman los enlaces de la contraseña nueva) van a un volumen que solo monta
+    // la API, no al de los vídeos, que también ve el analizador; y los enlaces de los correos llevan a la web pública.
+    [Fact]
+    public void In_docker_only_the_api_sees_its_keys_and_the_emails_link_to_the_public_web()
+    {
+        var compose = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ProjectFolder(VideoService))!, "..", "compose.yaml"));
+
+        Assert.Contains("DataProtection__KeysDirectory: /app/keys", compose);
+        Assert.Equal(1, Regex.Count(compose, "- api-keys:/app/keys"));
+        Assert.Contains("Email__WebUrl: \"${TT_PUBLIC_URL", compose);
     }
 
     [Fact]
