@@ -29,15 +29,15 @@ public enum VideoAnalysisState
 }
 
 public sealed record MatchVideoAnalysisDto(
-    [property: Description("Se pueden pedir análisis en este servidor (Analysis:Enabled en la API). Los atiende el analizador que esté en marcha: el del servicio de vídeo o uno aparte con GPU (Start-Analyzer.ps1); si no hay ninguno, la petición espera en cola.")]
+    [property: Description("Se pueden pedir análisis en este servidor (Analysis:Enabled en la API). Los atiende el trabajador de análisis que esté conectado desde un equipo con GPU (Start-Analyzer.ps1), que pide el trabajo al servicio de vídeo por /media/analyzer; si no hay ninguno, la petición espera en cola.")]
     bool Enabled,
     [property: Description("Club propietario o cuerpo técnico vigente: puede relanzar el análisis y volcarlo al acta. El administrador solo lo ve.")]
     bool CanManage,
     [property: Description("Un elemento por vídeo de la plantilla en este partido (el partido entero, o la primera y la segunda parte); vacío si no hay vídeo.")]
     IReadOnlyList<VideoAnalysisPartDto> Videos,
-    [property: Description("Algún analizador (Start-Analyzer.ps1 o el servicio de vídeo con Analysis:RunWorker) ha dado señales en los últimos 2 minutos. Si no, lo que esté en cola no avanza.")]
+    [property: Description("Algún trabajador de análisis ha mandado su latido en los últimos 2 minutos. Si no, lo que esté en cola no avanza.")]
     bool AnalyzerOnline = false,
-    [property: Description("Última señal de un analizador; null si nunca ha habido ninguno.")]
+    [property: Description("Último latido de un trabajador de análisis; null si nunca se ha conectado ninguno.")]
     DateTimeOffset? AnalyzerSeenAt = null)
 {
     [Description("El acta oficial del partido está cerrada: al volcar, los minutos (por descarte), la titularidad, los goles y las tarjetas salen de ella.")]

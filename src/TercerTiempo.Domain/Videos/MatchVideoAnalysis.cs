@@ -440,6 +440,7 @@ public sealed class VideoAnalysisCrop
 
 public interface IMatchVideoAnalysisStore
 {
+    Task<MatchVideoAnalysis?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<MatchVideoAnalysis?> GetByVideoAsync(Guid videoId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MatchVideoAnalysis>> GetByVideosAsync(IEnumerable<Guid> videoIds, CancellationToken cancellationToken = default);
     void Add(MatchVideoAnalysis analysis);
@@ -447,12 +448,8 @@ public interface IMatchVideoAnalysisStore
 
     // Cola de análisis: el pedido hace más tiempo que siga esperando, de un vídeo que no se haya eliminado.
     Task<MatchVideoAnalysis?> GetNextPendingAsync(int maxAttempts, CancellationToken cancellationToken = default);
-    // Los que tiene algún analizador: analizándose o en pausa a medias.
+    // Los que tiene algún trabajador de análisis: analizándose o en pausa a medias.
     Task<IReadOnlyList<MatchVideoAnalysis>> GetRunningAsync(CancellationToken cancellationToken = default);
-
-    // Cómo está la fila en la base ahora mismo (sin seguirla): el analizador lo mira cada pocos segundos para enterarse
-    // de una pausa, una reanudación o una cancelación. null si ya no existe.
-    Task<VideoAnalysisControlState?> GetControlAsync(Guid analysisId, CancellationToken cancellationToken = default);
 
     // Guarda el análisis terminado con sus recortes en una sola transacción (los de la pasada anterior se van a la vez).
     Task SaveResultAsync(Guid analysisId, IReadOnlyCollection<VideoAnalysisCrop> crops, CancellationToken cancellationToken = default);
@@ -467,16 +464,14 @@ public interface IMatchVideoAnalysisStore
     Task<IReadOnlyList<VideoAnalysisStampRow>> GetStampRowsAsync(Guid squadId, Guid matchId, CancellationToken cancellationToken = default);
 }
 
-public sealed record VideoAnalysisControlState(VideoAnalysisStatus Status, string? WorkerId);
-
 public sealed record VideoAnalysisStampRow(
     Guid VideoId, VideoStatus VideoStatus, int VideoProgress,
     Guid? AnalysisId, VideoAnalysisStatus? Status, int Progress, int Attempts, DateTimeOffset? RequestedAt, DateTimeOffset? StartedAt,
     DateTimeOffset? FinishedAt, DateTimeOffset? LiveAt, DateTimeOffset? PausedAt, int PausedSeconds, bool Working,
     DateTimeOffset? AppliedAt, int? OurTeam, int LogLength);
 
-// Latido de cada analizador en marcha (el servicio de vídeo con Analysis:RunWorker): así la app sabe si hay alguien que
-// atienda la cola o si un análisis se va a quedar «en cola» para siempre.
+// Latido de cada trabajador de análisis en marcha (lo manda por /media/analyzer/heartbeat): así la app sabe si hay alguien
+// que atienda la cola o si un análisis se va a quedar «en cola» para siempre.
 public sealed class VideoAnalyzerHeartbeat
 {
     public const int MaxWorkerIdLength = MatchVideoAnalysis.MaxWorkerIdLength;

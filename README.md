@@ -91,8 +91,9 @@ OpenApi__Enabled=true OpenApi__BasicAuth__Username=docs OpenApi__BasicAuth__Pass
 | `TercerTiempo.Infrastructure` | EF Core + SQL Server con dos contextos (`AppDbContext`, la base del entorno; `RealDataDbContext`, la de datos reales, con su bloqueo y su copia), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol, lector de actas y sanciones de asturfutbol.es, OpenStreetMap (Nominatim) para los campos, el planificador de trabajos (`JobScheduler`) y sus workers, almacenamiento de vídeos en disco, ffmpeg (`FfmpegTranscoder`), el analizador como proceso externo (`UvVideoAnalyzer`), tickets de reproducción y las pasarelas: licencias con Stripe o simulada; pagos de los pases y cobros de los clubes, simulados. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
 | `TercerTiempo.Hosting` | Lo común de los dos procesos web: autenticación JWT (con la huella de la sesión) y políticas, usuario de la petición (`ICurrentUser`), errores como `ProblemDetails` (también los del propio framework: `FrameworkProblems`), cabeceras de seguridad, límite de llamadas, puerta de licencias (`RequireLicense`), salud y documento OpenAPI nativo + referencia Scalar (cada proceso pone su título y su flujo). | Application, Infrastructure |
 | `TercerTiempo.Api` | Minimal APIs agrupadas por recurso y composición de dependencias; aplica las migraciones de las dos bases y lanza los trabajos en segundo plano. | Repository, Hosting |
-| `TercerTiempo.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado), el worker que comprime con ffmpeg y el que lanza el analizador (`VideoAnalysisWorker`). Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
-| `TercerTiempo.Analisis` | **Analizador de vídeo «Ojeador»** (Python, GPU; su versión es la de `pyproject.toml` y `uv.lock`): detecta y sigue jugadores y balón, separa equipos, calibra el campo, lee los dorsales y saca posesión, eventos y un acta propuesta (`acta-propuesta.json`) a partir del vídeo del partido; con `--llm` (apagado por defecto: la app no lo pide) un modelo de lenguaje (Claude u Ollama) confirma eventos y redacta. La app lo lanza desde el servicio de vídeo (`VideoAnalysisWorker` → `UvVideoAnalyzer`, configuración `Analysis:*`; ver *Análisis del vídeo*) y tiene un visor aparte (`Start-Visor.ps1`). Ver su [README](src/TercerTiempo.Analisis/README.md) y [docs/lector-videos.md](docs/lector-videos.md). | — |
+| `TercerTiempo.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado), el worker que comprime con ffmpeg y el reparto de la cola de análisis al trabajador de análisis (`/media/analyzer`, con su propia clave). Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
+| `TercerTiempo.AnalysisWorker` | **Trabajador de análisis**: proceso de consola para el equipo con la GPU, sin web y sin base. Pide trabajo al servicio de vídeo por HTTPS con su propia clave (`/media/analyzer`), baja el vídeo con un enlace firmado (o lo lee del volumen de Docker si la app corre en el mismo equipo), lanza el analizador (`UvVideoAnalyzer`), cuenta cómo va y devuelve la propuesta. Lo arranca `Start-Analyzer.ps1`. | Infrastructure |
+| `TercerTiempo.Analisis` | **Analizador de vídeo «Ojeador»** (Python, GPU; su versión es la de `pyproject.toml` y `uv.lock`): detecta y sigue jugadores y balón, separa equipos, calibra el campo, lee los dorsales y saca posesión, eventos y un acta propuesta (`acta-propuesta.json`) a partir del vídeo del partido; con `--llm` (apagado por defecto: la app no lo pide) un modelo de lenguaje (Claude u Ollama) confirma eventos y redacta. La app lo lanza desde el trabajador de análisis (`TercerTiempo.AnalysisWorker` → `UvVideoAnalyzer`, configuración `AnalysisWorker:*`; ver *Análisis del vídeo*) y tiene un visor aparte (`Start-Visor.ps1`). Ver su [README](src/TercerTiempo.Analisis/README.md) y [docs/lector-videos.md](docs/lector-videos.md). | — |
 
 Flujo de una petición:
 
@@ -666,7 +667,7 @@ Todo lo que se hace solo son trabajos (`Infrastructure/Jobs/JobScheduler.cs`):
 | `license-renewals` | 1 día | Solo con la pasarela simulada: cobra (sin cobro real) las renovaciones que tocan |
 | `pass-payouts` | 5 min | Cobros de los clubes (ver *Licencias, pases y cobros*) |
 | `real-data` | `RealData:CopyMinutes` (5 min) | Trae a la base del entorno lo nuevo de la base de datos reales |
-| `video-transcode`, `video-analysis` | Externos | Los ejecuta el servicio de vídeo, una ejecución por vídeo comprimido o analizado; aquí solo se enseña su historial (sin horario ni lanzamiento a mano) |
+| `video-transcode`, `video-analysis` | Externos | La compresión la ejecuta el servicio de vídeo y el análisis el trabajador de análisis desde el equipo con la GPU (el servicio abre y cierra su ejecución): una por vídeo comprimido o analizado; aquí solo se enseña su historial (sin horario ni lanzamiento a mano) |
 
 Los que descargan de webs (`football-data`, `official-sheets`, `weekly-sheets`, `match-officials`, `league-zones`,
 `grounds`, `committee-sanctions` y `match-reports`) escriben en la base de datos reales y solo los ejecuta el entorno
@@ -854,8 +855,8 @@ conservan su nombre (un guid en la raíz).
   `R2:SecretAccessKey`) nunca: user-secrets, o `TT_R2_ACCESS_KEY_ID` y `TT_R2_SECRET_ACCESS_KEY` del `.env` del entorno.
   La subida por trozos es una subida por partes de R2 (cada trozo, una parte: `Videos:ChunkSizeMb` tiene que ser de 5 o
   más), así que el archivo nunca pasa entero por el servidor. La compresión baja el original a `processing/`, comprime
-  allí y sube el resultado por partes (`R2:PublishPartSizeMb`); el analizador, que corre fuera del contenedor, recibe
-  una copia en su carpeta de salida que se borra al acabar. Con una configuración incompleta el servicio no arranca.
+  allí y sube el resultado por partes (`R2:PublishPartSizeMb`); el trabajador de análisis se baja el vídeo
+  directamente del bucket (302 a un enlace firmado, con rangos para reanudar). Con una configuración incompleta el servicio no arranca.
   En el bucket conviene una regla de ciclo de vida que aborte las subidas por partes sin terminar a 1 día; no hace
   falta ninguna regla CORS (el reproductor no pide el vídeo con `crossorigin`).
 
@@ -880,55 +881,77 @@ tarda alrededor de una hora y media con los dos núcleos del contenedor (`TT_VID
 
 ### Análisis del vídeo: la propuesta de acta interna
 
-Cuando un vídeo queda `Ready`, el compresor lo pone en la cola de análisis (`VideoAnalysisQueue`) y un segundo worker
-del servicio de vídeo (`VideoAnalysisWorker` → `VideoAnalysisProcessor` → `UvVideoAnalyzer`) lanza, de uno en uno, el
-analizador [`TercerTiempo.Analisis`](src/TercerTiempo.Analisis/README.md) (Python + GPU) como proceso externo, desde su
-carpeta:
+Cuando un vídeo queda `Ready`, el compresor lo pone en la cola de análisis (`VideoAnalysisQueue`). El servidor no tiene
+GPU: analiza el **trabajador de análisis** (`src/TercerTiempo.AnalysisWorker`), un proceso aparte en el equipo con la
+GPU que habla con el servicio de vídeo **solo por HTTP(S)** y con su propia clave, en `/media/analyzer`
+(`AnalyzerEndpoints` → `VideoAnalysisProcessor`; ver *El trabajador en otro equipo*). Pide un vídeo, lo baja con un
+enlace firmado (o, con todo en el mismo equipo, lo lee del volumen de Docker) y lanza, de uno en uno, el analizador
+[`TercerTiempo.Analisis`](src/TercerTiempo.Analisis/README.md) (Python + GPU) como proceso externo, desde su carpeta
+(`AnalysisJobRunner` → `UvVideoAnalyzer`):
 
 ```
-uv run --frozen tt-analisis analizar <vídeo> --salida <Videos:Directory>/analysis/<vídeo> --equipos "<nuestro>,<rival>"
+uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta>/<vídeo> --equipos "<nuestro>,<rival>"
        [--plantillas <salida>/plantillas.json] [--campo LxA] --sin-clips --progreso --camara movil --exigir-gpu [--segmento 20:00-25:00]
 ```
 
-- **`MatchVideoAnalysis`** (tabla `MatchVideoAnalyses`, uno por vídeo): `Pending` → `Running` (con `Progress`, leído de
-  las líneas `##progreso N` del analizador y guardado cada pocos segundos) → `Ready`, o `Failed` con el motivo, o
-  `Cancelled` si lo cancela el cuerpo técnico (en cola o a medias: el analizador lo nota al guardar el siguiente avance o
-  latido, porque la fila cambió, y se para sin guardar nada), o `Paused` si lo para el cuerpo técnico (a medias, el
-  analizador lo conserva con su latido y espera sin perder lo hecho; en cola, no empieza hasta que se reanude). Guarda
+La carpeta de salida es `<Videos:Directory>/analysis` si lee del volumen y `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>\analisis`
+si baja el vídeo (la copia va a `…\descargas`). El trabajador pide (`POST /media/analyzer/jobs/claim`), avisa de cómo va
+(`…/report`, como mucho uno cada 2 s, con el avance, la etapa y las líneas nuevas del registro, sin las rutas de su
+equipo, que dirían el usuario de Windows) y devuelve el resultado
+(`…/result`) o el fallo (`…/failure`); la respuesta a cada aviso le dice si seguir, pausar o parar.
+
+- **`MatchVideoAnalysis`** (tabla `MatchVideoAnalyses`, uno por vídeo): `Pending` → `Running` (con `Progress`, que el
+  trabajador lee de las líneas `##progreso N` del analizador y manda en sus avisos; el servidor lo guarda cada pocos
+  segundos) → `Ready`, o `Failed` con el motivo, o `Cancelled` si lo cancela el cuerpo técnico (en cola o a medias: el
+  trabajador lo sabe en la respuesta a su siguiente aviso, `Stop`: para sin devolver nada y lo dice con `…/release`, que
+  solo cierra su ejecución), o `Paused` si lo para el
+  cuerpo técnico (a medias, la respuesta es `Pause` y el analizador espera donde va sin perder lo hecho; en cola, no se
+  entrega hasta que se reanude). Guarda
   la carpeta de salida, **quién analizó** (`AnalyzerName` + `AnalyzerVersion`, p. ej. «Ojeador 1.0.0», del bloque
   `analizador` de `analisis.json`; los análisis anteriores, sin nombre, son «Ojeador 0.x»), los modelos con su
   entrenamiento, motor y huella (`Weights`, que la API solo da al administrador), `acta-propuesta.json` tal cual
   (compacto) y la
   **calidad**: fotogramas analizados, % con balón, % con el campo calibrado y % de fotogramas que se pudieron leer del
   archivo (`ReadFramesPct`, `pct_leido` del analizador; por debajo de 35 %, 50 % y 95 % la propuesta va con aviso, y por
-  debajo de 50 % leído el análisis falla: el archivo está dañado o cortado). El mejor recorte de cada jugador seguido va a `MatchVideoAnalysisCrops` (JPEG de un par de KB), así la API
-  los sirve sin depender del disco del servicio de vídeo.
+  debajo de 50 % leído el análisis falla: el archivo está dañado o cortado). El mejor recorte de cada jugador seguido va a `MatchVideoAnalysisCrops` (JPEG de un par de KB; el
+  trabajador los manda con el resultado, hasta 12 MB entre todos), así la API los sirve sin depender de ningún disco.
 - **Campo**: las medidas son las del equipo **local** (`Team.Profile.PitchLengthM/WidthM`), que apunta su club en la
   ficha del equipo; sin ellas el analizador calibra con su campo genérico de 120 × 70 m y la propuesta lo dice.
-- **Nunca frena la compresión**: es otro worker y otra cola. Si no hay `uv`, no existe la carpeta del analizador o no
-  hay GPU (`--exigir-gpu`, código de salida 3), el análisis queda `Failed` con un mensaje claro y se puede volver a
-  pedir. Al eliminar el vídeo se para el analizador y se borran el análisis, los recortes y su carpeta.
+- **Nunca frena la compresión**: es otra cola y otro proceso, en otro equipo. Si no hay `uv`, no existe la carpeta del
+  analizador o no hay GPU (`--exigir-gpu`, código de salida 3), el análisis queda `Failed` con un mensaje claro y se
+  puede volver a pedir. Al eliminar el vídeo se borran el análisis, los recortes y su carpeta de salida del volumen; el
+  trabajador recibe `Stop` en su siguiente aviso (la descarga ya no abre), para el analizador y, en su limpieza de cada
+  hora (`POST /media/analyzer/videos/gone`), borra su copia del vídeo y su salida.
 - **Fallos y reintentos**: un fallo del propio análisis (`VideoAnalysisException`: sin GPU, vídeo ilegible, propuesta
   de una versión que la app no entiende, JSON con NaN, analizador colgado) es definitivo → `Failed`. Uno pasajero (la
-  base, el disco, la red del volumen) vuelve a la cola con el motivo a la vista mientras queden intentos
-  (`Analysis:MaxAttempts`, 2). Si el analizador termina con error, su salida de error entera queda en el registro y en
-  `stderr.txt` de la carpeta de salida. Un analizador que pasa `Analysis:InactivityMinutes` (15) sin escribir nada se
-  da por colgado y se mata con todo su árbol; en Windows, además, los procesos hijos (`uv`, `python`) van en un Job
-  Object y mueren con el servicio aunque se cierre la ventana.
-- **Arrendamiento**: el análisis en marcha guarda quién lo lleva (`WorkerId`, «equipo:PID») y un latido
-  (`HeartbeatAt`, cada 15 s). En cada vuelta, lo que lleva más de `Analysis:LeaseMinutes` (10) sin latido vuelve a la
-  cola (el intento cuenta: tras el último, `Failed`); al arrancar, además, lo de un proceso de este mismo equipo que ya
-  no existe. Así nunca se retoma lo que otro analizador vivo está analizando. Al parar el servicio, lo que estaba a
-  medias vuelve a la cola sin contar el intento.
-- **¿Hay analizador?**: cada proceso que analiza deja un latido cada 30 s en `VideoAnalyzerHeartbeats` (uno por
-  `WorkerId`; lo borra al pararse). `GET …/video-analysis` devuelve `analyzerOnline` (alguno en los últimos 2 minutos)
-  y `analyzerSeenAt`, y el acta interna avisa si hay vídeos esperando y ningún analizador encendido.
+  red, el disco, un enlace de descarga caducado) vuelve a la cola con el motivo a la vista mientras queden intentos
+  (`Analysis:MaxAttempts`, 2); una descarga cortada sigue donde se quedó (`Range`). Si el analizador termina con error,
+  su salida de error entera queda en el registro y en `stderr.txt` de la carpeta de salida. Un analizador que pasa
+  `AnalysisWorker:InactivityMinutes` (15) sin escribir nada se da por colgado y se mata con todo su árbol; en Windows,
+  además, los procesos hijos (`uv`, `python`) van en un Job Object y mueren con el trabajador aunque se cierre la
+  ventana. Un resultado que no se puede entregar (el servidor no contesta) se reintenta hasta una hora; uno que el
+  servidor rechaza (no cabe o no lo puede leer) da el análisis por fallido.
+- **Arrendamiento**: el análisis en marcha guarda quién lo lleva (`WorkerId`, «nombre@equipo:PID»: el nombre de su
+  clave y su proceso) y un latido (`HeartbeatAt`), que renueva cada aviso del trabajador (pregunta cada 3 s si sigue;
+  el servidor lo apunta como mucho cada 15 s si no trae nada nuevo). Lo que pasa `Analysis:LeaseMinutes` (10) sin
+  avisos vuelve a la cola (el intento cuenta: tras el último, `Failed`). El primer latido de un proceso (`fresh`)
+  devuelve a la cola, sin esperar, lo que dejara a medias otro proceso de ese trabajador en ese equipo
+  (`Start-Analyzer.ps1` no deja dos a la vez). Así nunca se retoma lo que otro trabajador vivo está analizando, y uno
+  que vuelve de un corte de red sigue con lo suyo (si lo pide otra vez, se le vuelve a entregar con otro enlace). Al
+  parar el trabajador, lo que estaba a medias vuelve a la cola sin contar el intento (`POST …/release`).
+- **¿Hay analizador?**: cada trabajador conectado late cada 30 s (`POST /media/analyzer/heartbeat`, que se guarda en
+  `VideoAnalyzerHeartbeats`, uno por `WorkerId`; `DELETE` al pararse). `GET …/video-analysis` devuelve
+  `analyzerOnline` (alguno en los últimos 2 minutos) y `analyzerSeenAt`, y el acta interna avisa si hay vídeos
+  esperando y ningún analizador encendido.
 - Cada análisis queda en `JobRuns` como una ejecución de `video-analysis` («Análisis de vídeos» en `/jobs`: «CD Vallobín -
   Real Titánico (partido completo): 27 jugadores seguidos, balón a la vista en el 19,3 % de los fotogramas y campo
-  calibrado en el 66,9 %, en 5 min»).
+  calibrado en el 66,9 %, en 5 min con Ojeador 2.4.0»). La abre el servidor al entregar el vídeo y la cierra con el
+  resultado, el fallo o, si se cancela o el trabajador se para a medias, como detenida o interrumpida (el trabajador
+  devuelve su `jobRunId`).
 - **La API** (`Application/Videos/Analysis`) enseña la propuesta y la vuelca. Si el partido tiene acta oficial (también
-  provisional), el procesador le pasa al analizador los que jugaron por lado, con dorsal y minutos
-  (`VideoAnalysisProcessor.Roster` → `plantillas.json`, con la parte del vídeo y lo que dura cada parte), y el
+  provisional), el servicio de vídeo manda en el trabajo los que jugaron por lado, con dorsal y minutos
+  (`VideoAnalysisProcessor.Roster` → `AnalyzerJob.Roster`, que el trabajador escribe en `plantillas.json`, con la parte
+  del vídeo y lo que dura cada parte), y el
   analizador lee el dorsal de cada jugador en el vídeo (PARSeq) y deja la propuesta en su versión 2: una línea por
   jugador identificado (identificador `900000 + equipo·1000 + dorsal`, con `dorsal`, `nombreActa` y `confianzaDorsal`)
   y el `lado` del acta de cada equipo. Con eso la API propone el equipo del club (`suggestedOurTeam`) y la ficha de cada
@@ -946,37 +969,70 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <Videos:Directory>/analys
   nunca borra lo apuntado; lo que cambiaría un valor del acta exige `overwrite = true` (si no, 409 con la lista «tiros
   de Pelayo (6 → 4)»); los goles solo se apuntan a quien no tenga ninguno; una línea nueva se crea con los minutos que
   se ha visto al jugador. Volver a analizar olvida la propuesta y las asignaciones, nunca el acta.
-- **Configuración** (`Analysis:*`): en la API, `Enabled` dice si se admiten peticiones de análisis (true en Development
-  y FakeDatos, false en Pilot y Production); en el servicio de vídeo, `Enabled` dice si el compresor encola el análisis
-  al terminar cada vídeo y `RunWorker` si **este proceso** analiza (true en Development y FakeDatos fuera de Docker;
-  false en `appsettings.json`, Pilot, Production y en Docker), y además `MaxAttempts`, `InactivityMinutes`,
-  `LeaseMinutes`, `UvPath` (admite variables de entorno: `%APPDATA%\Python\Python314\Scripts\uv.exe`), `Directory` (carpeta
-  del analizador, `../TercerTiempo.Analisis` desde el servicio), `OutputDirectory`, `Segment` (solo un tramo, para
-  probar: `Analysis__Segment=20:00-25:00`), `Camera`, `RequireGpu`, `PollSeconds` (lo que se pide desde la API lo
-  recoge el servicio al mirar la cola) y `TimeoutMinutes`. Una petición sin nadie que la atienda espera en cola, y la
-  app lo dice.
-- **En Docker el analizador no corre**: la imagen del servicio de vídeo solo lleva .NET y ffmpeg, así que
-  `compose.yaml` le fija `Analysis__RunWorker=false`: comprime y encola (`Analysis:Enabled` sale de su
-  `appsettings.{Entorno}.json`), pero no analiza. Quien analiza es **`Start-Analyzer.ps1`**: arranca este mismo servicio
-  fuera de Docker solo como analizador (`VideoProcessing:Enabled=false`, `Analysis:Enabled=true`,
-  `Analysis:RunWorker=true`, puerto 5083 en FakeDatos y 5084 en Development), contra la misma base y leyendo los vídeos
-  del volumen de Docker Desktop a través de
-  `\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\<TT_DATA_VOLUME>\_data\videos`
-  (`-Environment FakeDatos|Development`; en Development, `-Database Local|Container`, la base de la API de Docker;
-  `-Segment 20:00-25:00` para probar, `-VideosDirectory` si los vídeos están en otra carpeta y `-Port` para cambiar el
-  puerto). Antes de arrancar comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea
-  CUDA, los pesos de `modelos/` y que pueda leer y escribir en la carpeta de los vídeos. Solo uno por entorno a la vez
-  (mutex `Local\TercerTiempo.Analizador.<Entorno>`), y su salida queda en
-  `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log`. **`Start-Docker.ps1 -Environment FakeDatos|Development` lo
-  lanza solo** en una ventana minimizada si encuentra `nvidia-smi` y `uv` y no hay ya uno en marcha (`-NoAnalyzer` para
-  no lanzarlo). Deja la propuesta en la base y la carpeta de salida junto al vídeo, así que el contenedor la borra con
-  él. Alternativa: un contenedor con GPU (`src/TercerTiempo.Analisis/Dockerfile`, `--gpus all`, con `uv` fijado y
-  `uv sync --frozen` sobre `uv.lock`).
+- **Configuración**. En la API, `Analysis:Enabled` dice si se admiten peticiones de análisis (true en Development y
+  FakeDatos; en Pilot y Production, `TT_ANALYSIS_ENABLED` del `.env`). En el servicio de vídeo (`Analysis:*`): `Enabled`
+  (el mismo valor; el compresor encola cada vídeo al terminar), `MaxAttempts` (2), `LeaseMinutes` (10),
+  `DownloadLinkMinutes` (360: lo que vale el enlace firmado de la descarga) y `Workers`, los trabajadores que pueden
+  entrar, cada uno con `Name` y `KeyHash` (la huella SHA-256 de su clave; en Development y FakeDatos, la de la clave de
+  pruebas; publicado, `TT_ANALYZER_NAME` y `TT_ANALYZER_KEY_HASH`). En el trabajador (`AnalysisWorker:*`, en
+  `src/TercerTiempo.AnalysisWorker/appsettings.{Entorno}.json`): `Server` (la dirección de la app; en local
+  `http://127.0.0.1:8180`), `Key` (solo la de pruebas de los entornos locales; la de publicación la pone
+  `Start-Analyzer.ps1`), `UvPath` (admite variables de entorno: `%APPDATA%\Python\Python314\Scripts\uv.exe`),
+  `Directory` (carpeta del analizador, `../TercerTiempo.Analisis` desde el proyecto), `WorkDirectory` (su carpeta,
+  `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>`), `SharedVideosDirectory` (la carpeta de los vídeos del servidor si
+  está en el mismo equipo; vacía, siempre por HTTPS), `Segment` (solo un tramo, para probar:
+  `AnalysisWorker__Segment=20:00-25:00`), `Camera`, `RequireGpu`, `PollSeconds` (cada cuánto pide trabajo con la cola
+  vacía), `TimeoutMinutes` e `InactivityMinutes`. Una petición sin nadie que la atienda espera en cola, y la app lo dice.
+- **En Docker el analizador no corre**: la imagen del servicio de vídeo solo lleva .NET y ffmpeg; comprime, encola y
+  reparte (`Analysis:Enabled` y las huellas salen de su `appsettings.{Entorno}.json`), pero no analiza. Quien analiza es
+  el trabajador, que arranca **`Start-Analyzer.ps1`** en el equipo con la GPU (`dotnet run --project
+  src\TercerTiempo.AnalysisWorker`). En Development y FakeDatos va con la clave de pruebas contra `TT_PUBLIC_URL` del
+  `.env` (`http://127.0.0.1:8180`) y lee los vídeos del volumen de Docker Desktop a través de
+  `\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\<TT_DATA_VOLUME>\_data\videos` en vez de
+  bajarlos; con `-Download` los baja por la API igualmente (el camino de un equipo aparte, para probarlo), y
+  `-VideosDirectory` sirve si los vídeos están en otra carpeta. Además: `-Environment FakeDatos|Development|Pilot|Production`,
+  `-Server https://…` y `-Segment 20:00-25:00` para probar; `-Database` y `-Port` ya no hacen nada. Antes de arrancar
+  comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea CUDA, los pesos de `modelos/` y,
+  si lee del volumen, que pueda escribir en él. Solo uno por entorno a la vez (mutex
+  `Local\TercerTiempo.Analizador.<Entorno>`), y su salida queda en `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log`.
+  **`Start-Docker.ps1 -Environment FakeDatos|Development` lo lanza solo** en una ventana minimizada si encuentra
+  `nvidia-smi` y `uv` y no hay ya uno en marcha (`-NoAnalyzer` para no lanzarlo). Si lee del volumen, la salida queda
+  junto al vídeo (`analysis/<vídeo>`) y el servicio la borra con él; si lo baja, el vídeo y la salida se quedan en la
+  carpeta del trabajador hasta que el club borra el vídeo.
 - **Visor del Ojeador** (`Start-Visor.ps1`, o doble clic en `Visor-Ojeador.cmd`): un programa aparte, en una ventana
   propia de este equipo, para ver encima del vídeo lo que hizo el analizador en cada análisis (jugadores, balón, campo
   y cómo salen las estadísticas). Lee las carpetas de salida del volumen de Docker del entorno por `\\wsl.localhost`
-  (del `.env` solo toma `TT_DATA_VOLUME`) y las de prueba del analizador; no toca la app ni la base. Ver el
-  [README del analizador](src/TercerTiempo.Analisis/README.md#el-visor-del-ojeador-25-11-2026).
+  (del `.env` solo toma `TT_DATA_VOLUME`), las de la carpeta del trabajador cuando baja los vídeos
+  (`%LOCALAPPDATA%\TercerTiempo\analizador\<entorno>\analisis`) y las de prueba del analizador; no toca la app ni la
+  base. Ver el [README del analizador](src/TercerTiempo.Analisis/README.md#el-visor-del-ojeador-25-11-2026).
+
+#### El trabajador en otro equipo
+
+En la beta la app va en un servidor sin GPU y el trabajador se queda en el equipo con la GPU (o, más adelante, en una
+GPU en la nube bajo demanda). No necesita nada del servidor salvo su dirección pública: ni la base (SQL Server nunca
+se abre a internet), ni su disco, ni otra puerta que el HTTPS de la web, por la que el Nginx del frontal reenvía
+`/media` al servicio de vídeo. Para montarlo:
+
+1. En el equipo con la GPU, `.\New-AnalyzerKey.ps1 -Environment Production` (o `Pilot`; `-Name` para otro nombre que
+   el del equipo). Crea una clave aleatoria, la guarda cifrada con DPAPI para ese usuario de Windows en
+   `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.clave` y escribe solo lo que va en el servidor: el nombre del
+   trabajador y la huella SHA-256 de la clave, nunca la clave.
+2. En el servidor, en `.env.production`: `TT_ANALYSIS_ENABLED=true`, `TT_ANALYZER_NAME` y `TT_ANALYZER_KEY_HASH`, y
+   volver a crear los contenedores `api` y `videos` (`compose.production.yaml` los pasa a `Analysis:Enabled` y
+   `Analysis:Workers:0`).
+3. En el equipo con la GPU, `.\Start-Analyzer.ps1 -Environment Production -Server https://<dirección de la app>`.
+
+Cada llamada lleva `Authorization: Analyzer <clave>` y `X-Analyzer-Instance: <equipo>:<proceso>`
+(`AnalyzerAuthenticationHandler`, que compara la huella en tiempo constante). La clave solo abre `/media/analyzer` y la
+descarga de los vídeos que ese trabajador tiene asignados, y el token de una cuenta no entra ahí. El enlace de la
+descarga lo firma el servidor (HMAC con una subclave de `Jwt:Key`), caduca a los `DownloadLinkMinutes` y solo vale
+mientras el análisis sea de quien lo pide. Para cambiar la clave: `New-AnalyzerKey.ps1 -Force` y la huella nueva en el
+`.env`; para retirarla, quitar la huella. La clave de pruebas de Development y FakeDatos va en el repositorio, que es
+público: solo vale porque esos entornos escuchan únicamente en el loopback del equipo y sus `appsettings` nunca llegan a
+Pilot ni a Production (un test lo comprueba). No abras FakeDatos ni Development por un túnel. El Nginx limita cada petición a 20 MB: el resultado lleva solo la propuesta y
+los recortes (hasta 12 MB), nunca el vídeo. Si se corta la red, el trabajador reintenta con esperas crecientes y
+respeta los `429` del límite de llamadas (`Retry-After`); lo que tenía a medias sigue siendo suyo mientras no pase el
+alquiler. Las rutas, con ejemplos, en `TercerTiempo.Api.http` (*Trabajador de análisis*).
 
 **Acceso** (`VideoAccess`): un vídeo nunca es público. Lo ven la plantilla que lo subió (club, cuerpo técnico vigente y
 jugadores vinculados: `Owner`), el administrador (`Admin`) y quien tenga un pase del partido que lo incluya (`Pass`);
@@ -1040,7 +1096,8 @@ comparten origen. Con Docker Desktop en modo Linux:
 
 En Development y FakeDatos, si el equipo tiene GPU de NVIDIA (`nvidia-smi`) y `uv`, el script lanza al final
 `Start-Analyzer.ps1` en una ventana minimizada (si no hay ya uno de ese entorno en marcha) para que los vídeos se
-analicen sin más pasos.
+analicen sin más pasos. En Pilot y Production no: el trabajador va en el equipo con la GPU, con su propia clave (ver
+*El trabajador en otro equipo*).
 
 Desde el repositorio del frontal, su `Start-Docker.ps1` arranca también la API (mismo entorno) si no está en marcha.
 
@@ -1108,7 +1165,8 @@ docker build -f Dockerfile.videos --target test .                               
 Cada entorno es un `ASPNETCORE_ENVIRONMENT` con su `src/TercerTiempo.Api/appsettings.{Entorno}.json` encima de
 `appsettings.json`, que tiene lo común y los valores de publicación (el servicio de vídeo tiene los suyos en
 `src/TercerTiempo.Videos`, con lo mismo que necesita: conexiones, JWT, límites de los vídeos y `VideoProcessing`; un
-test comprueba que coinciden con los de la API en cada entorno). Cada fichero de entorno lleva solo lo que cambia, y
+test comprueba que coinciden con los de la API en cada entorno; el trabajador de análisis, los suyos en
+`src/TercerTiempo.AnalysisWorker`, sin conexiones ni JWT). Cada fichero de entorno lleva solo lo que cambia, y
 ninguno lleva secretos: esos van en los user-secrets (Visual Studio) o en los `.env.*` (Docker), que no se versionan.
 
 | Entorno | Se arranca con | Lo que lo distingue | Secretos y lo propio de Docker |
@@ -1216,7 +1274,9 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Te
   (`disk` o `r2` y el bucket; la clave de R2, user-secrets o `TT_R2_ACCESS_KEY_ID`/`TT_R2_SECRET_ACCESS_KEY`, que
   `compose.yaml` pasa al contenedor de vídeo y a ningún otro) y, en el servicio de vídeo, `VideoProcessing:*` (CRF,
   preset, alto máximo, audio, umbral para dejar tal cual, intentos, rutas de ffmpeg y ffprobe) y `Analysis:*` (el
-  analizador de vídeo: activado, ruta de `uv`, carpeta del analizador, tramo de prueba): ver cada `appsettings.json`.
+  reparto del análisis: activado, intentos, alquiler, enlace de descarga y huellas de las claves de los trabajadores);
+  en el trabajador de análisis, `AnalysisWorker:*` (dirección de la app, clave, ruta de `uv`, carpeta del analizador,
+  tramo de prueba): ver cada `appsettings.json`.
 
 ## Migraciones y tests
 

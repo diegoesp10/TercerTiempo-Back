@@ -5,6 +5,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Stores;
 
 internal sealed class MatchVideoAnalysisStore(AppDbContext db) : IMatchVideoAnalysisStore
 {
+    public Task<MatchVideoAnalysis?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        db.MatchVideoAnalyses.FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
+
     public Task<MatchVideoAnalysis?> GetByVideoAsync(Guid videoId, CancellationToken cancellationToken = default) =>
         db.MatchVideoAnalyses.FirstOrDefaultAsync(a => a.VideoId == videoId, cancellationToken);
 
@@ -59,12 +62,6 @@ internal sealed class MatchVideoAnalysisStore(AppDbContext db) : IMatchVideoAnal
         await db.MatchVideoAnalyses
             .Where(a => a.Status == VideoAnalysisStatus.Running || (a.Status == VideoAnalysisStatus.Paused && a.WorkerId != null))
             .ToListAsync(cancellationToken);
-
-    public Task<VideoAnalysisControlState?> GetControlAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
-        db.MatchVideoAnalyses.AsNoTracking()
-            .Where(a => a.Id == analysisId)
-            .Select(a => new VideoAnalysisControlState(a.Status, a.WorkerId))
-            .FirstOrDefaultAsync(cancellationToken);
 
     // El borrado de los recortes anteriores va con SQL directo: dentro de la misma transacción que el guardado, para que
     // un fallo a medias no deje el análisis sin recortes (o con los de otra pasada).

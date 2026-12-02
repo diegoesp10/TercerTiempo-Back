@@ -51,40 +51,57 @@ public class EnvironmentSettingsTests
         Assert.All(JobsThatReadTheWeb, job => Assert.True(scheduler.Get(job).Enabled && scheduler.Get(job).Interval is not null, job));
     }
 
-    // El analizador de vídeo necesita GPU: solo va en los entornos del equipo de desarrollo, y la API y el servicio de
-    // vídeo tienen que estar de acuerdo (la API deja pedirlo, el servicio lo encola). Fuera de Docker el servicio también
-    // lo ejecuta (RunWorker); en Docker no (ver el test de compose.yaml).
+    // El análisis lo hace el trabajador de análisis desde el equipo con la GPU, hablando solo con /media/analyzer. La API
+    // (deja pedirlo) y el servicio de vídeo (lo encola y lo reparte) tienen que estar de acuerdo, y solo donde está
+    // activado entra un trabajador con su clave. En local, la clave de pruebas va en el repositorio y su huella en el
+    // servicio; publicado, la huella llega por .env y la clave se queda cifrada en el equipo del trabajador.
     [Theory]
     [InlineData("Development", true)]
     [InlineData("FakeDatos", true)]
     [InlineData("Pilot", false)]
     [InlineData("Production", false)]
-    public void The_video_analysis_only_runs_where_there_is_a_gpu(string environment, bool enabled)
+    public void The_video_analysis_is_handed_out_only_where_a_worker_with_its_key_can_connect(string environment, bool enabled)
     {
         var service = Load(environment, VideoService);
+        var worker = Load(environment, AnalysisWorker);
+        var keys = service.GetSection("Analysis:Workers").GetChildren().Select(w => w["KeyHash"]).ToList();
 
         Assert.Equal(enabled, Load(environment).GetValue<bool>("Analysis:Enabled"));
         Assert.Equal(enabled, service.GetValue<bool>("Analysis:Enabled"));
-        Assert.Equal(enabled, service.GetValue<bool>("Analysis:RunWorker"));
+        Assert.Null(service["Analysis:RunWorker"]);
         Assert.True(service.GetValue<int>("Analysis:MaxAttempts") >= 2);
-        Assert.True(service.GetValue<int>("Analysis:InactivityMinutes") > 0);
-        if (!enabled) return;
+        Assert.True(service.GetValue<int>("Analysis:LeaseMinutes") >= 2);
+        Assert.True(worker.GetValue<int>("AnalysisWorker:InactivityMinutes") > 0);
+        // Cada entorno guarda sus copias aparte: al limpiar, uno nunca borra las de otro.
+        Assert.EndsWith(environment, worker["AnalysisWorker:WorkDirectory"]);
+        if (!enabled)
+        {
+            Assert.Empty(keys);
+            Assert.True(string.IsNullOrEmpty(worker["AnalysisWorker:Key"]) && string.IsNullOrEmpty(worker["AnalysisWorker:Server"]));
+            return;
+        }
 
-        var analyzer = Path.GetFullPath(Path.Combine(ProjectFolder(VideoService), service["Analysis:Directory"]!));
+        Assert.Contains(Sha256(worker["AnalysisWorker:Key"]!), keys);
+        Assert.Equal("http://127.0.0.1:8180", worker["AnalysisWorker:Server"]);
+        var analyzer = Path.GetFullPath(Path.Combine(ProjectFolder(AnalysisWorker), worker["AnalysisWorker:Directory"]!));
         Assert.True(File.Exists(Path.Combine(analyzer, "pyproject.toml")), analyzer);
-        Assert.EndsWith("uv.exe", service["Analysis:UvPath"]);
+        Assert.EndsWith("uv.exe", worker["AnalysisWorker:UvPath"]);
     }
 
-    // En Docker el servicio de vídeo encola (Analysis:Enabled sale de su appsettings.{Entorno}.json) pero no analiza: no
-    // tiene GPU ni Python. Lo hace Start-Analyzer.ps1 desde Windows. Si compose apagara Enabled, la compresión dejaría de
-    // encolar aunque el acta diga que el análisis empieza solo.
+    // En Docker el servicio de vídeo encola y reparte (Analysis:Enabled y las huellas salen de su appsettings.{Entorno}.json)
+    // pero no analiza: no tiene GPU ni Python. Si compose apagara Enabled, la compresión dejaría de encolar aunque el acta
+    // diga que el análisis empieza solo. Publicado (y en el piloto, que va encima), lo encienden las variables de .env.
     [Fact]
-    public void In_docker_the_video_service_queues_the_analysis_but_does_not_run_it()
+    public void In_docker_the_video_service_hands_out_the_analysis_but_never_runs_it()
     {
-        var compose = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ProjectFolder(VideoService))!, "..", "compose.yaml"));
+        var root = Path.Combine(Path.GetDirectoryName(ProjectFolder(VideoService))!, "..");
+        var compose = File.ReadAllText(Path.Combine(root, "compose.yaml"));
+        var production = File.ReadAllText(Path.Combine(root, "compose.production.yaml"));
 
-        Assert.Contains("Analysis__RunWorker: \"false\"", compose);
+        Assert.DoesNotContain("Analysis__RunWorker", compose);
         Assert.DoesNotContain("Analysis__Enabled", compose);
+        Assert.Equal(3, production.Split("Analysis__Enabled: \"${TT_ANALYSIS_ENABLED:-false}\"").Length);
+        Assert.Contains("Analysis__Workers__0__KeyHash: \"${TT_ANALYZER_KEY_HASH:-}\"", production);
     }
 
     // Desarrollo y datos falsos no mandan correos: los dejan en una carpeta para probar los enlaces. El piloto y la
@@ -168,6 +185,10 @@ public class EnvironmentSettingsTests
 
     private const string Api = "TercerTiempo.Api";
     private const string VideoService = "TercerTiempo.Videos";
+    private const string AnalysisWorker = "TercerTiempo.AnalysisWorker";
+
+    private static string Sha256(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 
     private static IConfiguration Load(string environment, string project = Api)
     {

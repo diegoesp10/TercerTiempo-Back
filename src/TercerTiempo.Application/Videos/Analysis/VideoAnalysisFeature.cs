@@ -159,7 +159,6 @@ internal sealed class RequestVideoAnalysisValidator : AbstractValidator<RequestV
 internal sealed class RequestVideoAnalysisHandler(
     VideoAnalysisReader reader,
     IMatchVideoAnalysisStore analyses,
-    IVideoAnalysisSignal signal,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<RequestVideoAnalysisCommand, MatchVideoAnalysisDto>
 {
@@ -202,8 +201,8 @@ internal sealed class RequestVideoAnalysisHandler(
         if (queued == 0)
             throw new ConflictException(ErrorCode.VideoAnalysisAlreadyQueued);
 
+        // El trabajador de análisis lo recoge la próxima vez que pida trabajo (cada AnalysisWorker:PollSeconds).
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        signal.Wake();
 
         var all = scope.Analyses.Concat(created).ToDictionary(a => a.Key, a => a.Value);
         return await reader.BuildAsync(scope with { Analyses = all }, cancellationToken);
@@ -263,7 +262,6 @@ internal sealed class PauseVideoAnalysisValidator : AbstractValidator<PauseVideo
 internal sealed class PauseVideoAnalysisHandler(
     VideoAnalysisReader reader,
     IMatchVideoAnalysisStore analyses,
-    IVideoAnalysisSignal signal,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<PauseVideoAnalysisCommand, MatchVideoAnalysisDto>
 {
@@ -304,7 +302,6 @@ internal sealed class PauseVideoAnalysisHandler(
             }
         }
 
-        if (!command.Paused) signal.Wake();
         return await reader.BuildAsync(scope, cancellationToken);
     }
 }

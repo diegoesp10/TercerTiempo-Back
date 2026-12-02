@@ -263,8 +263,7 @@ public class VideoProcessorTests
         await world.Processor.ProcessAsync(video, default);
 
         var queued = Assert.Single(world.Analyses.Items);
-        Assert.Equal((video.Id, VideoAnalysisStatus.Pending), (queued.VideoId, queued.Status));
-        Assert.Equal(1, world.AnalysisSignal.Wakes);
+        Assert.Equal((video.Id, VideoAnalysisStatus.Pending, null), (queued.VideoId, queued.Status, queued.WorkerId));
 
         var failing = new World(maxAttempts: 1, analysis: true);
         var broken = failing.Upload();
@@ -297,7 +296,6 @@ public class VideoProcessorTests
         public readonly FakeJobs Jobs = new();
         public readonly FakeUnitOfWork UnitOfWork = new();
         public readonly FakeAnalysisStore Analyses = new();
-        public readonly FakeAnalysisSignal AnalysisSignal = new();
         public readonly VideoProcessor Processor;
         private readonly Match _match;
 
@@ -311,7 +309,7 @@ public class VideoProcessorTests
             var teams = Stub<ITeamStore>((name, _) => name == nameof(ITeamStore.GetByIdsAsync) ? Task.FromResult<IReadOnlyList<Team>>([home, away]) : throw new NotSupportedException(name));
             var clubs = Stub<Domain.Clubs.IClubStore>((name, _) => name == nameof(Domain.Clubs.IClubStore.GetByTeamAsync) ? Task.FromResult<Domain.Clubs.Club?>(null) : throw new NotSupportedException(name));
             var analysisQueue = new Videos.Analysis.VideoAnalysisQueue(
-                Analyses, Microsoft.Extensions.Options.Options.Create(new VideoAnalysisOptions { Enabled = analysis }), AnalysisSignal, UnitOfWork, Clock);
+                Analyses, Microsoft.Extensions.Options.Options.Create(new VideoAnalysisOptions { Enabled = analysis }), UnitOfWork, Clock);
             Processor = new VideoProcessor(Videos, matches, teams, clubs, Storage, Transcoder, Jobs, analysisQueue,
                 Microsoft.Extensions.Options.Options.Create(new VideoProcessingOptions { MaxAttempts = maxAttempts }), UnitOfWork, Clock, NullLogger<VideoProcessor>.Instance);
         }

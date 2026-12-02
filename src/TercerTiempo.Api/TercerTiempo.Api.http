@@ -19,6 +19,13 @@
 @recipientId = PEGA_AQUI_EL_ID_DE_UNA_CUENTA_DE_GET_PASS_RECIPIENTS
 @doorToken = PEGA_AQUI_EL_CODIGO_DEL_ENLACE_DE_LA_PUERTA
 @ticketId = PEGA_AQUI_EL_ID_DE_UN_TIPO_DE_ENTRADA_DE_LA_TAQUILLA
+# Trabajador de análisis: su clave (en Development y FakeDatos, AnalysisWorker:Key de su appsettings; la de publicación
+# nunca va en un archivo) y quién llama (equipo:proceso). Lo demás sale de la respuesta de POST /media/analyzer/jobs/claim.
+@analyzerKey = PEGA_AQUI_LA_CLAVE_DEL_TRABAJADOR_DE_ANALISIS
+@analyzerInstance = MI-EQUIPO:1234
+@analysisId = PEGA_AQUI_EL_ANALYSISID_DE_JOBS_CLAIM
+@jobRunId = PEGA_AQUI_EL_JOBRUNID_DE_JOBS_CLAIM
+@downloadPath = PEGA_AQUI_EL_VIDEO_DOWNLOADPATH_DE_JOBS_CLAIM
 # Lo que va detrás de # en el enlace del correo de la contraseña nueva (en Development y FakeDatos, en el .eml de Email:Folder).
 @resetToken = PEGA_AQUI_LO_QUE_VA_DETRAS_DE_LA_ALMOHADILLA_EN_EL_ENLACE
 @pushDeviceId = PEGA_AQUI_EL_ID_DE_UN_DISPOSITIVO_DE_GET_PUSH
@@ -598,6 +605,152 @@ Authorization: Bearer {{token}}
 PUT {{baseUrl}}/api/squads/{{squadId}}/visibility
 Authorization: Bearer {{token}}
 Content-Type: application/json
+### Análisis del vídeo: pedirlo (sin videoId, todos los de la plantilla en este partido que se puedan analizar). Queda en
+### cola hasta que lo pide el trabajador de análisis del equipo con la GPU
+POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/video-analysis
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "videoId": "{{videoId}}"
+}
+
+### Análisis del vídeo: cómo va (estado, avance y registro) y, al terminar, la propuesta
+GET {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/video-analysis
+Authorization: Bearer {{token}}
+
+### Análisis del vídeo: pausarlo. El trabajador se entera en la respuesta a su siguiente aviso (unos segundos) y espera
+### donde va
+POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/video-analysis/pause
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "videoId": "{{videoId}}"
+}
+
+### Análisis del vídeo: reanudarlo
+POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/video-analysis/resume
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "videoId": "{{videoId}}"
+}
+
+### Análisis del vídeo: cancelarlo (el trabajador para sin devolver nada)
+POST {{baseUrl}}/api/squads/{{squadId}}/matches/{{matchId}}/video-analysis/cancel
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "videoId": "{{videoId}}"
+}
+
+### Trabajador de análisis (estas llamadas las hace TercerTiempo.AnalysisWorker, que lanza Start-Analyzer.ps1): cada una
+### lleva «Authorization: Analyzer <clave>» y «X-Analyzer-Instance: equipo:proceso». El servicio guarda solo la huella
+### SHA-256 de cada clave (Analysis:Workers) y el token de una cuenta no entra aquí. Latido cada medio minuto; fresh=true
+### en el primero del proceso devuelve a la cola lo que hubiera dejado a medias otro proceso suyo en el mismo equipo
+POST {{mediaUrl}}/media/analyzer/heartbeat
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Content-Type: application/json
+
+{
+  "startedAt": "2026-12-02T10:00:00Z",
+  "fresh": true
+}
+
+### Trabajador de análisis: pedir el siguiente vídeo (204 si no hay ninguno). Trae lo que necesita el analizador (equipos,
+### campo, dorsales del acta oficial, si está en pausa) y en video.downloadPath el enlace firmado para bajarlo (unas horas)
+POST {{mediaUrl}}/media/analyzer/jobs/claim
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+
+### Trabajador de análisis: bajar el vídeo con ese enlace; admite Range para seguir donde se quedó (404 si caducó, si el
+### análisis ya no es suyo o si el vídeo se ha borrado)
+GET {{mediaUrl}}{{downloadPath}}
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Range: bytes=0-1048575
+
+### Trabajador de análisis: cómo va (todo opcional; sin nada es solo el latido del análisis). Responde Continue, Pause (lo
+### han pausado en la app) o Stop (cancelado, vídeo borrado o ya no es suyo: para sin devolver nada y llama a …/release)
+POST {{mediaUrl}}/media/analyzer/jobs/{{analysisId}}/report
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Content-Type: application/json
+
+{
+  "percent": 42,
+  "log": ["Siguiendo a los jugadores y al balón."]
+}
+
+### Trabajador de análisis: devolver el resultado: acta-propuesta.json tal cual (en texto), la calidad, los modelos con su
+### huella y los recortes de los jugadores en base64 (hasta 12 MB en total). accepted=false si ya no era suyo
+POST {{mediaUrl}}/media/analyzer/jobs/{{analysisId}}/result
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Content-Type: application/json
+
+{
+  "jobRunId": "{{jobRunId}}",
+  "outputPath": "analisis/PEGA_AQUI_EL_ID_DEL_VIDEO_SIN_GUIONES",
+  "analyzerName": "Ojeador",
+  "analyzerVersion": "2.4.0",
+  "models": [
+    { "role": "balon", "model": "RF-DETR Medium", "training": "rfdetr-balon-20261117-v2", "engine": "PyTorch", "fingerprint": "7ac16f16" }
+  ],
+  "proposalJson": "PEGA_AQUI_ACTA_PROPUESTA_JSON_COMO_TEXTO",
+  "frames": 1500,
+  "ballFramesPct": 62.5,
+  "calibratedFramesPct": 91.0,
+  "analyzedSeconds": 300,
+  "pitchLengthM": 100,
+  "pitchWidthM": 64,
+  "readFramesPct": 100,
+  "crops": []
+}
+
+### Trabajador de análisis: el análisis falló. definitive=true si es del propio análisis (sin GPU, vídeo ilegible) y no se
+### reintenta; si no, vuelve a la cola mientras queden intentos
+POST {{mediaUrl}}/media/analyzer/jobs/{{analysisId}}/failure
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Content-Type: application/json
+
+{
+  "jobRunId": "{{jobRunId}}",
+  "message": "No se pudo bajar el vídeo del servidor.",
+  "definitive": false
+}
+
+### Trabajador de análisis: soltarlo al apagarse a medias (vuelve a la cola sin gastar un intento, o se queda en pausa).
+### Tras un Stop, solo cierra su ejecución en «Trabajos» (accepted=false: ya no era suyo)
+POST {{mediaUrl}}/media/analyzer/jobs/{{analysisId}}/release
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Content-Type: application/json
+
+{
+  "jobRunId": "{{jobRunId}}"
+}
+
+### Trabajador de análisis: cuáles de estos vídeos ya no existen (borra su copia y su salida; hasta 200 por llamada)
+POST {{mediaUrl}}/media/analyzer/videos/gone
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+Content-Type: application/json
+
+{
+  "videoIds": ["{{videoId}}"]
+}
+
+### Trabajador de análisis: se apaga (deja de contar como conectado)
+DELETE {{mediaUrl}}/media/analyzer/heartbeat
+Authorization: Analyzer {{analyzerKey}}
+X-Analyzer-Instance: {{analyzerInstance}}
+
 
 {
   "visibility": "Public"

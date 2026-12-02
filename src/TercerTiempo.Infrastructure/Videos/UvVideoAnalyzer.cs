@@ -11,15 +11,14 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Infrastructure.Videos;
 
-// TercerTiempo.Analisis como proceso del sistema: «uv run --frozen tt-analisis analizar …» desde la carpeta del
-// analizador (--frozen: nunca se resuelve ni se reinstala nada a mitad de un análisis; lo instala Start-Analyzer.ps1 con
-// «uv sync --frozen»). El avance se lee de las líneas «##progreso N» de su salida estándar (--progreso); la salida de
-// error se guarda entera en stderr.txt. Cada vídeo tiene su carpeta de salida (analysis/<vídeo>), que se vacía antes de
-// cada pasada. Si el analizador pasa InactivityMinutes sin escribir nada se da por colgado y se mata con su árbol.
+// TercerTiempo.Analisis como proceso del sistema, lanzado por el trabajador de análisis en el equipo con la GPU: «uv run
+// --frozen tt-analisis analizar …» desde la carpeta del analizador (--frozen: nunca se resuelve ni se reinstala nada a
+// mitad de un análisis; lo instala Start-Analyzer.ps1 con «uv sync --frozen»). El avance se lee de las líneas
+// «##progreso N» de su salida estándar (--progreso); la salida de error se guarda entera en stderr.txt. Cada vídeo tiene
+// su carpeta de salida (la que dice la petición), que se vacía antes de cada pasada. Si el analizador pasa
+// InactivityMinutes sin escribir nada se da por colgado y se mata con su árbol.
 internal sealed class UvVideoAnalyzer(
-    IVideoStorage storage,
-    IOptions<VideoAnalysisOptions> options,
-    IOptions<VideoOptions> videoOptions,
+    IOptions<AnalysisWorkerOptions> options,
     ILogger<UvVideoAnalyzer> logger) : IVideoAnalyzer
 {
     public const string ProgressPrefix = "##progreso ";
@@ -41,10 +40,6 @@ internal sealed class UvVideoAnalyzer(
     // Código de salida del analizador cuando se le exige GPU (--exigir-gpu) y torch no ve ninguna.
     public const int NoGpuExitCode = 3;
 
-    // Versiones de acta-propuesta.json que esta app sabe leer.
-    // La 2 trae a cada jugador identificado por su dorsal (con el acta oficial) en lugar de cada tracklet suelto.
-    public static readonly IReadOnlySet<int> ProposalVersions = new HashSet<int> { 1, 2 };
-
     // Por debajo de esto el vídeo está dañado o cortado: no se da por bueno lo poco que se leyó.
     public const decimal MinReadFramesPct = 50m;
 
@@ -61,21 +56,28 @@ internal sealed class UvVideoAnalyzer(
     {
         var settings = options.Value;
         var directory = AnalyzerDirectory(settings);
-        var output = OutputFolder(request.VideoId);
+        var video = request.VideoPath;
+        if (!File.Exists(video))
+            throw new VideoAnalysisException("El archivo del vídeo no está en el equipo del analizador.");
+
+        var output = Path.GetFullPath(request.OutputFolder);
         ResetFolder(output);
-        await using var video = await VideoFileAsync(request.StorageKey, output, cancellationToken);
         if (request.Roster is { } roster)
             await File.WriteAllTextAsync(Path.Combine(output, RosterFile), RosterJson(roster), cancellationToken);
 
-        var arguments = Arguments(video.Path, output, request, settings);
+        var arguments = Arguments(video, output, request, settings);
         logger.LogDebug("Analizador: {Uv} {Arguments} (en {Directory})", UvPath(settings), string.Join(' ', arguments), directory);
+
+        // Las rutas de este equipo no van a la app: dirían el usuario de Windows y dónde guarda el trabajador sus archivos.
+        Task Report(VideoAnalysisUpdate update, CancellationToken ct) =>
+            report(update.Log is { } text ? update with { Log = WithoutLocalPath(text, output) } : update, ct);
 
         var stderrPath = Path.Combine(output, StderrFile);
         var result = await RunAsync(
             UvPath(settings), arguments, directory, stderrPath,
             TimeSpan.FromMinutes(Math.Max(1, settings.TimeoutMinutes)),
             settings.InactivityMinutes > 0 ? TimeSpan.FromMinutes(settings.InactivityMinutes) : null,
-            report, cancellationToken,
+            Report, cancellationToken,
             line => logger.LogDebug("Analizador: {Line}", line),
             control);
 
@@ -89,55 +91,12 @@ internal sealed class UvVideoAnalyzer(
         return ReadRun(output, OutputKey(request.VideoId));
     }
 
-    // El analizador lee un archivo del disco. En disco es el propio vídeo. En R2 se baja a la carpeta de su análisis, no a
-    // la de trabajo de la compresión: el analizador puede ir fuera de Docker (Start-Analyzer.ps1) con la misma carpeta de
-    // vídeos, y el contenedor vacía la de trabajo al arrancar. La copia se borra al acabar.
-    private async Task<VideoLocalCopy> VideoFileAsync(string storageKey, string output, CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (storage.Info.Provider == VideoStorageOptions.DiskProvider)
-                return await storage.LocalCopyAsync(storageKey, cancellationToken);
-
-            var path = Path.Combine(output, "video" + Path.GetExtension(storageKey));
-            await using (var source = await storage.OpenReadAsync(storageKey, cancellationToken))
-            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true))
-                await source.CopyToAsync(file, 1 << 20, cancellationToken);
-            return new VideoLocalCopy(path, () =>
-            {
-                try
-                {
-                    File.Delete(path);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    logger.LogWarning(ex, "No se pudo borrar la copia del vídeo {Path} tras analizarlo", path);
-                }
-                return ValueTask.CompletedTask;
-            });
-        }
-        catch (FileNotFoundException)
-        {
-            throw new VideoAnalysisException("El archivo del vídeo no está en el almacenamiento.");
-        }
-    }
-
-    public Task DeleteOutputAsync(Guid videoId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var folder = OutputFolder(videoId);
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.LogWarning(ex, "No se pudo borrar la carpeta del análisis del vídeo {Video}", videoId);
-        }
-        return Task.CompletedTask;
-    }
+    // Como queda apuntada la carpeta de salida en el análisis: relativa a la del trabajador (o a la de los vídeos, si
+    // escribe en el volumen compartido).
+    internal static string OutputKey(Guid videoId) => $"analysis/{videoId:N}";
 
     // uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta> --equipos "<nuestro>,<rival>" [--campo LxA] --sin-clips
-    internal static IReadOnlyList<string> Arguments(string video, string output, VideoAnalysisRequest request, VideoAnalysisOptions settings)
+    internal static IReadOnlyList<string> Arguments(string video, string output, VideoAnalysisRequest request, AnalysisWorkerOptions settings)
     {
         var args = new List<string>
         {
@@ -314,6 +273,16 @@ internal sealed class UvVideoAnalyzer(
         return text.Length == 0 ? null : text.Length > 300 ? text[..300] : text;
     }
 
+    // «Listo en 1.7 min: C:\Users\…\resumen.md» → «Listo en 1.7 min.»: lo que va desde la carpeta de salida no sale.
+    internal static string WithoutLocalPath(string text, string folder)
+    {
+        var at = text.IndexOf(folder, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return text;
+        var kept = text[..at].TrimEnd(' ', ':', '(');
+        if (kept.Length == 0) return text.Replace(folder, "…", StringComparison.OrdinalIgnoreCase);
+        return kept[^1] is '.' or '!' or '?' ? kept : kept + ".";
+    }
+
     private static bool IsColor(string value) =>
         value.Length == 7 && value[0] == '#' && value.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
 
@@ -331,18 +300,10 @@ internal sealed class UvVideoAnalyzer(
 
     private static decimal? Pct(JsonElement root, string name) => Dec(root, name) is { } value ? Math.Clamp(Math.Round(value, 1), 0, 100) : null;
 
-    // «##progreso 42» → 42; null si la línea es otra cosa.
     // Los análisis de antes de que el analizador tuviera nombre: era el mismo, en su versión 0.x.
     private const string UnnamedAnalyzer = "Ojeador";
 
-    private static readonly Dictionary<string, string> ModelRoles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["jugadores"] = "Jugadores",
-        ["balon"] = "Balón",
-        ["campo"] = "Campo",
-        ["dorsales"] = "Dorsales",
-    };
-
+    // «##progreso 42» → 42; null si la línea es otra cosa.
     internal static int? ProgressPercent(string line) =>
         line.StartsWith(ProgressPrefix, StringComparison.Ordinal)
         && int.TryParse(line.AsSpan(ProgressPrefix.Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent)
@@ -377,12 +338,11 @@ internal sealed class UvVideoAnalyzer(
         var analyzer = Object(root, "analizador");
         var name = Text(analyzer, "nombre") ?? UnnamedAnalyzer;
         var version = Text(analyzer, "version") ?? Text(root, "version") ?? "desconocida";
-        var weights = analyzer is { } a && a.TryGetProperty("modelos", out var described) && described.ValueKind == JsonValueKind.Array
-            ? string.Join(" · ", described.EnumerateArray().Where(m => m.ValueKind == JsonValueKind.Object).Select(DescribeModel))
-            : parameters is { } p && p.TryGetProperty("modelos", out var models) && models.ValueKind == JsonValueKind.Object
-                ? string.Join(" · ", models.EnumerateObject().Select(m => $"{m.Name}: {m.Value}"))
-                : "";
-        if (weights.Length == 0) weights = "desconocidos";
+        IReadOnlyList<VideoAnalysisModel> models = analyzer is { } a && a.TryGetProperty("modelos", out var described) && described.ValueKind == JsonValueKind.Array
+            ? described.EnumerateArray().Where(m => m.ValueKind == JsonValueKind.Object).Select(ReadModel).Take(VideoAnalysisModel.MaxModels).ToList()
+            : parameters is { } p && p.TryGetProperty("modelos", out var paths) && paths.ValueKind == JsonValueKind.Object
+                ? paths.EnumerateObject().Select(m => new VideoAnalysisModel(m.Name, m.Value.ToString())).Take(VideoAnalysisModel.MaxModels).ToList()
+                : [];
 
         decimal? pitchLength = null, pitchWidth = null;
         if (parameters is { } pp && pp.TryGetProperty("campo_m", out var pitch) && pitch.ValueKind == JsonValueKind.Array && pitch.GetArrayLength() == 2)
@@ -416,7 +376,7 @@ internal sealed class UvVideoAnalyzer(
             outputKey,
             name.Length > 40 ? name[..40] : name,
             version.Length > 40 ? version[..40] : version,
-            weights.Length > 500 ? weights[..500] : weights,
+            models,
             proposalJson,
             (int)Number(count, "fotogramas"),
             Percent(Number(count, "pct_con_balon")),
@@ -444,33 +404,24 @@ internal sealed class UvVideoAnalyzer(
     private static void EnsureKnownVersion(JsonElement proposal)
     {
         var version = proposal.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var number) ? number : (int?)null;
-        if (version is { } known && ProposalVersions.Contains(known)) return;
+        if (version is { } known && AnalyzerProtocol.ProposalVersions.Contains(known)) return;
         throw new VideoAnalysisException(
             $"El analizador dejó una propuesta de la versión {version?.ToString(CultureInfo.InvariantCulture) ?? "desconocida"} y esta app solo entiende la "
-            + $"{string.Join(", ", ProposalVersions.Order())}: actualiza la app o el analizador para que vayan a la par.");
+            + $"{string.Join(", ", AnalyzerProtocol.ProposalVersions.Order())}: actualiza la app o el analizador para que vayan a la par.");
     }
 
-    private string OutputFolder(Guid videoId) => Path.Combine(OutputRoot(), videoId.ToString("N"));
-
-    private static string OutputKey(Guid videoId) => $"analysis/{videoId:N}";
-
-    private string OutputRoot() =>
-        string.IsNullOrWhiteSpace(options.Value.OutputDirectory)
-            ? Path.Combine(Path.GetFullPath(videoOptions.Value.Directory), "analysis")
-            : Path.GetFullPath(Environment.ExpandEnvironmentVariables(options.Value.OutputDirectory));
-
-    private static string AnalyzerDirectory(VideoAnalysisOptions settings)
+    private static string AnalyzerDirectory(AnalysisWorkerOptions settings)
     {
         if (string.IsNullOrWhiteSpace(settings.Directory))
-            throw new VideoAnalysisException("No está configurada la carpeta del analizador de vídeo (Analysis:Directory).");
+            throw new VideoAnalysisException("No está configurada la carpeta del analizador de vídeo (AnalysisWorker:Directory).");
 
         var directory = Path.GetFullPath(Environment.ExpandEnvironmentVariables(settings.Directory));
         if (!File.Exists(Path.Combine(directory, "pyproject.toml")))
-            throw new VideoAnalysisException($"No se encuentra el analizador de vídeo en {directory} (Analysis:Directory).");
+            throw new VideoAnalysisException($"No se encuentra el analizador de vídeo en {directory} (AnalysisWorker:Directory).");
         return directory;
     }
 
-    private static string UvPath(VideoAnalysisOptions settings) => Environment.ExpandEnvironmentVariables(settings.UvPath);
+    private static string UvPath(AnalysisWorkerOptions settings) => Environment.ExpandEnvironmentVariables(settings.UvPath);
 
     private static Process Start(string fileName, IReadOnlyList<string> arguments, string workingDirectory)
     {
@@ -497,7 +448,7 @@ internal sealed class UvVideoAnalyzer(
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            throw new VideoAnalysisException($"No se encuentra uv ({fileName}): instálalo o indica su ruta en Analysis:UvPath. {ex.Message}");
+            throw new VideoAnalysisException($"No se encuentra uv ({fileName}): instálalo o indica su ruta en AnalysisWorker:UvPath. {ex.Message}");
         }
     }
 
@@ -590,16 +541,13 @@ internal sealed class UvVideoAnalyzer(
             ? text.Trim()
             : null;
 
-    // «Balón: RF-DETR Medium (rfdetr-balon-20261117-v2, PyTorch, huella 7ac16f16)».
-    private static string DescribeModel(JsonElement model)
-    {
-        var role = Text(model, "que") ?? "modelo";
-        var details = new[] { Text(model, "entrenamiento"), Text(model, "motor"), Text(model, "huella") is { } print ? $"huella {print}" : null }
-            .OfType<string>()
-            .ToList();
-        var what = Text(model, "modelo") ?? "desconocido";
-        return $"{ModelRoles.GetValueOrDefault(role, role)}: {what}" + (details.Count > 0 ? $" ({string.Join(", ", details)})" : "");
-    }
+    // {"que": "balon", "modelo": "RF-DETR Medium", "entrenamiento": "rfdetr-balon-20261117-v2", "motor": "PyTorch", "huella": "7ac16f16"}.
+    private static VideoAnalysisModel ReadModel(JsonElement model) => new(
+        Text(model, "que") ?? "modelo",
+        Text(model, "modelo") ?? "desconocido",
+        Text(model, "entrenamiento"),
+        Text(model, "motor"),
+        Text(model, "huella"));
 
     private static double Number(JsonElement? element, string name) =>
         element is { } e && e.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0;

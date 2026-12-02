@@ -212,7 +212,7 @@ internal sealed class JobScheduler
                 External: true),
             new(JobNames.VideoAnalysis,
                 "Análisis de vídeos",
-                "El servicio de vídeo pasa cada vídeo ya comprimido por el analizador (TercerTiempo.Analisis, con GPU): sigue a los jugadores y al balón y deja una propuesta de acta interna (posesión, tiros, córners, saques y acciones por jugador) que el cuerpo técnico revisa y vuelca. Una ejecución por vídeo, al terminar de comprimirse o al pedirlo desde el acta.",
+                "El servicio de vídeo pone en cola cada vídeo ya comprimido y el trabajador de análisis, en el equipo con la GPU, lo pide por HTTPS con su propia clave, lo pasa por el analizador (TercerTiempo.Analisis), que sigue a los jugadores y al balón, y devuelve una propuesta de acta interna (posesión, tiros, córners, saques y acciones por jugador) que el cuerpo técnico revisa y vuelca. Una ejecución por vídeo, al terminar de comprimirse o al pedirlo desde el acta.",
                 null,
                 TimeSpan.Zero,
                 analysis.Value.Enabled,

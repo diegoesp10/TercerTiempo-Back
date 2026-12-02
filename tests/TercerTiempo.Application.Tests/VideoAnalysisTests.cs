@@ -311,9 +311,9 @@ public class UvVideoAnalyzerTests
     [Fact]
     public void The_analyzer_is_launched_with_uv_from_its_folder_with_teams_pitch_and_progress()
     {
-        var request = new VideoAnalysisRequest(Guid.NewGuid(), "clave.mp4", "CD Vallobín", "Real Titánico, S.A.D.", 98.5m, 62m);
+        var request = new VideoAnalysisRequest(Guid.NewGuid(), "CD Vallobín vs Real Titánico", @"C:\videos\clave.mp4", @"C:\videos\analysis\abc", "CD Vallobín", "Real Titánico, S.A.D.", 98.5m, 62m);
 
-        var args = UvVideoAnalyzer.Arguments(@"C:\videos\clave.mp4", @"C:\videos\analysis\abc", request, new VideoAnalysisOptions()).ToList();
+        var args = UvVideoAnalyzer.Arguments(@"C:\videos\clave.mp4", @"C:\videos\analysis\abc", request, new AnalysisWorkerOptions()).ToList();
 
         // --frozen: nunca se resuelve ni se reinstala nada (torch) a mitad de un análisis.
         Assert.Equal(["run", "--frozen", "tt-analisis", "analizar", @"C:\videos\clave.mp4"], args.Take(5));
@@ -330,9 +330,9 @@ public class UvVideoAnalyzerTests
     [Fact]
     public void Without_pitch_measures_the_analyzer_uses_its_own_and_a_segment_can_be_set_for_testing()
     {
-        var request = new VideoAnalysisRequest(Guid.NewGuid(), "clave.mp4", "A", "B", null, null);
+        var request = new VideoAnalysisRequest(Guid.NewGuid(), "A vs B", "v.mp4", "out", "A", "B", null, null);
 
-        var args = UvVideoAnalyzer.Arguments("v.mp4", "out", request, new VideoAnalysisOptions { Segment = " 20:00-25:00 ", RequireGpu = false, Camera = "fija" }).ToList();
+        var args = UvVideoAnalyzer.Arguments("v.mp4", "out", request, new AnalysisWorkerOptions { Segment = " 20:00-25:00 ", RequireGpu = false, Camera = "fija" }).ToList();
 
         Assert.DoesNotContain("--campo", args);
         Assert.DoesNotContain("--exigir-gpu", args);
@@ -360,8 +360,8 @@ public class UvVideoAnalyzerTests
             roster.Teams.SelectMany(t => t.Players.Select(p => (t.Side, p.ShirtNumber, p.Started, p.MinuteIn, p.MinuteOut))));
         Assert.Null(VideoAnalysisProcessor.Roster(null, VideoPart.Full));
 
-        var request = new VideoAnalysisRequest(Guid.NewGuid(), "clave.mp4", "A", "B", null, null, roster);
-        var args = UvVideoAnalyzer.Arguments("v.mp4", "out", request, new VideoAnalysisOptions()).ToList();
+        var request = new VideoAnalysisRequest(Guid.NewGuid(), "A vs B", "v.mp4", "out", "A", "B", null, null, roster);
+        var args = UvVideoAnalyzer.Arguments("v.mp4", "out", request, new AnalysisWorkerOptions()).ToList();
         Assert.Equal(Path.Combine("out", UvVideoAnalyzer.RosterFile), args[args.IndexOf("--plantillas") + 1]);
 
         using var json = JsonDocument.Parse(UvVideoAnalyzer.RosterJson(roster));
@@ -440,7 +440,7 @@ public class UvVideoAnalyzerTests
             Assert.Equal("analysis/abc", run.OutputPath);
             // Un análisis de antes de que el analizador tuviera nombre: el mismo analizador, con las rutas de sus pesos.
             Assert.Equal(("Ojeador", "0.1.0"), (run.AnalyzerName, run.AnalyzerVersion));
-            Assert.Equal("jugadores: football-player-detection.pt · balon: afinados/balon.pt · campo: football-pitch-detection.pt", run.Weights);
+            Assert.Equal("Jugadores: football-player-detection.pt · Balón: afinados/balon.pt · Campo: football-pitch-detection.pt", VideoAnalysisModel.Describe(run.Models));
             Assert.Equal((1500, 19.3m, 67.1m, 300), (run.Frames, run.BallFramesPct, run.CalibratedFramesPct, run.AnalyzedSeconds));
             Assert.Equal((100m, 62m), (run.PitchLengthM, run.PitchWidthM));
             // Solo los recortes que existen y no están vacíos; el JSON se guarda compacto.
@@ -566,6 +566,13 @@ public class UvVideoAnalyzerOutputTests
         Assert.Equal("Equipos separados: CD Vallobín de azul", UvVideoAnalyzer.LogLine("##hito Equipos separados: CD Vallobín de azul "));
         Assert.Null(UvVideoAnalyzer.LogLine("##hito   "));
         Assert.Null(UvVideoAnalyzer.LogLine("Traceback"));
+
+        // La ruta del equipo del analizador (con el usuario de Windows) no llega al registro que ve el club.
+        const string folder = @"C:\Users\Alguien\AppData\Local\TercerTiempo\analizador\Production\analisis\abc";
+        Assert.Equal("Listo en 1.7 min.", UvVideoAnalyzer.WithoutLocalPath($@"Listo en 1.7 min: {folder}\resumen.md", folder));
+        Assert.Equal("Listo en 1.7 min.", UvVideoAnalyzer.WithoutLocalPath($@"Listo en 1.7 min: {folder.ToUpperInvariant()}\resumen.md", folder));
+        Assert.Equal(@"…\resumen.md", UvVideoAnalyzer.WithoutLocalPath($@"{folder}\resumen.md", folder));
+        Assert.Equal("Equipos separados.", UvVideoAnalyzer.WithoutLocalPath("Equipos separados.", folder));
     }
 
     [Fact]
@@ -627,7 +634,10 @@ public class UvVideoAnalyzerOutputTests
             Assert.Equal(
                 "Jugadores: RF-DETR Medium (rfdetr-jugadores-20261117, TensorRT, huella d5c932ba) · Balón: RF-DETR Medium (rfdetr-balon-20261117-v2, TensorRT, huella b46dbd49) · "
                 + "Dorsales: PARSeq (afinado con nuestros partidos, PyTorch, huella 1a2b3c4d) · Campo: RF-DETR Keypoint",
-                run.Weights);
+                VideoAnalysisModel.Describe(run.Models));
+            // Cada modelo viaja al servidor por separado, con su huella.
+            Assert.Equal(new VideoAnalysisModel("balon", "RF-DETR Medium", "rfdetr-balon-20261117-v2", "TensorRT", "b46dbd49"), run.Models[1]);
+            Assert.Equal(new VideoAnalysisModel("campo", "RF-DETR Keypoint"), run.Models[3]);
         });
     }
 
@@ -649,8 +659,6 @@ public class UvVideoAnalyzerOutputTests
 
 public class VideoAnalysisProcessorTests
 {
-    private static readonly DateTimeOffset Start = new(2026, 11, 6, 10, 0, 0, TimeSpan.Zero);
-
     [Fact]
     public async Task A_ready_video_is_queued_once_and_only_where_the_analysis_is_enabled()
     {
@@ -662,7 +670,6 @@ public class VideoAnalysisProcessorTests
 
         var analysis = Assert.Single(world.Analyses.Items);
         Assert.Equal((video.Id, video.SquadId, video.MatchId, VideoAnalysisStatus.Pending), (analysis.VideoId, analysis.SquadId, analysis.MatchId, analysis.Status));
-        Assert.Equal(1, world.Signal.Wakes);
 
         var disabled = new AnalysisWorld(enabled: false);
         Assert.False(await disabled.Queue.EnqueueAsync(disabled.ReadyVideo(), default));
@@ -674,162 +681,159 @@ public class VideoAnalysisProcessorTests
     {
         var world = new AnalysisWorld();
         var video = world.Upload();
-        video.StartProcessing(Start);
+        video.StartProcessing(AnalysisWorld.Start);
 
         Assert.False(await world.Queue.EnqueueAsync(video, default));
         Assert.Empty(world.Analyses.Items);
     }
 
     [Fact]
-    public async Task The_analysis_leaves_the_proposal_its_quality_and_the_crops_and_is_logged_as_its_own_job()
+    public async Task The_worker_gets_what_the_analyzer_needs_and_a_signed_link_that_only_opens_its_own_video()
     {
         var world = new AnalysisWorld();
         var video = world.ReadyVideo();
         world.Home.SetPitch(98.5m, 62m);
         await world.Queue.EnqueueAsync(video, default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
 
-        var analysis = await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default);
-        Assert.Equal(VideoAnalysisStatus.Running, analysis!.Status);
-        await world.Processor.ProcessAsync(analysis, default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
 
-        Assert.Equal(VideoAnalysisStatus.Ready, analysis.Status);
-        Assert.Equal(100, analysis.Progress);
+        var analysis = world.Analyses.Items.Single();
+        Assert.Equal((VideoAnalysisStatus.Running, "local@EQUIPO-GPU:4242", 1), (analysis.Status, analysis.WorkerId, analysis.Attempts));
+        // Nuestro equipo primero y las medidas del campo del local.
+        Assert.Equal((analysis.Id, video.Id, "CD Vallobín - Real Titánico (partido completo)", "CD Vallobín", "Real Titánico", (decimal?)98.5m, (decimal?)62m),
+            (job.AnalysisId, job.VideoId, job.Label, job.OurTeam, job.RivalTeam, job.PitchLengthM, job.PitchWidthM));
+        Assert.Equal((false, 1, "comprimido.mp4", 3_000_000_000L, "video/mp4"), (job.Paused, job.Attempt, job.Video.StorageKey, job.Video.SizeBytes, job.Video.ContentType));
+        Assert.Equal(AnalysisWorld.Start.AddHours(6), job.Video.DownloadExpiresAt);
+        Assert.StartsWith($"/media/videos/{video.Id}/analysis/download?expires=", job.Video.DownloadPath);
+        Assert.Equal(JobNames.VideoAnalysis, world.Jobs.StartedJob);
+        Assert.NotNull(job.JobRunId);
+
+        var (expires, signature) = AnalysisWorld.LinkParts(job.Video.DownloadPath);
+        var download = await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, signature, default);
+        Assert.Equal(("video/mp4", "comprimido.mp4"), (download!.ContentType, world.OpenedKey));
+
+        // Ni otro trabajador, ni otro vídeo, ni con la caducidad cambiada o sin firma, ni pasado el plazo.
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Other, video.Id, expires, signature, default));
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, Guid.NewGuid(), expires, signature, default));
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires + 3600, signature, default));
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, null, default));
+        world.Clock.Now = job.Video.DownloadExpiresAt.AddSeconds(1);
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, signature, default));
+    }
+
+    [Fact]
+    public async Task With_the_videos_in_R2_the_worker_is_sent_to_a_signed_link_of_the_bucket_after_the_same_checks()
+    {
+        var world = new AnalysisWorld { DirectLink = new Uri("https://cuenta.r2.cloudflarestorage.com/videos/comprimido.mp4?X-Amz-Signature=abc") };
+        var video = world.ReadyVideo();
+        await world.Queue.EnqueueAsync(video, default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var (expires, signature) = AnalysisWorld.LinkParts(job.Video.DownloadPath);
+
+        var download = (await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, signature, default))!;
+
+        // Ni pasa por el servicio de vídeo ni se abre el archivo: el trabajador se lo baja del almacén, con rangos.
+        Assert.Equal((world.DirectLink, (Stream?)null, "video/mp4", "comprimido.mp4", (string?)null),
+            (download.Redirect, download.Content, download.ContentType, world.LinkedKey, world.OpenedKey));
+        // El enlace del almacén solo se da a quien tiene el análisis y con el enlace del trabajo vigente.
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Other, video.Id, expires, signature, default));
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, null, default));
+    }
+
+    [Fact]
+    public async Task Asking_again_gives_the_same_video_back_and_nothing_to_another_worker()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        var first = (await world.Processor.ClaimAsync(world.Caller, default))!;
+
+        // Se cortó la conexión antes de la respuesta: el mismo proceso lo vuelve a pedir y recibe el mismo, sin gastar otro intento.
+        world.Clock.Now += TimeSpan.FromMinutes(1);
+        var again = (await world.Processor.ClaimAsync(world.Caller, default))!;
+
+        Assert.Equal((first.AnalysisId, 1), (again.AnalysisId, again.Attempt));
+        Assert.Null(await world.Processor.ClaimAsync(world.Other, default));
+        Assert.Equal((1, "local@EQUIPO-GPU:4242"), (world.Analyses.Items.Single().Attempts, world.Analyses.Items.Single().WorkerId));
+    }
+
+    [Fact]
+    public async Task A_missing_file_cannot_be_downloaded()
+    {
+        var world = new AnalysisWorld();
+        var video = world.ReadyVideo();
+        await world.Queue.EnqueueAsync(video, default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        world.FileMissing = true;
+
+        var (expires, signature) = AnalysisWorld.LinkParts(job.Video.DownloadPath);
+
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, signature, default));
+    }
+
+    [Fact]
+    public async Task The_result_leaves_the_proposal_its_quality_the_models_and_the_crops_and_closes_the_job()
+    {
+        var world = new AnalysisWorld();
+        var video = world.ReadyVideo();
+        await world.Queue.EnqueueAsync(video, default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
+        await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(40, new VideoAnalysisLive("tracking", false, VideoSecond: 900)), default);
+
+        Assert.True((await world.Processor.CompleteAsync(world.Caller, job.AnalysisId, VideoAnalysisSamples.Result(job.JobRunId), default)).Accepted);
+
+        Assert.Equal((VideoAnalysisStatus.Ready, 100, null), (analysis.Status, analysis.Progress, analysis.LiveJson));
         Assert.Equal(VideoAnalysisSamples.Run().ProposalJson, analysis.ProposalJson);
-        Assert.Equal((19.3m, 67.1m, 1500, "Ojeador 0.1.0"), (analysis.BallFramesPct, analysis.CalibratedFramesPct, analysis.Frames, analysis.Analyzer));
+        Assert.Equal(((decimal?)19.3m, (decimal?)67.1m, (int?)1500, "Ojeador 0.1.0", "analysis/abc"),
+            (analysis.BallFramesPct, analysis.CalibratedFramesPct, analysis.Frames, analysis.Analyzer, analysis.OutputPath));
+        Assert.Equal("Balón: RF-DETR Medium (rfdetr-balon-20261117-v2, PyTorch, huella 7ac16f16) · Campo: RF-DETR Keypoint", analysis.Weights);
         Assert.True(analysis.LowQuality);
         Assert.Equal([696, 781], world.Analyses.Crops[analysis.Id].Select(c => c.Tracklet));
 
-        // El analizador recibe nuestro equipo primero y las medidas del campo del local.
-        var request = world.Analyzer.Request!;
-        Assert.Equal(("CD Vallobín", "Real Titánico", 98.5m, 62m, "comprimido.mp4"), (request.OurTeam, request.RivalTeam, request.PitchLengthM, request.PitchWidthM, request.StorageKey));
+        var finished = world.Jobs.Finished!.Value;
+        Assert.True(finished.Succeeded);
+        Assert.Contains("CD Vallobín - Real Titánico (partido completo): 2 jugadores seguidos", finished.Summary);
+        Assert.Contains("19,3 %", finished.Summary);
 
-        Assert.Equal(JobNames.VideoAnalysis, world.Jobs.StartedJob);
-        Assert.True(world.Jobs.Finished!.Value.Succeeded);
-        Assert.Contains("CD Vallobín - Real Titánico (partido completo)", world.Jobs.Finished!.Value.Summary);
-        Assert.Contains("19,3 %", world.Jobs.Finished!.Value.Summary);
-        Assert.Null(await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default));
+        // Terminado ya no es de nadie: ni se vuelve a entregar ni se baja el vídeo con el enlace de antes.
+        Assert.Null(await world.Processor.ClaimAsync(world.Caller, default));
+        var (expires, signature) = AnalysisWorld.LinkParts(job.Video.DownloadPath);
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, signature, default));
     }
 
     [Fact]
     public async Task Away_from_home_the_pitch_is_the_one_of_the_home_team()
     {
         var world = new AnalysisWorld(away: true);
-        var video = world.ReadyVideo();
-        await world.Queue.EnqueueAsync(video, default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
 
-        await world.Processor.ProcessAsync((await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!, default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
 
         // Nuestro equipo es el visitante y el local no ha apuntado las medidas de su campo.
-        Assert.Equal(("Real Titánico", "CD Vallobín"), (world.Analyzer.Request!.OurTeam, world.Analyzer.Request.RivalTeam));
-        Assert.Null(world.Analyzer.Request.PitchLengthM);
-        Assert.Null(world.Analyzer.Request.PitchWidthM);
+        Assert.Equal(("Real Titánico", "CD Vallobín", (decimal?)null, (decimal?)null), (job.OurTeam, job.RivalTeam, job.PitchLengthM, job.PitchWidthM));
     }
 
     [Fact]
-    public async Task Without_gpu_or_uv_the_analysis_fails_with_a_clear_message_and_the_video_is_untouched()
+    public async Task A_failure_of_the_analysis_itself_is_not_retried_and_the_video_is_untouched()
     {
         var world = new AnalysisWorld();
         var video = world.ReadyVideo();
         await world.Queue.EnqueueAsync(video, default);
-        world.Analyzer.Failure = new VideoAnalysisException("Este equipo no tiene una GPU que el analizador pueda usar (torch no ve CUDA): el vídeo no se analiza.");
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
 
-        var analysis = await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default);
-        await world.Processor.ProcessAsync(analysis!, default);
+        var ack = await world.Processor.FailAsync(world.Caller, job.AnalysisId,
+            new AnalyzerFailure(job.JobRunId, "Este equipo no tiene una GPU que el analizador pueda usar (torch no ve CUDA): el vídeo no se analiza.", Definitive: true), default);
 
-        Assert.Equal(VideoAnalysisStatus.Failed, analysis!.Status);
+        Assert.True(ack.Accepted);
+        Assert.Equal(VideoAnalysisStatus.Failed, analysis.Status);
         Assert.StartsWith("Este equipo no tiene una GPU", analysis.Error);
         Assert.Null(analysis.ProposalJson);
         Assert.Equal((VideoStatus.Ready, "comprimido.mp4"), (video.Status, video.StorageKey));
         Assert.False(world.Jobs.Finished!.Value.Succeeded);
         Assert.StartsWith("Este equipo no tiene una GPU", world.Jobs.Finished!.Value.Error);
         // No se reintenta solo: lo vuelve a pedir el cuerpo técnico.
-        Assert.Null(await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default));
-    }
-
-    [Fact]
-    public async Task Progress_is_saved_at_most_every_few_seconds()
-    {
-        var world = new AnalysisWorld();
-        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
-        world.Analyzer.ProgressSteps = [10, 20, 30];
-        world.Analyzer.BeforeProgress = () => world.Clock.Now += TimeSpan.FromSeconds(3);
-
-        var analysis = await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default);
-        var savesBefore = world.UnitOfWork.Saves;
-        await world.Processor.ProcessAsync(analysis!, default);
-
-        // 10 % (3 s, no), 20 % (6 s, sí), 30 % (9 s, no); el final lo guarda el almacén junto con los recortes.
-        Assert.Equal(savesBefore + 1, world.UnitOfWork.Saves);
-        Assert.Equal(VideoAnalysisStatus.Ready, analysis!.Status);
-        Assert.NotEmpty(world.Analyses.Crops[analysis.Id]);
-    }
-
-    [Fact]
-    public async Task Shutdown_mid_analysis_puts_it_back_in_the_queue_and_deleting_the_video_discards_it()
-    {
-        var world = new AnalysisWorld();
-        var video = world.ReadyVideo();
-        await world.Queue.EnqueueAsync(video, default);
-        using var stopping = new CancellationTokenSource();
-        world.Analyzer.OnAnalyze = () => stopping.Cancel();
-
-        var analysis = await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => world.Processor.ProcessAsync(analysis!, stopping.Token));
-
-        Assert.Equal((VideoAnalysisStatus.Pending, 0), (analysis!.Status, analysis.Attempts));
-
-        using var deleted = new CancellationTokenSource();
-        world.Analyzer.OnAnalyze = () =>
-        {
-            world.Videos.DeletedIds.Add(video.Id);
-            deleted.Cancel();
-        };
-        analysis = await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => world.Processor.ProcessAsync(analysis!, deleted.Token));
-
-        Assert.Equal(VideoAnalysisStatus.Running, analysis!.Status);
-        Assert.False(world.Jobs.Finished!.Value.Succeeded);
-    }
-
-    [Fact]
-    public async Task What_a_dead_analyzer_left_running_goes_back_to_the_queue_and_a_live_one_is_left_alone()
-    {
-        var world = new AnalysisWorld();
-        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-        Assert.Equal((AnalysisWorld.Worker, AnalysisWorld.Start), (analysis.WorkerId, analysis.HeartbeatAt));
-
-        // Latido reciente y de otro proceso vivo: no se toca.
-        world.Clock.Now += TimeSpan.FromMinutes(5);
-        Assert.Equal(0, await world.Processor.RecoverAbandonedAsync(_ => false, default));
-        Assert.Equal(VideoAnalysisStatus.Running, analysis.Status);
-
-        // Al arrancar, el de un proceso de este equipo que ya no existe se recoge sin esperar a que caduque.
-        Assert.Equal(1, await world.Processor.RecoverAbandonedAsync(worker => worker == AnalysisWorld.Worker, default));
-        Assert.Equal((VideoAnalysisStatus.Pending, 1, null), (analysis.Status, analysis.Attempts, analysis.WorkerId));
-        Assert.Contains("se paró a medias", analysis.Error);
-    }
-
-    [Fact]
-    public async Task A_lease_without_heartbeat_expires_and_after_the_last_attempt_the_analysis_fails()
-    {
-        var world = new AnalysisWorld();
-        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-        world.Clock.Now += TimeSpan.FromMinutes(11);
-        Assert.Equal(1, await world.Processor.RecoverAbandonedAsync(_ => false, default));
-        Assert.Equal(VideoAnalysisStatus.Pending, analysis.Status);
-
-        // Segundo intento (MaxAttempts = 2) y vuelve a morir: ya no se reintenta.
-        Assert.Same(analysis, await world.Processor.ClaimNextAsync("otro:7", default));
-        world.Clock.Now += TimeSpan.FromMinutes(11);
-        Assert.Equal(1, await world.Processor.RecoverAbandonedAsync(_ => false, default));
-        Assert.Equal((VideoAnalysisStatus.Failed, 2), (analysis.Status, analysis.Attempts));
-        Assert.Null(await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default));
+        Assert.Null(await world.Processor.ClaimAsync(world.Caller, default));
     }
 
     [Fact]
@@ -837,160 +841,252 @@ public class VideoAnalysisProcessorTests
     {
         var world = new AnalysisWorld();
         await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Failure = new IOException("La red del volumen se cortó");
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
 
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-        await world.Processor.ProcessAsync(analysis, default);
+        await world.Processor.FailAsync(world.Caller, job.AnalysisId, new AnalyzerFailure(job.JobRunId, "La descarga del vídeo se cortó\n  tres veces", false), default);
 
-        Assert.Equal((VideoAnalysisStatus.Pending, 1, "La red del volumen se cortó"), (analysis.Status, analysis.Attempts, analysis.Error));
+        Assert.Equal((VideoAnalysisStatus.Pending, 1, "La descarga del vídeo se cortó tres veces"), (analysis.Status, analysis.Attempts, analysis.Error));
         Assert.Contains("se vuelve a intentar", world.Jobs.Finished!.Value.Summary);
 
-        await world.Processor.ProcessAsync((await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!, default);
+        job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        await world.Processor.FailAsync(world.Caller, job.AnalysisId, new AnalyzerFailure(job.JobRunId, "Otra vez", false), default);
+
         Assert.Equal((VideoAnalysisStatus.Failed, 2), (analysis.Status, analysis.Attempts));
+        Assert.Contains("no se pudo analizar", world.Jobs.Finished!.Value.Summary);
     }
 
     [Fact]
-    public async Task When_the_row_changes_mid_analysis_it_stops_without_saving_anything()
+    public async Task What_the_worker_reports_is_saved_and_a_report_with_nothing_new_only_every_few_seconds()
     {
         var world = new AnalysisWorld();
         await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
-        world.Analyzer.ProgressSteps = [10, 20];
-        world.Analyzer.BeforeProgress = () => world.Clock.Now += TimeSpan.FromSeconds(10);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
 
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-        // El cuerpo técnico lo cancela (o se elimina el vídeo): al guardar el avance, la fila ya es otra.
-        world.UnitOfWork.Failure = () => new ConcurrentChangeException();
-        await world.Processor.ProcessAsync(analysis, default);
+        Assert.Equal(AnalyzerCommand.Continue, await world.Processor.ReportAsync(world.Caller, job.AnalysisId,
+            new AnalyzerReport(Live: new VideoAnalysisLive("teams", false, TeamSamples: 120, TeamSamplesTarget: 400), Log: ["Equipos separados: CD Vallobín de gris", "  "]), default));
+        Assert.Equal(("teams", 0), (analysis.Stage, analysis.Progress));
+        Assert.Equal("Equipos separados: CD Vallobín de gris", analysis.Log.Single().Text);
 
+        world.Clock.Now += TimeSpan.FromSeconds(3);
+        await world.Processor.ReportAsync(world.Caller, job.AnalysisId,
+            new AnalyzerReport(30, new VideoAnalysisLive("tracking", false, VideoSecond: 1500, PlayersTracked: 20, BallSeenPct: 55.5m)), default);
+        var live = VideoAnalysisProcessor.ReadLive(analysis.LiveJson)!;
+        Assert.Equal(("tracking", 30, (int?)1500, (int?)20, (decimal?)55.5m), (analysis.Stage, analysis.Progress, live.VideoSecond, live.PlayersTracked, live.BallSeenPct));
+        Assert.Equal(world.Clock.Now, analysis.HeartbeatAt);
+
+        // Sin nada nuevo, el latido del análisis se guarda como mucho cada 15 s (el trabajador pregunta cada pocos).
+        var saves = world.UnitOfWork.Saves;
+        world.Clock.Now += TimeSpan.FromSeconds(3);
+        Assert.Equal(AnalyzerCommand.Continue, await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(), default));
+        Assert.Equal(saves, world.UnitOfWork.Saves);
+        world.Clock.Now += TimeSpan.FromSeconds(13);
+        await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(), default);
+        Assert.Equal((saves + 1, (DateTimeOffset?)world.Clock.Now), (world.UnitOfWork.Saves, analysis.HeartbeatAt));
+    }
+
+    [Fact]
+    public async Task The_answer_to_each_report_carries_the_pause_the_resume_or_the_cancellation_asked_in_the_app()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
+
+        analysis.Pause(world.Clock.Now);
+        Assert.Equal(AnalyzerCommand.Pause, await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(Live: new VideoAnalysisLive("tracking", true)), default));
+        // En pausa sigue siendo suyo: si lo vuelve a pedir, le llega pausado.
+        Assert.True((await world.Processor.ClaimAsync(world.Caller, default))!.Paused);
+
+        analysis.Resume(world.Clock.Now.AddMinutes(2));
+        Assert.Equal(AnalyzerCommand.Continue, await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(), default));
+
+        analysis.Cancel(world.Clock.Now);
+        var saves = world.UnitOfWork.Saves;
+        Assert.Equal(AnalyzerCommand.Stop, await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(40, Log: ["sigue"]), default));
+        Assert.Equal(saves, world.UnitOfWork.Saves);
+        Assert.Empty(analysis.Log);
+
+        // El trabajador avisa de que ha parado (…/release): se cierra su ejecución y el análisis no vuelve a la cola.
+        Assert.False((await world.Processor.ReleaseAsync(world.Caller, job.AnalysisId, new AnalyzerRelease(job.JobRunId), default)).Accepted);
+        Assert.Equal(VideoAnalysisStatus.Cancelled, analysis.Status);
+        Assert.Contains("detenido", world.Jobs.Finished!.Value.Summary);
+        world.Jobs.Finished = null;
+
+        // Lo que mande después ya no se guarda.
+        Assert.False((await world.Processor.CompleteAsync(world.Caller, job.AnalysisId, VideoAnalysisSamples.Result(job.JobRunId), default)).Accepted);
+        Assert.Equal((VideoAnalysisStatus.Cancelled, null), (analysis.Status, analysis.ProposalJson));
         Assert.Empty(world.Analyses.Crops);
-        Assert.Null(analysis.ProposalJson);
         Assert.False(world.Jobs.Finished!.Value.Succeeded);
         Assert.Contains("detenido", world.Jobs.Finished!.Value.Summary);
     }
 
     [Fact]
-    public async Task What_the_analyzer_is_doing_and_what_it_learns_is_saved_on_the_row()
+    public async Task Once_the_video_is_deleted_the_worker_is_told_to_stop_and_can_no_longer_download_it()
     {
         var world = new AnalysisWorld();
-        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
-        world.Analyzer.Updates =
-        [
-            new(Live: new VideoAnalysisLive("teams", false, TeamSamples: 120, TeamSamplesTarget: 400)),
-            new(Log: "Equipos separados: CD Vallobín de gris"),
-            new(Percent: 30, Live: new VideoAnalysisLive("tracking", false, VideoSecond: 1500, PlayersTracked: 20, BallSeenPct: 55.5m)),
-            new(Percent: 31, Live: new VideoAnalysisLive("tracking", false, VideoSecond: 1510, PlayersTracked: 21, BallSeenPct: 56m)),
-        ];
-        string? seen = null;
-        world.Analyzer.AfterUpdates = () => seen = world.Analyses.Items.Single().LiveJson;
-        var states = new List<(string? Stage, int Progress, int Log)>();
-        world.Analyzer.AfterEach = () => { var a = world.Analyses.Items.Single(); states.Add((a.Stage, a.Progress, a.Log.Count)); };
+        var video = world.ReadyVideo();
+        await world.Queue.EnqueueAsync(video, default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var (expires, signature) = AnalysisWorld.LinkParts(job.Video.DownloadPath);
 
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-        await world.Processor.ProcessAsync(analysis, default);
+        // Al eliminar el vídeo se va también su análisis.
+        video.Delete(world.Clock.Now);
+        world.Analyses.Remove(world.Analyses.Items.Single());
 
-        // El cambio de etapa y la línea del registro se guardan enseguida; el minuto 1510 espera a los 5 s.
-        Assert.Equal([("teams", 0, 0), ("teams", 0, 1), ("tracking", 30, 1), ("tracking", 30, 1)], states);
-        var live = VideoAnalysisProcessor.ReadLive(seen);
-        Assert.Equal((1500, 20, 55.5m), (live!.VideoSecond, live.PlayersTracked, live.BallSeenPct));
-        Assert.Equal("Equipos separados: CD Vallobín de gris", analysis.Log.Single().Text);
-
-        // Al terminar, lo de en directo se olvida.
-        Assert.Equal((VideoAnalysisStatus.Ready, null), (analysis.Status, analysis.LiveJson));
+        Assert.Equal(AnalyzerCommand.Stop, await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(50), default));
+        Assert.Null(await world.Processor.OpenVideoAsync(world.Caller, video.Id, expires, signature, default));
+        Assert.False((await world.Processor.FailAsync(world.Caller, job.AnalysisId, new AnalyzerFailure(job.JobRunId, "La descarga se cortó", false), default)).Accepted);
+        Assert.Equal([video.Id], (await world.Processor.GoneAsync(new AnalyzerGoneRequest([video.Id]), default)).Gone);
     }
 
     [Fact]
-    public async Task A_pause_asked_from_the_app_reaches_the_analyzer_and_the_paused_time_does_not_count()
+    public async Task Nobody_else_can_report_finish_or_release_an_analysis_that_is_not_theirs()
     {
         var world = new AnalysisWorld();
         await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
+        var saves = world.UnitOfWork.Saves;
 
-        // El cuerpo técnico lo pausa a los 10 minutos y lo reanuda a la media hora; el analizador lo nota por su cuenta.
-        var timeline = new List<bool>();
-        world.Analyzer.WhileRunning = async (control, token) =>
-        {
-            world.Clock.Now += TimeSpan.FromMinutes(10);
-            analysis.Pause(world.Clock.Now);
-            await WaitForAsync(() => control.Paused, token);
-            timeline.Add(control.Paused);
-            world.Clock.Now += TimeSpan.FromMinutes(20);
-            analysis.Resume(world.Clock.Now);
-            await WaitForAsync(() => !control.Paused, token);
-            timeline.Add(control.Paused);
-            world.Clock.Now += TimeSpan.FromMinutes(5);
-        };
-        await world.Processor.ProcessAsync(analysis, default);
+        Assert.Equal(AnalyzerCommand.Stop, await world.Processor.ReportAsync(world.Other, job.AnalysisId, new AnalyzerReport(90), default));
+        Assert.False((await world.Processor.CompleteAsync(world.Other, job.AnalysisId, VideoAnalysisSamples.Result(null), default)).Accepted);
+        Assert.False((await world.Processor.FailAsync(world.Other, job.AnalysisId, new AnalyzerFailure(null, "Sin GPU", true), default)).Accepted);
+        Assert.False((await world.Processor.ReleaseAsync(world.Other, job.AnalysisId, new AnalyzerRelease(null), default)).Accepted);
+        Assert.Equal(AnalyzerCommand.Stop, await world.Processor.ReportAsync(world.Caller, Guid.NewGuid(), new AnalyzerReport(), default));
 
-        Assert.Equal([true, false], timeline);
-        Assert.Equal((VideoAnalysisStatus.Ready, 1200), (analysis.Status, analysis.PausedSeconds));
-        Assert.Contains("en 15 min", world.Jobs.Finished!.Value.Summary);
-    }
-
-    [Fact]
-    public async Task A_paused_analysis_that_is_cancelled_stops_without_saving_anything()
-    {
-        var world = new AnalysisWorld();
-        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run();
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-
-        world.Analyzer.WhileRunning = async (control, token) =>
-        {
-            analysis.Pause(world.Clock.Now);
-            await WaitForAsync(() => control.Paused, token);
-            analysis.Cancel(world.Clock.Now);
-            await Task.Delay(TimeSpan.FromSeconds(30), token);
-        };
-        await world.Processor.ProcessAsync(analysis, default);
-
-        Assert.Equal(VideoAnalysisStatus.Cancelled, analysis.Status);
+        Assert.Equal((VideoAnalysisStatus.Running, 0, "local@EQUIPO-GPU:4242", saves), (analysis.Status, analysis.Progress, analysis.WorkerId, world.UnitOfWork.Saves));
         Assert.Empty(world.Analyses.Crops);
-        Assert.Contains("detenido", world.Jobs.Finished!.Value.Summary);
     }
 
     [Fact]
-    public async Task What_was_paused_in_the_queue_is_not_started_until_it_is_resumed()
+    public async Task A_worker_shutting_down_mid_analysis_puts_it_back_in_the_queue_without_spending_an_attempt()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
+
+        Assert.True((await world.Processor.ReleaseAsync(world.Caller, job.AnalysisId, new AnalyzerRelease(job.JobRunId), default)).Accepted);
+
+        Assert.Equal((VideoAnalysisStatus.Pending, 0, null), (analysis.Status, analysis.Attempts, analysis.WorkerId));
+        Assert.False(world.Jobs.Finished!.Value.Succeeded);
+        Assert.Contains("interrumpido", world.Jobs.Finished!.Value.Summary);
+        Assert.Equal(analysis.Id, (await world.Processor.ClaimAsync(world.Other, default))!.AnalysisId);
+    }
+
+    [Fact]
+    public async Task A_fresh_heartbeat_takes_back_what_a_dead_process_of_the_same_worker_left_and_leaves_live_ones_alone()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        await world.Processor.ClaimAsync(world.Caller, default);
+        var analysis = world.Analyses.Items.Single();
+        var restarted = new AnalyzerCaller("local", "EQUIPO-GPU:5151");
+
+        // Otro trabajador que arranca, o el mismo equipo sin ser su primer latido: lo que está vivo no se toca.
+        world.Clock.Now += TimeSpan.FromMinutes(5);
+        Assert.Equal(0, (await world.Processor.HeartbeatAsync(world.Other, new AnalyzerHeartbeatRequest(world.Clock.Now, Fresh: true), default)).Recovered);
+        Assert.Equal(0, (await world.Processor.HeartbeatAsync(restarted, new AnalyzerHeartbeatRequest(world.Clock.Now), default)).Recovered);
+        Assert.Equal(VideoAnalysisStatus.Running, analysis.Status);
+
+        // Al arrancar otra vez en ese equipo, lo del proceso anterior (que ya no existe) vuelve a la cola sin esperar a que caduque.
+        Assert.Equal(1, (await world.Processor.HeartbeatAsync(restarted, new AnalyzerHeartbeatRequest(world.Clock.Now, Fresh: true), default)).Recovered);
+        Assert.Equal((VideoAnalysisStatus.Pending, 1, null), (analysis.Status, analysis.Attempts, analysis.WorkerId));
+        Assert.Contains("se paró a medias", analysis.Error);
+        Assert.Equal(world.Clock.Now, world.Heartbeats.LastSeen);
+    }
+
+    [Fact]
+    public async Task A_lease_without_reports_expires_and_after_the_last_attempt_the_analysis_fails()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        await world.Processor.ClaimAsync(world.Caller, default);
+        var analysis = world.Analyses.Items.Single();
+
+        // Más de 10 min sin avisos (Analysis:LeaseMinutes): el siguiente latido de cualquiera lo devuelve a la cola.
+        world.Clock.Now += TimeSpan.FromMinutes(11);
+        Assert.Equal(1, (await world.Processor.HeartbeatAsync(world.Other, new AnalyzerHeartbeatRequest(world.Clock.Now), default)).Recovered);
+        Assert.Equal(VideoAnalysisStatus.Pending, analysis.Status);
+
+        // Segundo intento (MaxAttempts = 2) y vuelve a morir: ya no se reintenta.
+        Assert.Equal(analysis.Id, (await world.Processor.ClaimAsync(world.Other, default))!.AnalysisId);
+        world.Clock.Now += TimeSpan.FromMinutes(11);
+        Assert.Null(await world.Processor.ClaimAsync(world.Caller, default));
+        Assert.Equal((VideoAnalysisStatus.Failed, 2), (analysis.Status, analysis.Attempts));
+    }
+
+    [Fact]
+    public async Task A_worker_back_from_a_network_cut_keeps_its_own_analysis()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
+
+        // Un cuarto de hora sin conexión: el alquiler caducó, pero vuelve el mismo proceso y nadie se lo ha quitado.
+        world.Clock.Now += TimeSpan.FromMinutes(15);
+        Assert.Equal(0, (await world.Processor.HeartbeatAsync(world.Caller, new AnalyzerHeartbeatRequest(AnalysisWorld.Start), default)).Recovered);
+        Assert.Equal(job.AnalysisId, (await world.Processor.ClaimAsync(world.Caller, default))!.AnalysisId);
+        Assert.Equal(AnalyzerCommand.Continue, await world.Processor.ReportAsync(world.Caller, job.AnalysisId, new AnalyzerReport(60), default));
+
+        Assert.Equal((VideoAnalysisStatus.Running, 1, (DateTimeOffset?)world.Clock.Now), (analysis.Status, analysis.Attempts, analysis.HeartbeatAt));
+    }
+
+    [Fact]
+    public async Task What_was_paused_in_the_queue_is_not_handed_out_until_it_is_resumed()
     {
         var world = new AnalysisWorld();
         await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
         var analysis = world.Analyses.Items.Single();
 
         analysis.Pause(world.Clock.Now);
-        Assert.Null(await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default));
+        Assert.Null(await world.Processor.ClaimAsync(world.Caller, default));
 
         analysis.Resume(world.Clock.Now.AddMinutes(3));
         Assert.Equal((VideoAnalysisStatus.Pending, 180), (analysis.Status, analysis.PausedSeconds));
-        Assert.Same(analysis, await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default));
-        Assert.Equal(VideoAnalysisStatus.Running, analysis.Status);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        Assert.Equal((analysis.Id, false, VideoAnalysisStatus.Running), (job.AnalysisId, job.Paused, analysis.Status));
     }
 
     [Fact]
-    public async Task An_analyzer_that_dies_while_paused_leaves_it_paused_to_start_again_when_resumed()
+    public async Task A_worker_that_dies_while_paused_leaves_it_paused_to_start_again_when_resumed()
     {
         var world = new AnalysisWorld();
         await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
+        await world.Processor.ClaimAsync(world.Caller, default);
+        var analysis = world.Analyses.Items.Single();
         analysis.Pause(world.Clock.Now);
 
         world.Clock.Now += TimeSpan.FromMinutes(11);
-        Assert.Equal(1, await world.Processor.RecoverAbandonedAsync(_ => false, default));
+        Assert.Equal(1, (await world.Processor.HeartbeatAsync(world.Other, new AnalyzerHeartbeatRequest(world.Clock.Now), default)).Recovered);
         Assert.Equal((VideoAnalysisStatus.Paused, null, false), (analysis.Status, analysis.WorkerId, analysis.IsWorking));
+        Assert.Null(await world.Processor.ClaimAsync(world.Other, default));
 
         analysis.Resume(world.Clock.Now);
         Assert.Equal(VideoAnalysisStatus.Pending, analysis.Status);
     }
 
-    private static async Task WaitForAsync(Func<bool> condition, CancellationToken cancellationToken)
+    [Fact]
+    public async Task The_time_it_spent_paused_does_not_count()
     {
-        var limit = DateTime.UtcNow.AddSeconds(15);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > limit) throw new TimeoutException("El analizador no notó la orden");
-            await Task.Delay(50, cancellationToken);
-        }
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var analysis = world.Analyses.Items.Single();
+
+        // Lo pausan a los 10 minutos, lo reanudan a la media hora y termina 5 minutos después.
+        world.Clock.Now += TimeSpan.FromMinutes(10);
+        analysis.Pause(world.Clock.Now);
+        world.Clock.Now += TimeSpan.FromMinutes(20);
+        analysis.Resume(world.Clock.Now);
+        world.Clock.Now += TimeSpan.FromMinutes(5);
+        await world.Processor.CompleteAsync(world.Caller, job.AnalysisId, VideoAnalysisSamples.Result(job.JobRunId), default);
+
+        Assert.Equal((VideoAnalysisStatus.Ready, 1200), (analysis.Status, analysis.PausedSeconds));
+        Assert.Contains("en 15 min", world.Jobs.Finished!.Value.Summary);
     }
 
     [Fact]
@@ -998,13 +1094,53 @@ public class VideoAnalysisProcessorTests
     {
         var world = new AnalysisWorld();
         await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
-        world.Analyzer.Run = VideoAnalysisSamples.Run() with { BallFramesPct = 80m, CalibratedFramesPct = 90m, ReadFramesPct = 82.5m };
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
 
-        var analysis = (await world.Processor.ClaimNextAsync(AnalysisWorld.Worker, default))!;
-        await world.Processor.ProcessAsync(analysis, default);
+        await world.Processor.CompleteAsync(world.Caller, job.AnalysisId,
+            VideoAnalysisSamples.Result(job.JobRunId) with { BallFramesPct = 80m, CalibratedFramesPct = 90m, ReadFramesPct = 82.5m }, default);
 
-        Assert.Equal((VideoAnalysisStatus.Ready, 82.5m, true), (analysis.Status, analysis.ReadFramesPct, analysis.LowQuality));
+        var analysis = world.Analyses.Items.Single();
+        Assert.Equal((VideoAnalysisStatus.Ready, (decimal?)82.5m, true), (analysis.Status, analysis.ReadFramesPct, analysis.LowQuality));
         Assert.Contains("82,5 %", world.Jobs.Finished!.Value.Summary);
+    }
+
+    [Fact]
+    public async Task A_result_this_app_cannot_read_is_refused_and_the_analysis_stays_as_it_was()
+    {
+        var world = new AnalysisWorld();
+        await world.Queue.EnqueueAsync(world.ReadyVideo(), default);
+        var job = (await world.Processor.ClaimAsync(world.Caller, default))!;
+        var result = VideoAnalysisSamples.Result(job.JobRunId);
+        var heavy = Enumerable.Range(0, 25).Select(i => new AnalyzerCrop(i, new byte[AnalyzerProtocol.MaxCropBytes])).ToList();
+
+        var version = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            world.Processor.CompleteAsync(world.Caller, job.AnalysisId, result with { ProposalJson = """{ "version": 3, "jugadores": [] }""" }, default));
+        Assert.Contains("versión 3", version.Errors.Single().ErrorMessage);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            world.Processor.CompleteAsync(world.Caller, job.AnalysisId, result with { ProposalJson = "no es json" }, default));
+        var crops = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            world.Processor.CompleteAsync(world.Caller, job.AnalysisId, result with { Crops = heavy }, default));
+        Assert.Contains("12 MB", crops.Errors.Single().ErrorMessage);
+
+        var analysis = world.Analyses.Items.Single();
+        Assert.Equal((VideoAnalysisStatus.Running, null), (analysis.Status, analysis.ProposalJson));
+        Assert.Null(world.Jobs.Finished);
+    }
+
+    [Fact]
+    public async Task Only_the_videos_that_were_deleted_or_never_existed_are_gone()
+    {
+        var world = new AnalysisWorld();
+        var kept = world.ReadyVideo();
+        var deleted = world.ReadyVideo();
+        deleted.Delete(world.Clock.Now);
+        var unknown = Guid.NewGuid();
+
+        var gone = await world.Processor.GoneAsync(new AnalyzerGoneRequest([kept.Id, deleted.Id, unknown, deleted.Id]), default);
+
+        Assert.Equal([deleted.Id, unknown], gone.Gone);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            world.Processor.GoneAsync(new AnalyzerGoneRequest(Enumerable.Range(0, 201).Select(_ => Guid.NewGuid()).ToList()), default));
     }
 }
 
@@ -1051,22 +1187,29 @@ internal static class VideoAnalysisSamples
         """;
 
     public static VideoAnalysisRun Run() => new(
-        "analysis/abc", "Ojeador", "0.1.0", "balon: afinados/balon.pt", System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonDocument.Parse(Proposal).RootElement),
+        "analysis/abc", "Ojeador", "0.1.0", [new VideoAnalysisModel("balon", "afinados/balon.pt")],
+        System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonDocument.Parse(Proposal).RootElement),
         1500, 19.3m, 67.1m, 300, 98.5m, 62m,
         new Dictionary<int, byte[]> { [696] = [0xFF, 0xD8, 0xFF, 0xD9], [781] = [0xFF, 0xD8, 0xFF, 0xD9] });
+
+    // Lo que devuelve el trabajador de análisis por /media/analyzer al terminar.
+    public static AnalyzerResult Result(Guid? jobRunId) => new(
+        jobRunId, "analysis/abc", "Ojeador", "0.1.0",
+        [new VideoAnalysisModel("balon", "RF-DETR Medium", "rfdetr-balon-20261117-v2", "PyTorch", "7ac16f16"), new VideoAnalysisModel("campo", "RF-DETR Keypoint")],
+        Run().ProposalJson, 1500, 19.3m, 67.1m, 300, 98.5m, 62m, null,
+        [new AnalyzerCrop(696, [0xFF, 0xD8, 0xFF, 0xD9]), new AnalyzerCrop(781, [0xFF, 0xD8, 0xFF, 0xD9])]);
 }
 
-// Un partido del CD Vallobín con su vídeo ya comprimido y los dobles de la cola de análisis.
+// Un partido del CD Vallobín con su vídeo ya comprimido y la cola de análisis del servicio de vídeo, con dos trabajadores
+// que piden trabajo por /media/analyzer.
 internal sealed class AnalysisWorld
 {
     public static readonly DateTimeOffset Start = new(2026, 11, 6, 10, 0, 0, TimeSpan.Zero);
-    public const string Worker = "EQUIPO-GPU:4242";
 
     public readonly ManualClock Clock = new() { Now = Start };
     public readonly FakeVideoStore Videos = new();
     public readonly FakeAnalysisStore Analyses = new();
-    public readonly FakeAnalysisSignal Signal = new();
-    public readonly FakeAnalyzer Analyzer = new();
+    public readonly FakeAnalyzerHeartbeats Heartbeats = new();
     public OfficialMatchSheet? Sheet { get; set; }
     public readonly IOfficialSheetStore Sheets;
     public readonly FakeVideoJobs Jobs = new();
@@ -1076,19 +1219,54 @@ internal sealed class AnalysisWorld
     public readonly Match Match;
     public readonly VideoAnalysisQueue Queue;
     public readonly VideoAnalysisProcessor Processor;
+    // El trabajador del equipo con la GPU y otro con otra clave en otro equipo.
+    public readonly AnalyzerCaller Caller = new("local", "EQUIPO-GPU:4242");
+    public readonly AnalyzerCaller Other = new("nube", "GPU-ALQUILADA:7");
+    public string? OpenedKey;
+    public bool FileMissing;
+    // Con los vídeos en R2: el enlace firmado del almacén que devuelve DirectLinkAsync (en disco, null).
+    public Uri? DirectLink;
+    public string? LinkedKey;
     private readonly bool _away;
 
     public AnalysisWorld(bool enabled = true, bool away = false)
     {
         _away = away;
         Match = Match.Schedule(Guid.NewGuid(), 1, Home.Id, Away.Id, Start.AddDays(-3), null, null);
-        var options = Options.Create(new VideoAnalysisOptions { Enabled = enabled, MaxAttempts = 2, LeaseMinutes = 10 });
+        var options = Options.Create(new VideoAnalysisOptions { Enabled = enabled, MaxAttempts = 2, LeaseMinutes = 10, DownloadLinkMinutes = 360 });
         var matches = TestStub.Of<IMatchStore>((name, _) => name == nameof(IMatchStore.GetByIdAsync) ? Task.FromResult<Match?>(Match) : throw new NotSupportedException(name));
         var teams = TestStub.Of<ITeamStore>((name, _) => name == nameof(ITeamStore.GetByIdsAsync) ? Task.FromResult<IReadOnlyList<Team>>([Home, Away]) : throw new NotSupportedException(name));
         Sheets = TestStub.Of<IOfficialSheetStore>((name, _) => name == nameof(IOfficialSheetStore.GetByMatchAsync) ? Task.FromResult(Sheet) : throw new NotSupportedException(name));
-        Queue = new VideoAnalysisQueue(Analyses, options, Signal, UnitOfWork, Clock);
-        Processor = new VideoAnalysisProcessor(Analyses, Videos, matches, teams, Sheets, Analyzer, Jobs, options, UnitOfWork, Clock, NullLogger<VideoAnalysisProcessor>.Instance);
+        var links = new AnalyzerVideoLinks(Options.Create(new TercerTiempo.Infrastructure.Identity.JwtOptions { Key = "clave-de-pruebas-para-los-enlaces-del-trabajador" }));
+        var storage = TestStub.Of<IVideoStorage>((name, args) => name switch
+        {
+            nameof(IVideoStorage.OpenReadAsync) => Open((string)args![0]!),
+            nameof(IVideoStorage.DirectLinkAsync) => Link((string)args![0]!),
+            _ => throw new NotSupportedException(name),
+        });
+        Queue = new VideoAnalysisQueue(Analyses, options, UnitOfWork, Clock);
+        Processor = new VideoAnalysisProcessor(Analyses, Videos, matches, teams, Sheets, Heartbeats, links, storage, Jobs, options, UnitOfWork, Clock, NullLogger<VideoAnalysisProcessor>.Instance);
         Analyses.Videos = Videos;
+    }
+
+    // La caducidad y la firma del enlace de descarga que trae cada trabajo.
+    public static (long Expires, string Signature) LinkParts(string downloadPath)
+    {
+        var query = downloadPath[(downloadPath.IndexOf('?') + 1)..].Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+        return (long.Parse(query["expires"], System.Globalization.CultureInfo.InvariantCulture), query["signature"]);
+    }
+
+    private Task<Stream> Open(string storageKey)
+    {
+        if (FileMissing) return Task.FromException<Stream>(new FileNotFoundException("No está en el almacenamiento", storageKey));
+        OpenedKey = storageKey;
+        return Task.FromResult<Stream>(new MemoryStream([0, 0, 0, 1]));
+    }
+
+    private Task<Uri?> Link(string storageKey)
+    {
+        if (DirectLink is not null) LinkedKey = storageKey;
+        return Task.FromResult(DirectLink);
     }
 
     public MatchVideo Upload()
@@ -1152,6 +1330,7 @@ internal sealed class FakeAnalysisStore : IMatchVideoAnalysisStore
     public readonly Dictionary<Guid, List<VideoAnalysisCrop>> Crops = [];
     public FakeVideoStore? Videos;
 
+    public Task<MatchVideoAnalysis?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(Items.FirstOrDefault(a => a.Id == id));
     public Task<MatchVideoAnalysis?> GetByVideoAsync(Guid videoId, CancellationToken cancellationToken = default) => Task.FromResult(Items.FirstOrDefault(a => a.VideoId == videoId));
     public Task<IReadOnlyList<MatchVideoAnalysis>> GetByVideosAsync(IEnumerable<Guid> videoIds, CancellationToken cancellationToken = default)
     {
@@ -1166,8 +1345,6 @@ internal sealed class FakeAnalysisStore : IMatchVideoAnalysisStore
             .OrderBy(a => a.RequestedAt).FirstOrDefault());
     public Task<IReadOnlyList<MatchVideoAnalysis>> GetRunningAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<MatchVideoAnalysis>>(Items.Where(a => a.IsWorking).ToList());
-    public Task<VideoAnalysisControlState?> GetControlAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.FirstOrDefault(a => a.Id == analysisId) is { } a ? new VideoAnalysisControlState(a.Status, a.WorkerId) : null);
     public Task SaveResultAsync(Guid analysisId, IReadOnlyCollection<VideoAnalysisCrop> crops, CancellationToken cancellationToken = default)
     {
         Crops[analysisId] = crops.ToList();
@@ -1185,53 +1362,24 @@ internal sealed class FakeAnalysisStore : IMatchVideoAnalysisStore
             .ToList());
 }
 
-internal sealed class FakeAnalysisSignal : IVideoAnalysisSignal
-{
-    public int Wakes;
-    public readonly List<Guid> Cancelled = [];
-
-    public void Wake() => Wakes++;
-    public void Cancel(Guid videoId) => Cancelled.Add(videoId);
-    public Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
-    public IDisposable Track(Guid videoId, out CancellationToken cancellation) => throw new NotSupportedException();
-}
-
 internal sealed class FakeAnalyzer : IVideoAnalyzer
 {
     public VideoAnalysisRun? Run;
     public Exception? Failure;
-    public int[] ProgressSteps = [];
     public VideoAnalysisUpdate[] Updates = [];
-    public Action? BeforeProgress;
-    public Action? AfterEach;
-    public Action? AfterUpdates;
-    public Action? OnAnalyze;
     public Func<VideoAnalysisControl, CancellationToken, Task>? WhileRunning;
     public VideoAnalysisRequest? Request;
-    public readonly List<Guid> DeletedOutputs = [];
 
     public async Task<VideoAnalysisRun> AnalyzeAsync(VideoAnalysisRequest request, Func<VideoAnalysisUpdate, CancellationToken, Task> report,
         VideoAnalysisControl control, CancellationToken cancellationToken)
     {
         Request = request;
-        OnAnalyze?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
         if (Failure is not null) throw Failure;
-        foreach (var update in ProgressSteps.Select(step => new VideoAnalysisUpdate(Percent: step)).Concat(Updates))
-        {
-            BeforeProgress?.Invoke();
+        foreach (var update in Updates)
             await report(update, cancellationToken);
-            AfterEach?.Invoke();
-        }
-        AfterUpdates?.Invoke();
         if (WhileRunning is not null) await WhileRunning(control, cancellationToken);
         return Run ?? throw new InvalidOperationException("Sin resultado");
-    }
-
-    public Task DeleteOutputAsync(Guid videoId, CancellationToken cancellationToken)
-    {
-        DeletedOutputs.Add(videoId);
-        return Task.CompletedTask;
     }
 }
 
@@ -1258,11 +1406,9 @@ internal sealed class FakeVideoJobs : IVideoJobLog
 internal sealed class CountingUnitOfWork : IUnitOfWork
 {
     public int Saves;
-    public Func<Exception>? Failure;
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        if (Failure is not null) throw Failure();
         Saves++;
         return Task.FromResult(1);
     }

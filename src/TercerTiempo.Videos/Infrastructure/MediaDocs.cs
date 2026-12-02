@@ -34,11 +34,19 @@ internal static class MediaDocs
         club). Con R2, `stream` y `download` responden **302** a un enlace firmado de R2 y el navegador pide allí el
         archivo (con rangos); la subida por trozos va a una subida multiparte de R2.
 
+        **Analizar** (solo el trabajador de análisis, con su propia clave: `Authorization: Analyzer <clave>`)
+
+        El trabajador corre en el equipo con la GPU y habla solo con este servicio: `POST /media/analyzer/heartbeat` cada
+        30 s, `POST /media/analyzer/jobs/claim` para tomar el siguiente vídeo en cola, el enlace firmado del trabajo para
+        bajar el archivo, `…/jobs/{analysisId}/report` mientras analiza (la respuesta dice si seguir, pausar o parar) y
+        `…/result`, `…/failure` o `…/release` al acabar.
+
         **Errores**: siempre `application/problem+json` (RFC 9457), con los mismos códigos que la API.
         """,
         [
             ("Subidas", "Subida del vídeo de un partido, de una vez (archivos pequeños) o por trozos reanudables (partidos enteros)."),
             ("Vídeos", "Reproducción y descarga con ticket, y borrado. Solo la plantilla y quien tenga un pase del partido."),
             ("Administración", "La página «Vídeos» del panel del administrador: todos los vídeos y la revisión del almacén (sobrantes y archivos que faltan)."),
+            ("Analizador", "La cola de análisis para el trabajador del equipo con la GPU: latido, pedir trabajo, bajar el vídeo, avisos y resultado. Solo con la clave del trabajador."),
         ]);
 }

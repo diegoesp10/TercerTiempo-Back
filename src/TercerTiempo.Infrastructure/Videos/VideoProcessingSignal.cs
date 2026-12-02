@@ -2,8 +2,8 @@ using TercerTiempo.Application.Abstractions.Videos;
 
 namespace TercerTiempo.Infrastructure.Videos;
 
-// En memoria: quien sube o borra vídeos y los procesos que los comprimen y los analizan viven en el mismo servicio.
-// Cada proceso tiene su señal (la cola de compresión y la de análisis no se despiertan la una a la otra).
+// En memoria: quien sube o borra vídeos y el proceso que los comprime viven en el mismo servicio. (El análisis no: lo
+// hace el trabajador de análisis en otro equipo, que pregunta por /media/analyzer.)
 internal abstract class VideoWorkSignal
 {
     private readonly Lock _lock = new();
@@ -67,5 +67,3 @@ internal abstract class VideoWorkSignal
 }
 
 internal sealed class VideoProcessingSignal : VideoWorkSignal, IVideoProcessingSignal;
-
-internal sealed class VideoAnalysisSignal : VideoWorkSignal, IVideoAnalysisSignal;

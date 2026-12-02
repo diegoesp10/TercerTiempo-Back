@@ -4,19 +4,52 @@ using TercerTiempo.Domain.Videos;
 
 namespace TercerTiempo.Application.Abstractions.Videos;
 
-// Análisis del vídeo de un partido con TercerTiempo.Analisis (Python + GPU), como proceso externo del servicio de
-// vídeo: cuando un vídeo termina de comprimirse entra en la cola y el analizador deja una propuesta de acta interna.
+// Análisis del vídeo de un partido con TercerTiempo.Analisis (Python + GPU). El servidor no tiene GPU: cuando un vídeo
+// termina de comprimirse entra en la cola, y lo analiza el trabajador de análisis (TercerTiempo.AnalysisWorker) desde el
+// equipo que tenga la GPU, hablando solo con /media/analyzer por HTTPS. Estas son las opciones del servidor.
 public sealed class VideoAnalysisOptions
 {
     public const string SectionName = "Analysis";
 
-    // Se admiten análisis: la API deja pedirlos y el compresor encola cada vídeo al terminar. Desactivado donde no hay
-    // GPU en ningún sitio (Pilot, Production): los vídeos no entran en la cola y la app lo dice.
+    // Se admiten análisis: la API deja pedirlos y el compresor encola cada vídeo al terminar. Desactivado donde nadie va a
+    // conectar un trabajador (los vídeos no entran en la cola y la app lo dice).
     public bool Enabled { get; set; }
 
-    // Este proceso atiende la cola y lanza el analizador (hace falta uv, TercerTiempo.Analisis y la GPU). En Docker no:
-    // allí se encola y lo analiza Start-Analyzer.ps1 desde Windows contra la misma base.
-    public bool RunWorker { get; set; }
+    // Intentos por vídeo ante fallos pasajeros (la red, el disco) o un trabajador que murió a medias; un fallo del propio
+    // análisis (sin GPU, vídeo ilegible) no se reintenta.
+    public int MaxAttempts { get; set; } = 2;
+
+    // Un análisis «en marcha» cuyo trabajador lleva más de esto sin dar señales vuelve a la cola.
+    public int LeaseMinutes { get; set; } = 10;
+
+    // Lo que dura el enlace firmado con el que el trabajador baja el archivo del vídeo (y solo mientras tenga el análisis).
+    public int DownloadLinkMinutes { get; set; } = 360;
+
+    // Los trabajadores que pueden entrar: cada uno con su nombre y la huella SHA-256 (hexadecimal) de su clave; la clave
+    // nunca se guarda en el servidor. La genera New-AnalyzerKey.ps1.
+    public List<VideoAnalysisWorkerKey> Workers { get; set; } = [];
+}
+
+public sealed class VideoAnalysisWorkerKey
+{
+    public string Name { get; set; } = "";
+
+    public string KeyHash { get; set; } = "";
+}
+
+// Opciones del trabajador de análisis (TercerTiempo.AnalysisWorker): el proceso que corre en el equipo con la GPU, pide
+// trabajo al servidor, baja el vídeo, lanza el analizador y devuelve lo que deja.
+public sealed class AnalysisWorkerOptions
+{
+    public const string SectionName = "AnalysisWorker";
+
+    // Dirección de la app (la misma de la web; en local, http://127.0.0.1:8180): de ella cuelgan /media/analyzer y la
+    // descarga del vídeo.
+    public string Server { get; set; } = "";
+
+    // La clave de este trabajador (su huella va en Analysis:Workers del servidor). Fuera de los entornos locales nunca va en
+    // un archivo del repositorio: Start-Analyzer.ps1 la guarda cifrada con DPAPI y se la pasa al arrancar.
+    public string Key { get; set; } = "";
 
     // Ejecutable de uv; admite variables de entorno (%APPDATA%\Python\Python314\Scripts\uv.exe).
     public string UvPath { get; set; } = "uv";
@@ -24,8 +57,13 @@ public sealed class VideoAnalysisOptions
     // Carpeta del analizador (la de su pyproject.toml): desde ella se lanza «uv run tt-analisis analizar».
     public string Directory { get; set; } = "";
 
-    // Carpeta de las salidas (una subcarpeta por vídeo); vacía = analysis/ dentro de Videos:Directory.
-    public string OutputDirectory { get; set; } = "";
+    // Carpeta propia del trabajador: los vídeos bajados (descargas\) y lo que deja el analizador (analisis\), hasta que el
+    // club borre el vídeo en la app. Admite variables de entorno.
+    public string WorkDirectory { get; set; } = @"%LOCALAPPDATA%\TercerTiempo\analizador";
+
+    // Solo con todo en el mismo equipo (FakeDatos, Development): la carpeta de los vídeos del servidor (el volumen de
+    // Docker). El vídeo se lee de ahí sin bajarlo y la salida queda en su analysis\, como antes. Vacía = siempre por HTTPS.
+    public string SharedVideosDirectory { get; set; } = "";
 
     // Solo un tramo del vídeo (20:00-25:00), para probar sin esperar el partido entero.
     public string? Segment { get; set; }
@@ -36,26 +74,22 @@ public sealed class VideoAnalysisOptions
     // Sin GPU el analizador tardaría horas en CPU: se da por fallido con un mensaje claro.
     public bool RequireGpu { get; set; } = true;
 
-    // Intentos por vídeo ante fallos pasajeros (la base, el disco) o un proceso que murió a medias; un fallo del propio
-    // análisis (sin GPU, vídeo ilegible) no se reintenta.
-    public int MaxAttempts { get; set; } = 2;
-
+    // Cada cuánto pide trabajo cuando la cola está vacía.
     public int PollSeconds { get; set; } = 15;
 
     public int TimeoutMinutes { get; set; } = 480;
 
     // Sin ninguna línea del analizador en este tiempo se da por colgado y se para (0 = sin vigilancia).
     public int InactivityMinutes { get; set; } = 15;
-
-    // Un análisis «en marcha» cuyo latido lleva más de esto sin renovarse vuelve a la cola: su proceso murió.
-    public int LeaseMinutes { get; set; } = 10;
 }
 
 // Los nombres van en el orden «el nuestro, el rival». Con el acta oficial (Roster) el analizador lee los dorsales y
 // sabe qué equipación es de cada lado; sin ella separa dos equipaciones y es el cuerpo técnico quien dice cuál es la suya.
 public sealed record VideoAnalysisRequest(
     Guid VideoId,
-    string StorageKey,
+    string Label,
+    string VideoPath,
+    string OutputFolder,
     string OurTeam,
     string RivalTeam,
     decimal? PitchLengthM,
@@ -85,7 +119,7 @@ public sealed record VideoAnalysisRun(
     string OutputPath,
     string AnalyzerName,
     string AnalyzerVersion,
-    string Weights,
+    IReadOnlyList<VideoAnalysisModel> Models,
     string ProposalJson,
     int Frames,
     decimal BallFramesPct,
@@ -95,6 +129,40 @@ public sealed record VideoAnalysisRun(
     decimal? PitchWidthM,
     IReadOnlyDictionary<int, byte[]> Crops,
     decimal? ReadFramesPct = null);
+
+// Un modelo con el que se analizó: para qué (jugadores, balón, campo, dorsales, apariencia), cuál, con qué entrenamiento,
+// en qué motor y su huella. Los análisis de antes de que el analizador los describiera solo traen la ruta de los pesos.
+public sealed record VideoAnalysisModel(string Role, string Model, string? Training = null, string? Engine = null, string? Fingerprint = null)
+{
+    public const int MaxModels = 20;
+    public const int MaxTextLength = 200;
+
+    private static readonly Dictionary<string, string> Roles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["jugadores"] = "Jugadores",
+        ["balon"] = "Balón",
+        ["campo"] = "Campo",
+        ["dorsales"] = "Dorsales",
+        ["apariencia"] = "Apariencia",
+    };
+
+    // «Balón: RF-DETR Medium (rfdetr-balon-20261117-v2, PyTorch, huella 7ac16f16) · Campo: …», como se guarda en el análisis.
+    public static string Describe(IEnumerable<VideoAnalysisModel> models)
+    {
+        var text = string.Join(" · ", models.Select(Describe));
+        return text.Length == 0 ? "desconocidos" : text;
+    }
+
+    private static string Describe(VideoAnalysisModel model)
+    {
+        var details = new[] { model.Training, model.Engine, model.Fingerprint is { Length: > 0 } print ? $"huella {print}" : null }
+            .Where(d => !string.IsNullOrWhiteSpace(d))
+            .ToList();
+        var role = string.IsNullOrWhiteSpace(model.Role) ? "modelo" : model.Role.Trim();
+        var what = string.IsNullOrWhiteSpace(model.Model) ? "desconocido" : model.Model.Trim();
+        return $"{Roles.GetValueOrDefault(role, role)}: {what}" + (details.Count > 0 ? $" ({string.Join(", ", details)})" : "");
+    }
+}
 
 // Lo que va contando el analizador mientras trabaja: el avance en %, su estado detallado o una línea para el registro.
 public sealed record VideoAnalysisUpdate(int? Percent = null, VideoAnalysisLive? Live = null, string? Log = null);
@@ -135,8 +203,8 @@ public sealed record VideoAnalysisLive(
     [property: Description("Segundos que ha estado en pausa en total.")]
     int? PausedSeconds = null);
 
-// Pausar y reanudar el análisis en marcha: el procesador lo cambia cuando lo pide la app y el analizador se lo dice al
-// proceso.
+// Pausar y reanudar el análisis en marcha: el trabajador lo cambia cuando se lo dice el servidor y el analizador se lo
+// dice al proceso.
 public sealed class VideoAnalysisControl
 {
     private volatile bool _paused;
@@ -160,23 +228,23 @@ public interface IVideoAnalyzer
     // (pausa y reanudación) sin perder lo hecho. Lanza VideoAnalysisException con un mensaje para el cuerpo técnico si no
     // se puede analizar (sin uv, sin GPU, sin la carpeta del analizador...).
     Task<VideoAnalysisRun> AnalyzeAsync(VideoAnalysisRequest request, Func<VideoAnalysisUpdate, CancellationToken, Task> report, VideoAnalysisControl control, CancellationToken cancellationToken);
-
-    // Borra la carpeta de salida de un vídeo (al eliminarlo).
-    Task DeleteOutputAsync(Guid videoId, CancellationToken cancellationToken);
 }
 
 public sealed class VideoAnalysisException(string message) : Exception(message);
 
-// Enlace entre quien encola o borra vídeos y el proceso que los analiza (los dos viven en el servicio de vídeo). Lo
-// que se pide desde la API (volver a analizar) lo recoge el proceso al mirar la cola, cada Analysis:PollSeconds.
-public interface IVideoAnalysisSignal
+// Enlace firmado con el que el trabajador baja el archivo de un vídeo: vale para ese vídeo y hasta que caduca, y el
+// servicio de vídeo además comprueba que quien lo usa tiene su análisis.
+public interface IAnalyzerVideoLinks
 {
-    void Wake();
+    // Ruta relativa a la dirección de la app, con la caducidad y la firma en la consulta.
+    string Create(Guid videoId, DateTimeOffset expiresAt);
 
-    // El vídeo se ha eliminado: si se estaba analizando, se para.
-    void Cancel(Guid videoId);
+    bool IsValid(Guid videoId, long expires, string? signature, DateTimeOffset now);
+}
 
-    Task WaitAsync(TimeSpan timeout, CancellationToken cancellationToken);
-
-    IDisposable Track(Guid videoId, out CancellationToken cancellation);
+// La carpeta que el analizador dejó en el disco del servidor (solo cuando el trabajador escribe en el mismo volumen, como
+// en FakeDatos, o de cuando el servicio de vídeo analizaba él mismo): se va con el vídeo.
+public interface IVideoAnalysisOutputs
+{
+    Task DeleteAsync(Guid videoId, CancellationToken cancellationToken);
 }

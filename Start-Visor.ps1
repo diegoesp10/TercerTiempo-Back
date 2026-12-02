@@ -1,8 +1,10 @@
 ﻿# Abre el visor del Ojeador en una ventana propia de este equipo: el vídeo de un análisis con lo que vio el analizador
 # encima (jugadores, balón, campo) y cómo van saliendo las estadísticas, instante a instante. Es un programa aparte de la
 # app: solo lee las carpetas de los análisis y no cambia nada. Busca los que deja el analizador de la app
-# (Start-Analyzer.ps1) en el volumen de Docker del entorno y los de prueba de src\TercerTiempo.Analisis\salidas.
-#   -Environment FakeDatos   (por defecto) o Development: de qué entorno de Docker se leen los análisis.
+# (Start-Analyzer.ps1): en el volumen de Docker del entorno si la app corre en este equipo, en la carpeta propia del
+# trabajador (%LOCALAPPDATA%\TercerTiempo\analizador\<entorno>\analisis) si baja los vídeos por la API, y los de prueba de
+# src\TercerTiempo.Analisis\salidas.
+#   -Environment FakeDatos   (por defecto), Development, Pilot o Production: de qué entorno se leen los análisis.
 #   -Folder <carpeta>        otra carpeta con análisis, o la de uno en concreto (se pueden dar varias).
 #   -Port <n>                puerto fijo (por defecto, uno libre).
 #   -NoWindow                sin ventana: escribe la dirección para abrirla en el navegador de siempre (se para con
@@ -11,7 +13,7 @@
 # Un análisis hecho antes de que el Ojeador guardara la repetición sale en la lista, pero para verlo hay que volver a
 # analizar el vídeo («Volver a analizar» en el acta interna). El visor se cierra al cerrar su ventana.
 param(
-    [ValidateSet('Development', 'FakeDatos')][string]$Environment = 'FakeDatos',
+    [ValidateSet('Development', 'FakeDatos', 'Pilot', 'Production')][string]$Environment = 'FakeDatos',
     [string[]]$Folder = @(),
     [int]$Port = 0,
     [switch]$NoWindow,
@@ -49,13 +51,19 @@ try {
     $folders = New-Object System.Collections.Generic.List[string]
     $envFile = Join-Path $PSScriptRoot ".env.$($Environment.ToLowerInvariant())"
     $volume = if (Test-Path -LiteralPath $envFile) { Get-DataVolume $envFile } else { $null }
+    $dockerAnalyses = $null
     if ($volume) {
-        # Docker Desktop expone sus volúmenes a Windows por aquí; el analizador deja cada análisis en videos\analysis\<vídeo>.
+        # Docker Desktop expone sus volúmenes a Windows por aquí; con la app en este equipo, el analizador deja cada análisis
+        # junto a los vídeos, en videos\analysis\<vídeo>.
         $dockerAnalyses = "\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$volume\_data\videos\analysis"
         if (Test-Path -LiteralPath $dockerAnalyses) { $folders.Add($dockerAnalyses) }
-        else { Write-Warning "No se encuentran los análisis de $Environment ($dockerAnalyses): ¿está Docker Desktop en marcha y se ha analizado algún vídeo?" }
-    } else {
-        Write-Warning "Sin $envFile (o sin TT_DATA_VOLUME en él): no se buscan los análisis de la app de $Environment."
+    }
+    # Si el trabajador baja los vídeos por la API (la app en otro equipo, o Start-Analyzer.ps1 -Download), en su carpeta.
+    $workerAnalyses = Join-Path $env:LOCALAPPDATA "TercerTiempo\analizador\$Environment\analisis"
+    if (Test-Path -LiteralPath $workerAnalyses) { $folders.Add($workerAnalyses) }
+    if ($folders.Count -eq 0) {
+        $where = if ($dockerAnalyses) { "ni en Docker ($dockerAnalyses) ni en $workerAnalyses" } else { "en $workerAnalyses" }
+        Write-Warning "No se encuentran análisis de la app de $Environment $where. ¿Está Docker Desktop en marcha y se ha analizado algún vídeo?"
     }
     $tests = Join-Path $analyzer 'salidas'
     if (Test-Path -LiteralPath $tests) { $folders.Add($tests) }

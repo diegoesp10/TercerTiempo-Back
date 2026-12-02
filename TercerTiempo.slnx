@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/TercerTiempo.AnalysisWorker/TercerTiempo.AnalysisWorker.csproj" />
     <Project Path="src/TercerTiempo.Api/TercerTiempo.Api.csproj" />
     <Project Path="src/TercerTiempo.Application/TercerTiempo.Application.csproj" />
     <Project Path="src/TercerTiempo.Domain/TercerTiempo.Domain.csproj" />

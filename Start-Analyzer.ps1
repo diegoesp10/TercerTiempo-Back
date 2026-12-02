@@ -1,27 +1,35 @@
-﻿# Arranca el servicio de vídeo fuera de Docker solo como ANALIZADOR: sin compresor (eso lo hace el contenedor), con la
-# GPU de este equipo y TercerTiempo.Analisis, contra la misma base del entorno y los mismos vídeos, que lee del volumen
-# de Docker Desktop a través de \\wsl.localhost. Atiende la cola de análisis que la API y el compresor van llenando (al
-# terminar cada compresión y con «Analizar el vídeo» en el acta interna), deja la propuesta en la base y, mientras
-# corre, un latido: si no hay ningún analizador encendido, el acta interna lo avisa.
-#   -Environment FakeDatos   (por defecto) o Development: el entorno de la API en Docker, con su .env y su base.
-#   -Database Local|Container solo en Development: la base que usa la API de Docker (por defecto, TT_DEV_DATABASE de
-#                            .env.development). Con Container se conecta al SQL Server del contenedor (127.0.0.1,TT_SQL_PORT).
-#   -VideosDirectory         carpeta de los vídeos si no es la del volumen de Docker (p. ej. la de Visual Studio).
+﻿# Arranca el trabajador de análisis (TercerTiempo.AnalysisWorker) en este equipo, con su GPU y TercerTiempo.Analisis: pide
+# trabajo a la app por HTTPS con su propia clave (/media/analyzer), baja cada vídeo (o lo lee del volumen de Docker si la
+# app corre en este mismo equipo), lanza el analizador y devuelve la propuesta. Nunca toca la base ni el disco del
+# servidor. Mientras corre late cada medio minuto: si no hay ningún trabajador conectado, el acta interna lo avisa.
+#   -Environment FakeDatos   (por defecto), Development, Pilot o Production: el entorno de la app.
+#   -Server <dirección>      la de la app (https://...). Sin ella, TT_PUBLIC_URL del .env del entorno en este equipo; si
+#                            tampoco está, en Development y FakeDatos la de Docker en este equipo (http://127.0.0.1:8180)
+#                            y en Pilot y Production hay que darla.
+#   -Download                baja siempre el vídeo por HTTPS aunque la app corra en este equipo (el camino de un equipo
+#                            aparte, para probarlo).
+#   -VideosDirectory         la carpeta de los vídeos de la app si no es la del volumen de Docker (solo con la app en
+#                            este equipo).
 #   -Segment 20:00-25:00     analiza solo ese tramo de cada vídeo (para probar sin esperar el partido entero).
-#   -Port                    puerto del proceso (5083 en FakeDatos, 5084 en Development; sus rutas /media no las usa
-#                            nadie: está para la salud y la referencia).
-#   -Background              lo lanza Start-Docker.ps1 en una ventana minimizada: si algo falla, la ventana espera a
-#                            que se lea el mensaje.
-# Antes de arrancar comprueba lo que hace falta y dice qué falta: uv, «uv sync --frozen» del analizador, que torch vea
-# CUDA, los pesos de modelos/ y que la carpeta de los vídeos se pueda leer y escribir. Solo uno por entorno a la vez.
-# La salida queda también en %LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log. Se para con Ctrl+C.
+#   -Background              lo lanza Start-Docker.ps1 en una ventana minimizada: si algo falla, la ventana espera a que
+#                            se lea el mensaje.
+#   -Database, -Port         ya no hacen nada (el trabajador no toca la base ni abre puertos); se aceptan para no romper
+#                            a quien los pase.
+# La clave: en Development y FakeDatos, la de pruebas de su appsettings (su huella está en el servicio de vídeo); en Pilot
+# y Production, la que crea New-AnalyzerKey.ps1, guardada cifrada para este usuario de Windows (DPAPI).
+# Antes de arrancar comprueba lo que hace falta y dice qué falta: uv, los pesos de modelos/, «uv sync --frozen» del
+# analizador y que torch vea CUDA. Solo uno por entorno a la vez. Los vídeos bajados y lo que deja el analizador se quedan en
+# %LOCALAPPDATA%\TercerTiempo\analizador\<entorno> hasta que el club borra el vídeo en la app. La salida queda también en
+# %LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log. Se para con Ctrl+C (lo que tuviera a medias vuelve a la cola).
 param(
-    [ValidateSet('Development', 'FakeDatos')][string]$Environment = 'FakeDatos',
-    [ValidateSet('Local', 'Container')][string]$Database,
+    [ValidateSet('Development', 'FakeDatos', 'Pilot', 'Production')][string]$Environment = 'FakeDatos',
+    [string]$Server,
+    [switch]$Download,
     [string]$VideosDirectory,
     [string]$Segment,
-    [int]$Port,
-    [switch]$Background
+    [switch]$Background,
+    [ValidateSet('Local', 'Container')][string]$Database,
+    [int]$Port
 )
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -34,8 +42,14 @@ try { Start-Transcript -LiteralPath $logFile -Force | Out-Null } catch { }
 
 function Read-EnvFile([string]$Path) {
     $values = @{}
-    foreach ($line in Get-Content -LiteralPath $Path) {
-        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim() }
+    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
+        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$') {
+            $name = $Matches[1]
+            $value = $Matches[2].Trim()
+            # Como Docker Compose: un valor entre comillas, sin ellas.
+            if ($value -match '^"(.*)"$' -or $value -match "^'(.*)'$") { $value = $Matches[1] }
+            $values[$name] = $value
+        }
     }
     return $values
 }
@@ -59,9 +73,24 @@ function Find-Uv {
     return $null
 }
 
+# La carpeta de los vídeos de la app en este equipo, si se puede leer y escribir (el analizador deja su salida en analysis\).
+function Test-SharedVideos([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return "no se encuentra $Path" }
+    $outputFolder = Join-Path $Path 'analysis'
+    try {
+        New-Item -ItemType Directory -Force -Path $outputFolder | Out-Null
+        $probe = Join-Path $outputFolder ".escritura-$PID"
+        Set-Content -LiteralPath $probe -Value 'ok' -Encoding ascii
+        Remove-Item -LiteralPath $probe -Force
+        return $null
+    } catch {
+        return "no se puede escribir en $outputFolder ($($_.Exception.Message))"
+    }
+}
+
 $mutex = $null
 try {
-    # Solo un analizador por entorno: Start-Docker.ps1 mira este mismo nombre antes de lanzar otro.
+    # Solo un trabajador por entorno: Start-Docker.ps1 mira este mismo nombre antes de lanzar otro.
     $created = $false
     $mutex = New-Object System.Threading.Mutex($true, "Local\TercerTiempo.Analizador.$Environment", [ref]$created)
     if (-not $created) {
@@ -70,35 +99,64 @@ try {
         Write-Host "Ya hay un analizador de vídeo de $Environment en marcha en este equipo: no se arranca otro." -ForegroundColor Yellow
         return
     }
+    if ($Database -or $Port) { Write-Host 'El trabajador de análisis ya no usa -Database ni -Port: habla con la app por HTTPS.' -ForegroundColor DarkGray }
 
+    $local = $Environment -in 'Development', 'FakeDatos'
     $envFile = Join-Path $PSScriptRoot ".env.$($Environment.ToLowerInvariant())"
     $settings = if (Test-Path -LiteralPath $envFile) { Read-EnvFile $envFile } else { @{} }
 
-    if (-not $VideosDirectory) {
-        if (-not (Test-Path -LiteralPath $envFile)) { throw "Falta ${envFile}: arranca antes el entorno con .\Start-Docker.ps1 -Environment $Environment, o indica -VideosDirectory." }
-        $volume = $settings['TT_DATA_VOLUME']
-        if (-not $volume) { throw "No hay TT_DATA_VOLUME en $envFile." }
-        # Docker Desktop expone sus volúmenes a Windows por aquí (una sola distribución docker-desktop desde la 4.30).
-        $VideosDirectory = "\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$volume\_data\videos"
+    # La dirección de la app; en local, si el .env no la dice, la de appsettings.<entorno>.json (http://127.0.0.1:8180).
+    if (-not $Server) { $Server = $settings['TT_PUBLIC_URL'] }
+    if (-not $Server -and -not $local) {
+        throw "Indica la dirección de la app con -Server https://... (o ponla en TT_PUBLIC_URL de $envFile)."
     }
-    if (-not (Test-Path -LiteralPath $VideosDirectory)) {
-        throw "No se encuentra la carpeta de vídeos $VideosDirectory. ¿Está Docker Desktop en marcha con el entorno $Environment (y se ha subido algún vídeo)? Si los vídeos están en otro sitio, indícalo con -VideosDirectory."
+    if ($Server) { $env:AnalysisWorker__Server = $Server.Trim().TrimEnd('/') } else { Remove-Item Env:AnalysisWorker__Server -ErrorAction SilentlyContinue }
+
+    # La clave: en local, la de pruebas de appsettings.<entorno>.json; publicada, la de New-AnalyzerKey.ps1 (DPAPI).
+    if ($local) {
+        Remove-Item Env:AnalysisWorker__Key -ErrorAction SilentlyContinue
+    } else {
+        $keyFile = Join-Path $logFolder "analizador-$($Environment.ToLowerInvariant()).clave"
+        if (-not (Test-Path -LiteralPath $keyFile)) {
+            throw "Falta la clave de este trabajador para ${Environment}: créala con .\New-AnalyzerKey.ps1 -Environment $Environment y pon su huella en el servidor."
+        }
+        try {
+            $secure = (Get-Content -LiteralPath $keyFile -Raw).Trim() | ConvertTo-SecureString
+            $env:AnalysisWorker__Key = (New-Object System.Net.NetworkCredential('', $secure)).Password
+        } catch {
+            throw "No se puede abrir la clave guardada en $keyFile (solo la abre el usuario de Windows que la creó, en este equipo): vuelve a crearla con .\New-AnalyzerKey.ps1 -Environment $Environment -Force."
+        }
     }
-    # Las salidas del analizador van a analysis/ junto a los vídeos: tiene que poder escribir ahí.
-    $outputFolder = Join-Path $VideosDirectory 'analysis'
-    try {
-        New-Item -ItemType Directory -Force -Path $outputFolder | Out-Null
-        $probe = Join-Path $outputFolder ".escritura-$PID"
-        Set-Content -LiteralPath $probe -Value 'ok' -Encoding ascii
-        Remove-Item -LiteralPath $probe -Force
-    } catch {
-        throw "No se puede escribir en $outputFolder ($($_.Exception.Message)): el analizador deja ahí su salida."
+
+    # Con la app en este mismo equipo, el vídeo se lee de su carpeta sin bajarlo (salvo con -Download).
+    $shared = $null
+    if (-not $Download) {
+        if ($VideosDirectory) {
+            $problem = Test-SharedVideos $VideosDirectory
+            if ($problem) { throw "La carpeta de vídeos indicada no vale: $problem." }
+            $shared = $VideosDirectory
+        } elseif ($Environment -ne 'Production' -and $settings['TT_DATA_VOLUME']) {
+            # Docker Desktop expone sus volúmenes a Windows por aquí (una sola distribución docker-desktop desde la 4.30).
+            $volume = "\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$($settings['TT_DATA_VOLUME'])\_data\videos"
+            $problem = Test-SharedVideos $volume
+            if ($problem) { Write-Warning "Los vídeos de $Environment no se pueden leer de Docker ($problem): se bajan por la API." }
+            else { $shared = $volume }
+        }
     }
 
     $analyzer = Join-Path $PSScriptRoot 'src\TercerTiempo.Analisis'
     $uv = Find-Uv
     if (-not $uv) { throw 'No se encuentra uv: instálalo con «python -m pip install --user uv» (o «winget install astral-sh.uv») y vuelve a lanzar el script.' }
     Write-Host "uv: $uv" -ForegroundColor DarkGray
+
+    # Los tres detectores son RF-DETR entrenados aquí, con sus pesos de PyTorch. Antes que el entorno: sin ellos (una copia
+    # del repositorio, que no los lleva) no tiene sentido bajar varios GB de Python.
+    foreach ($detector in @(@{ Que = 'balon'; Nombre = 'del balón' }, @{ Que = 'jugadores'; Nombre = 'de jugadores' }, @{ Que = 'campo'; Nombre = 'del campo' })) {
+        $weights = Join-Path $analyzer "modelos\rfdetr\$($detector.Que).pth"
+        if (-not (Test-Path -LiteralPath $weights)) {
+            throw "Falta el detector $($detector.Nombre) en $analyzer\modelos\rfdetr ($($detector.Que).pth). Entrénalo con «tt-analisis entrenar-$($detector.Que)»."
+        }
+    }
 
     # El entorno de Python, exactamente como dice uv.lock (--frozen: nada de resolver versiones nuevas; --inexact: no
     # quita lo instalado aparte, como pytest).
@@ -117,50 +175,27 @@ try {
         Pop-Location
     }
 
-    # Los tres detectores son RF-DETR entrenados aquí, con sus pesos de PyTorch.
-    foreach ($detector in @(@{ Que = 'balon'; Nombre = 'del balón' }, @{ Que = 'jugadores'; Nombre = 'de jugadores' }, @{ Que = 'campo'; Nombre = 'del campo' })) {
-        $weights = Join-Path $analyzer "modelos\rfdetr\$($detector.Que).pth"
-        if (-not (Test-Path -LiteralPath $weights)) {
-            throw "Falta el detector $($detector.Nombre) en $analyzer\modelos\rfdetr ($($detector.Que).pth). Entrénalo con «tt-analisis entrenar-$($detector.Que)»."
-        }
-    }
+    $env:DOTNET_ENVIRONMENT = $Environment
+    $env:AnalysisWorker__Directory = $analyzer
+    $env:AnalysisWorker__UvPath = $uv
+    # En Windows PowerShell, dejar vacía una variable de entorno la quita: sin carpeta compartida, siempre por HTTPS.
+    $env:AnalysisWorker__SharedVideosDirectory = if ($shared) { $shared } else { '' }
+    if ($Segment) { $env:AnalysisWorker__Segment = $Segment } else { Remove-Item Env:AnalysisWorker__Segment -ErrorAction SilentlyContinue }
 
-    # Development: la base que usa la API de Docker (la de Visual Studio o la del contenedor).
-    if ($Environment -eq 'Development') {
-        if (-not $Database) { $Database = if ($settings['TT_DEV_DATABASE'] -eq 'Local') { 'Local' } else { 'Container' } }
-        if ($Database -eq 'Container') {
-            $sqlPassword = $settings['TT_SQL_PASSWORD']
-            if (-not $sqlPassword) { throw 'Falta TT_SQL_PASSWORD en .env.development (la base del contenedor).' }
-            $sqlPort = if ($settings['TT_SQL_PORT']) { $settings['TT_SQL_PORT'] } else { '14333' }
-            $env:ConnectionStrings__Default = "Server=127.0.0.1,$sqlPort;Database=TercerTiempo;User Id=sa;Password=$sqlPassword;TrustServerCertificate=True;Encrypt=True"
-            $env:ConnectionStrings__RealData = "Server=127.0.0.1,$sqlPort;Database=tercertiempo_DatosReales;User Id=sa;Password=$sqlPassword;TrustServerCertificate=True;Encrypt=True"
-        } else {
-            Remove-Item Env:ConnectionStrings__Default, Env:ConnectionStrings__RealData -ErrorAction SilentlyContinue
-        }
-        Write-Host "Base de datos de desarrollo: $Database" -ForegroundColor DarkGray
-    }
-
-    if (-not $Port) { $Port = if ($Environment -eq 'FakeDatos') { 5083 } else { 5084 } }
-    $env:ASPNETCORE_ENVIRONMENT = $Environment
-    $env:ASPNETCORE_URLS = "http://localhost:$Port"
-    $env:Videos__Directory = $VideosDirectory
-    $env:VideoProcessing__Enabled = 'false'
-    $env:Analysis__Enabled = 'true'
-    $env:Analysis__RunWorker = 'true'
-    $env:Analysis__UvPath = $uv
-    if ($Segment) { $env:Analysis__Segment = $Segment } else { Remove-Item Env:Analysis__Segment -ErrorAction SilentlyContinue }
-
-    Write-Host "Analizador de vídeo ($Environment): vídeos en $VideosDirectory$(if ($Segment) { ", solo el tramo $Segment" })" -ForegroundColor Cyan
-    Write-Host "Atiende la cola de análisis de la API; Ctrl+C para parar. Registro: $logFile" -ForegroundColor Cyan
+    $where = if ($Server) { $Server } else { 'la app de este equipo' }
+    $how = if ($shared) { "lee los vídeos de $shared" } else { 'baja los vídeos por la API' }
+    Write-Host "Trabajador de análisis ($Environment) contra ${where}: $how$(if ($Segment) { ", solo el tramo $Segment" })" -ForegroundColor Cyan
+    Write-Host "Atiende la cola de análisis de la app; Ctrl+C para parar. Registro: $logFile" -ForegroundColor Cyan
     $ErrorActionPreference = 'Continue'
-    dotnet run --project src\TercerTiempo.Videos --no-launch-profile
-    # Un fallo al arrancar (sin base, sin compilar) deja el código distinto de 0; Ctrl+C para el script antes de llegar.
-    if ($LASTEXITCODE) { throw "El servicio de vídeo terminó con el código $LASTEXITCODE (detalles arriba y en $logFile)." }
+    dotnet run --project src\TercerTiempo.AnalysisWorker --no-launch-profile
+    # Un fallo al arrancar (sin clave, sin compilar) deja el código distinto de 0; Ctrl+C para el script antes de llegar.
+    if ($LASTEXITCODE) { throw "El trabajador de análisis terminó con el código $LASTEXITCODE (detalles arriba y en $logFile)." }
 } catch {
     Write-Host "No se pudo arrancar el analizador de vídeo: $($_.Exception.Message)" -ForegroundColor Red
     if ($Background) { Read-Host 'Pulsa Intro para cerrar esta ventana' | Out-Null }
     exit 1
 } finally {
+    Remove-Item Env:AnalysisWorker__Key -ErrorAction SilentlyContinue
     if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose() }
     try { Stop-Transcript | Out-Null } catch { }
 }

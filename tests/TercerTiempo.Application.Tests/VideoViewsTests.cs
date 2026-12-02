@@ -324,8 +324,7 @@ public class VideoViewsTests
                 Views,
                 Stub<IVideoStorage>((_, _) => Task.CompletedTask),
                 Stub<IVideoProcessingSignal>((_, _) => null),
-                Stub<IVideoAnalysisSignal>((_, _) => null),
-                Stub<IVideoAnalyzer>((_, _) => Task.CompletedTask),
+                Stub<IVideoAnalysisOutputs>((_, _) => Task.CompletedTask),
                 Unit, Clock);
 
         private IMatchVideoStore VideoStore => Stub<IMatchVideoStore>((method, args) => method switch

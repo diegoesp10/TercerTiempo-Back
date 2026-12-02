@@ -432,9 +432,11 @@ La lógica de posesión, eventos, estadísticas y geometría es pura y se prueba
 
 ## Integración con la app
 
-El servicio de vídeo (`TercerTiempo.Videos`: `VideoAnalysisWorker` → `VideoAnalysisProcessor` → `UvVideoAnalyzer`)
-lanza este programa cuando un vídeo termina de comprimirse (o cuando el cuerpo técnico pide analizarlo desde el acta
-interna), de uno en uno, desde esta carpeta:
+El servidor de la app no tiene GPU: este programa lo lanza el **trabajador de análisis** (`TercerTiempo.AnalysisWorker`:
+`AnalysisJobRunner` → `UvVideoAnalyzer`), un proceso aparte en el equipo con la GPU que pide el trabajo al servicio de
+vídeo por HTTPS, con su propia clave (`/media/analyzer`), y nunca toca la base. Cuando un vídeo termina de comprimirse
+(o el cuerpo técnico pide analizarlo desde el acta interna), el trabajador lo pide, lo baja con un enlace firmado (o,
+con la app en el mismo equipo, lo lee del volumen de Docker) y lo analiza, de uno en uno, desde esta carpeta:
 
 ```
 uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta de salida>/<id del vídeo> --equipos "<nuestro>,<rival>"
@@ -443,42 +445,54 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta de salida>/<id d
 ```
 
 - `--frozen`: nunca resuelve ni instala nada a mitad de un análisis (lo instala `Start-Analyzer.ps1` con
-  `uv sync --frozen`). La carpeta de salida es `Analysis:OutputDirectory` o, si está vacío,
-  `<Videos:Directory>/analysis`, con una subcarpeta por vídeo que se vacía antes de cada pasada. `--segmento`,
-  `--camara` y `--exigir-gpu` salen de `Analysis:Segment` (vacío: el vídeo entero), `Analysis:Camera` (`movil`) y
-  `Analysis:RequireGpu` (true).
+  `uv sync --frozen`). El vídeo siempre es un archivo local: el del volumen de Docker (`<Videos:Directory>`, por
+  `\\wsl.localhost`) o el que bajó el trabajador a `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>\descargas\<vídeo>`.
+  La carpeta de salida es `<Videos:Directory>/analysis` en el primer caso y `…\analizador\<Entorno>\analisis` en el
+  segundo, con una subcarpeta por vídeo que se vacía antes de cada pasada. `--segmento`, `--camara` y `--exigir-gpu`
+  salen de `AnalysisWorker:Segment` (vacío: el vídeo entero), `AnalysisWorker:Camera` (`movil`) y
+  `AnalysisWorker:RequireGpu` (true).
 - Lee el avance de las líneas `##progreso N` (0-8 separar equipos, 8-95 la pasada, 95-100 el post-proceso), el estado
   de `##estado {json}` (etapa, fotogramas, balón visto, campo calibrado, ritmo, colores...) y lo que va diciendo de
-  `##hito texto`: es lo que la app enseña mientras analiza. Si se pone en pausa desde la app, se lo dice por la entrada
-  estándar (`##pausa` y `##sigue`), y el tiempo en pausa no cuenta para `Analysis:TimeoutMinutes`. Al terminar carga
+  `##hito texto`, y se lo manda a la app en sus avisos (como mucho uno cada 2 s): es lo que la app enseña mientras
+  analiza. De los hitos quita la carpeta de salida y lo que la sigue («Listo en 1.7 min: C:\…\resumen.md» llega como
+  «Listo en 1.7 min.»), porque diría el usuario de Windows del equipo. Si se pone en pausa desde la app, el trabajador lo sabe en la respuesta a su siguiente aviso y se lo dice al
+  analizador por la entrada estándar (`##pausa` y `##sigue`), y el tiempo en pausa no cuenta para
+  `AnalysisWorker:TimeoutMinutes`; si se cancela o se elimina el vídeo, lo para sin devolver nada (solo avisa, para que
+  la app cierre su ejecución en «Trabajos»). Al terminar carga
   `acta-propuesta.json` (la propuesta, con la confianza de la posesión: con «baja» la enseña pero no la vuelca),
   `analisis.json` (quién analizó y con qué modelos, fotogramas, % con balón visto y % calibrados, tramo y medidas del
-  campo) y el recorte de cada jugador de la propuesta. Todo eso queda en la base (`MatchVideoAnalysis`); la carpeta de
-  salida se conserva hasta que se vuelve a analizar o se elimina el vídeo.
+  campo) y el recorte de cada jugador de la propuesta, y lo devuelve a la app, que lo guarda en la base
+  (`MatchVideoAnalysis`). La carpeta de salida se conserva hasta que se vuelve a analizar o se elimina el vídeo (la del
+  trabajador, hasta su limpieza de cada hora).
 - `--plantillas` lleva, si el partido tiene acta oficial (también provisional), los que jugaron por lado con su
   dorsal, si fueron titulares, sus minutos de entrada y salida y sus goles, de qué parte es el vídeo y cuánto dura cada
   parte; con el acta cerrada, también el resultado y el minuto de cada gol (`{"parte", "minutos_parte", "equipos":
   [{"lado", "nombre", "jugadores": [{"dorsal", "nombre", "titular", "entra", "sale", "goles"}]}], "resultado":
-  {"local", "visitante"}, "goles": [{"lado", "minuto", "descuento"}]}`). Con eso la app sabe qué equipo del vídeo es la
+  {"local", "visitante"}, "goles": [{"lado", "minuto", "descuento"}]}`; lo manda la app en el trabajo y el trabajador
+  lo escribe en la carpeta de salida). Con eso la app sabe qué equipo del vídeo es la
   plantilla y propone la ficha de cada jugador: la que se cruza por nombre con la línea del acta de su lado que lleva
   ese dorsal. El cuerpo técnico solo corrige.
 - `--campo` lleva las medidas que el club del equipo **local** apunta en la ficha de su equipo; sin ellas se calibra
   con 120 × 70 y la app lo avisa. Los nombres de `--equipos` son solo para los informes: el analizador no sabe cuál de
   las dos equipaciones es la del club, lo dice el cuerpo técnico en la app.
 - Con `--exigir-gpu`, sin CUDA sale con el código 3 y la app deja el análisis como fallido con el motivo.
-- Configuración en `Analysis:*` del servicio de vídeo: `Enabled` (se admiten análisis: la API deja pedirlos y el
-  compresor encola cada vídeo; sí en Development y FakeDatos, no en Pilot ni Production), `RunWorker` (este proceso
-  atiende la cola y lanza el analizador), `UvPath`, `Directory` (esta carpeta), `OutputDirectory`, `Segment` para
-  probar con un tramo, `Camera`, `RequireGpu`, `TimeoutMinutes` (480, sin contar las pausas), `InactivityMinutes` (15
-  sin ninguna línea del analizador: se da por colgado y se mata con su árbol), `MaxAttempts`, `PollSeconds` y
-  `LeaseMinutes`: ver el [README del backend](../../README.md#análisis-del-vídeo-la-propuesta-de-acta-interna).
-- En Docker el servicio de vídeo encola pero no analiza (`Analysis:RunWorker` es false: la imagen no lleva Python ni
-  GPU). Analiza `Start-Analyzer.ps1`, que arranca el mismo servicio fuera de Docker solo como analizador (sin
-  compresor), con la GPU del equipo, contra la misma base y los vídeos del volumen de Docker (por `\\wsl.localhost`);
-  `Start-Docker.ps1` lo lanza solo si el equipo tiene GPU y `uv`. Antes de arrancar comprueba `uv`, hace
-  `uv sync --frozen`, mira que torch vea CUDA, que estén los tres `.pth` y que se pueda escribir en la carpeta de los
-  vídeos (`-Environment FakeDatos|Development`, `-Segment` para un tramo, `-VideosDirectory` si los vídeos están en
-  otro sitio).
+- Configuración del trabajador en `AnalysisWorker:*` (`src/TercerTiempo.AnalysisWorker/appsettings.{Entorno}.json`):
+  `Server` y `Key` (la dirección de la app y su clave), `UvPath`, `Directory` (esta carpeta), `WorkDirectory` (su
+  carpeta), `SharedVideosDirectory` (la de los vídeos si la app está en el mismo equipo), `Segment` para probar con un
+  tramo, `Camera`, `RequireGpu`, `TimeoutMinutes` (480, sin contar las pausas), `InactivityMinutes` (15 sin ninguna
+  línea del analizador: se da por colgado y se mata con su árbol) y `PollSeconds`. En el servicio de vídeo,
+  `Analysis:*`: `Enabled` (se admiten análisis: la API deja pedirlos y el compresor encola cada vídeo; sí en
+  Development y FakeDatos, en Pilot y Production según su `.env`), `MaxAttempts`, `LeaseMinutes`, `DownloadLinkMinutes`
+  y `Workers` (las huellas de las claves): ver el
+  [README del backend](../../README.md#análisis-del-vídeo-la-propuesta-de-acta-interna).
+- En Docker el servicio de vídeo encola y reparte pero no analiza (la imagen no lleva Python ni GPU). Analiza el
+  trabajador, que arranca `Start-Analyzer.ps1` en el equipo con la GPU; `Start-Docker.ps1` lo lanza solo en Development
+  y FakeDatos si el equipo tiene GPU y `uv`. Antes de arrancar comprueba `uv`, hace `uv sync --frozen`, mira que torch
+  vea CUDA, que estén los tres `.pth` y, si lee del volumen, que se pueda escribir en él (`-Environment
+  FakeDatos|Development|Pilot|Production`, `-Server` con la dirección de la app, `-Download` para bajar el vídeo aunque
+  la app corra en este equipo, `-Segment` para un tramo, `-VideosDirectory` si los vídeos están en otro sitio). En Pilot
+  y Production entra con la clave que crea `New-AnalyzerKey.ps1` (ver
+  [El trabajador en otro equipo](../../README.md#el-trabajador-en-otro-equipo)).
 
 Probado el 06-11-2026 en FakeDatos con el vídeo del Vallobín: el tramo 20:00-25:00 pedido desde el acta interna (5 min
 de cálculo, 27 jugadores seguidos, balón en el 19,3 % de los fotogramas y campo calibrado en el 66,9 %) y un clip de

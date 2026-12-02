@@ -213,7 +213,7 @@ public class VideoAnalysisApplyTests
         Assert.False(seen.CanManage);
         Assert.Equal(VideoAnalysisState.Ready, Assert.Single(seen.Videos).State);
         // Quién analizó lo ve todo el que ve la propuesta; con qué modelos, solo el administrador.
-        Assert.Equal(("Ojeador", "0.1.0", "balon: afinados/balon.pt"), (seen.Videos[0].AnalyzerName, seen.Videos[0].AnalyzerVersion, seen.Videos[0].Weights));
+        Assert.Equal(("Ojeador", "0.1.0", "Balón: afinados/balon.pt"), (seen.Videos[0].AnalyzerName, seen.Videos[0].AnalyzerVersion, seen.Videos[0].Weights));
         var staff = Assert.Single((await f.Get(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id), default)).Videos);
         Assert.Equal(("Ojeador", "0.1.0", (string?)null), (staff.AnalyzerName, staff.AnalyzerVersion, staff.Weights));
         Assert.Equal([0xFF, 0xD8, 0xFF, 0xD9], (await f.Crop(admin).Handle(new(f.Squad.Id, f.Played.Id, 696, null), default)).Content);
@@ -262,7 +262,7 @@ public class VideoAnalysisApplyTests
         Assert.Equal(VideoAnalysisState.Pending, Assert.Single(requested.Videos).State);
         Assert.Empty(requested.Videos[0].Players);
         Assert.Null(f.Analysis.ProposalJson);
-        Assert.Equal(1, f.Signal.Wakes);
+        Assert.Equal(VideoAnalysisStatus.Pending, f.Analysis.Status);
 
         Assert.Equal(ErrorCode.VideoAnalysisAlreadyQueued,
             (await Assert.ThrowsAsync<ConflictException>(() => f.Request(f.StaffUser).Handle(new(f.Squad.Id, f.Played.Id, f.Video.Id), default))).Code);
@@ -621,7 +621,6 @@ public class VideoAnalysisApplyTests
         public MatchVideoAnalysis Analysis => Analyses.Items.Single();
         public FakeVideoStore Videos { get; } = new();
         public FakeAnalysisStore Analyses { get; } = new();
-        public FakeAnalysisSignal Signal { get; } = new();
         public FakeAnalyzerHeartbeats Heartbeats { get; } = new();
         public List<PlayerMatchPerformance> Performances { get; } = [];
         public List<TeamMatchStats> TeamStats { get; } = [];
@@ -658,7 +657,7 @@ public class VideoAnalysisApplyTests
             var analysis = MatchVideoAnalysis.Queue(Video, Now.AddHours(-2));
             analysis.Start(Now.AddHours(-2));
             var run = VideoAnalysisSamples.Run();
-            analysis.Complete(new VideoAnalysisOutcome(run.OutputPath, run.AnalyzerName, run.AnalyzerVersion, run.Weights, proposalJson ?? run.ProposalJson, run.Frames,
+            analysis.Complete(new VideoAnalysisOutcome(run.OutputPath, run.AnalyzerName, run.AnalyzerVersion, VideoAnalysisModel.Describe(run.Models), proposalJson ?? run.ProposalJson, run.Frames,
                 run.BallFramesPct, run.CalibratedFramesPct, run.AnalyzedSeconds, run.PitchLengthM, run.PitchWidthM), Now.AddHours(-1));
             Analyses.Items.Add(analysis);
             Analyses.Crops[analysis.Id] = run.Crops.Select(c => new VideoAnalysisCrop(analysis.Id, c.Key, c.Value)).ToList();
@@ -734,7 +733,7 @@ public class VideoAnalysisApplyTests
 
         public GetVideoAnalysisStampHandler Stamp(ICurrentUser user) => new(user, SquadStore, Analyses, Heartbeats, TimeProvider.System);
 
-        public RequestVideoAnalysisHandler Request(ICurrentUser user) => new(Reader(user), Analyses, Signal, Unit, TimeProvider.System);
+        public RequestVideoAnalysisHandler Request(ICurrentUser user) => new(Reader(user), Analyses, Unit, TimeProvider.System);
 
         public GetVideoAnalysisCropHandler Crop(ICurrentUser user) => new(Reader(user), Analyses);
 

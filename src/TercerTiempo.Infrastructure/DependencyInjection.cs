@@ -437,9 +437,10 @@ public static class DependencyInjection
         services.AddSingleton<IVideoTickets, MemoryVideoTickets>();
         services.AddSingleton<IVideoTranscoder, FfmpegTranscoder>();
         services.AddSingleton<IVideoProcessingSignal, VideoProcessingSignal>();
-        // El analizador de vídeo (TercerTiempo.Analisis) lo lanza el servicio de vídeo; la API solo lee su resultado.
-        services.AddSingleton<IVideoAnalyzer, UvVideoAnalyzer>();
-        services.AddSingleton<IVideoAnalysisSignal, VideoAnalysisSignal>();
+        // El analizador de vídeo (TercerTiempo.Analisis) lo lanza el trabajador de análisis desde el equipo con la GPU
+        // (AddAnalysisWorker); el servicio de vídeo le reparte la cola por /media/analyzer y la API solo lee el resultado.
+        services.AddSingleton<IAnalyzerVideoLinks, AnalyzerVideoLinks>();
+        services.AddSingleton<IVideoAnalysisOutputs, VideoAnalysisOutputs>();
         services.AddSingleton<IVideoJobLog, VideoJobLog>();
         services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
         services.AddSingleton<TercerTiempo.Application.Passes.IClubPayoutProvider, TercerTiempo.Infrastructure.Passes.SimulatedPayoutProvider>();

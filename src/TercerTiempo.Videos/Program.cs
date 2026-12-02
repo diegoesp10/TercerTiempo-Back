@@ -12,16 +12,17 @@ var builder = WebApplication.CreateBuilder(args);
 if (builder.Environment.IsEnvironment(HostEnvironmentExtensions.FakeDatos))
     builder.Configuration.AddUserSecrets<Program>(optional: true);
 
-// Sin los trabajos en segundo plano de la API (descargas, copias, renovaciones): este proceso solo tiene el compresor
-// y el que lanza el analizador de vídeo.
+// Sin los trabajos en segundo plano de la API (descargas, copias, renovaciones): este proceso solo tiene el compresor.
+// El análisis lo hace el trabajador de análisis en el equipo con la GPU, que pide trabajo por /media/analyzer con su
+// propia clave (nunca toca la base ni este disco).
 builder.Services
     .AddApplication()
     .AddRepositoryLayer()
     .AddInfrastructureCore(builder.Configuration)
     .AddWebHost(builder.Configuration)
+    .AddAnalyzerAuthentication()
     .AddOpenApiDocs(builder.Configuration, MediaDocs.Info);
 builder.Services.AddHostedService<VideoProcessingWorker>();
-builder.Services.AddHostedService<VideoAnalysisWorker>();
 
 var app = builder.Build();
 
@@ -53,6 +54,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapMediaEndpoints();
+app.MapAnalyzerEndpoints();
 app.MapHealthChecks("/media/health").ExcludeFromDescription();
 
 app.Run();
