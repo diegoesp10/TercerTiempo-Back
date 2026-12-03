@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Attendance;
+using TercerTiempo.Domain.Attendance;
 
 namespace TercerTiempo.Repository.Attendance;
 
@@ -10,6 +11,10 @@ public interface IAttendanceRepository
     Task<MatchAttendanceDto> RecordAsync(Guid matchId, MatchAttendanceRequest request, CancellationToken cancellationToken = default);
     Task<MatchAttendanceDto> DeleteAsync(Guid matchId, CancellationToken cancellationToken = default);
     Task<AttendanceExportDto> ExportAsync(Guid? teamId, CancellationToken cancellationToken = default);
+
+    Task<MatchAttendanceDto> CreateOwnMatchAsync(OwnMatchRequest request, CancellationToken cancellationToken = default);
+    Task<MatchAttendanceDto> UpdateOwnMatchAsync(Guid id, OwnMatchRequest request, CancellationToken cancellationToken = default);
+    Task DeleteOwnMatchAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<BoxOfficeDto> GetBoxOfficeAsync(BoxOfficeKey key, Guid? deviceId, CancellationToken cancellationToken = default);
     Task<BoxOfficeStampDto> GetBoxOfficeStampAsync(BoxOfficeKey key, CancellationToken cancellationToken = default);
@@ -29,6 +34,20 @@ public sealed record MatchAttendanceRequest(
     string? Notes,
     [property: Description("La huella (stamp) de lo que se estaba corrigiendo: si ha cambiado entretanto, 409 attendance.changed.")]
     string? Stamp);
+
+public sealed record OwnMatchRequest(
+    [property: Description("El equipo del club que juega en casa.")]
+    Guid TeamId,
+    [property: Description("Friendly (amistoso), Cup (copa), Tournament (torneo) u Other (otro).")]
+    OwnMatchKind Kind,
+    [property: Description("Contra quién se juega, escrito a mano (80 letras como mucho). Puede faltar si viene title.")]
+    string? Opponent,
+    [property: Description("Cómo se llama: la competición y la ronda, el torneo, la fiesta... (80 letras como mucho). Puede faltar si viene opponent.")]
+    string? Title,
+    [property: Description("Fecha y hora del saque, entre hace un año y dentro de un año.")]
+    DateTimeOffset KickoffAt,
+    [property: Description("El campo, si no es el de siempre.")]
+    string? Venue);
 
 public sealed record BoxOfficeTicketsRequest(
     [property: Description("Los tipos de entrada con su precio; con el id de uno que ya estaba se cambia ese. Uno con entradas no se puede quitar.")]
@@ -58,7 +77,10 @@ internal sealed class AttendanceRepository(
     ICommandHandler<RecordBoxOfficeEntriesCommand, BoxOfficeEntriesResultDto> entries,
     ICommandHandler<CloseBoxOfficeCommand, BoxOfficeDto> close,
     ICommandHandler<CreateDoorLinkCommand, BoxOfficeDto> createDoorLink,
-    ICommandHandler<RemoveDoorLinkCommand, BoxOfficeDto> removeDoorLink) : IAttendanceRepository
+    ICommandHandler<RemoveDoorLinkCommand, BoxOfficeDto> removeDoorLink,
+    ICommandHandler<CreateOwnMatchCommand, MatchAttendanceDto> createOwnMatch,
+    ICommandHandler<UpdateOwnMatchCommand, MatchAttendanceDto> updateOwnMatch,
+    ICommandHandler<DeleteOwnMatchCommand, bool> deleteOwnMatch) : IAttendanceRepository
 {
     public Task<ClubAttendanceDto> GetClubAttendanceAsync(Guid? teamId, CancellationToken cancellationToken = default) =>
         getAttendance.Handle(new GetClubAttendanceQuery(teamId), cancellationToken);
@@ -71,6 +93,15 @@ internal sealed class AttendanceRepository(
 
     public Task<AttendanceExportDto> ExportAsync(Guid? teamId, CancellationToken cancellationToken = default) =>
         export.Handle(new ExportClubAttendanceQuery(teamId), cancellationToken);
+
+    public Task<MatchAttendanceDto> CreateOwnMatchAsync(OwnMatchRequest request, CancellationToken cancellationToken = default) =>
+        createOwnMatch.Handle(new CreateOwnMatchCommand(request.TeamId, request.Kind, request.Opponent, request.Title, request.KickoffAt, request.Venue), cancellationToken);
+
+    public Task<MatchAttendanceDto> UpdateOwnMatchAsync(Guid id, OwnMatchRequest request, CancellationToken cancellationToken = default) =>
+        updateOwnMatch.Handle(new UpdateOwnMatchCommand(id, request.TeamId, request.Kind, request.Opponent, request.Title, request.KickoffAt, request.Venue), cancellationToken);
+
+    public Task DeleteOwnMatchAsync(Guid id, CancellationToken cancellationToken = default) =>
+        deleteOwnMatch.Handle(new DeleteOwnMatchCommand(id), cancellationToken);
 
     public Task<BoxOfficeDto> GetBoxOfficeAsync(BoxOfficeKey key, Guid? deviceId, CancellationToken cancellationToken = default) =>
         getBoxOffice.Handle(new GetBoxOfficeQuery(key, deviceId), cancellationToken);

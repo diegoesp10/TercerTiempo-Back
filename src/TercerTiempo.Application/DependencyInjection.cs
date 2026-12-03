@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddSingleton<Common.PhotoAccessMemo>();
         services.AddScoped<AppointmentRedemption>();
         services.AddScoped<Attendance.BoxOfficeAccess>();
+        services.AddScoped<Attendance.HomeFixtures>();
         services.AddScoped<Attendance.BoxOfficeView>();
         services.AddScoped<Personal.FollowCards>();
         services.AddScoped<Licensing.ILicenseGate, Licensing.LicenseGate>();

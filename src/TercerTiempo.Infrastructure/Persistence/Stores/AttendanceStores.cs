@@ -9,8 +9,8 @@ internal sealed class MatchAttendanceStore(AppDbContext db) : IMatchAttendanceSt
 
     private DbSet<MatchAttendanceEntry> Entries => db.Set<MatchAttendanceEntry>();
 
-    public Task<MatchAttendance?> GetAsync(Guid clubId, Guid matchId, CancellationToken cancellationToken = default) =>
-        Attendances.FirstOrDefaultAsync(a => a.ClubId == clubId && a.MatchId == matchId, cancellationToken);
+    public Task<MatchAttendance?> GetAsync(Guid clubId, Guid eventId, CancellationToken cancellationToken = default) =>
+        Attendances.FirstOrDefaultAsync(a => a.ClubId == clubId && (a.MatchId == eventId || a.OwnMatchId == eventId), cancellationToken);
 
     public Task<MatchAttendance?> GetByDoorTokenAsync(string token, CancellationToken cancellationToken = default) =>
         Attendances.FirstOrDefaultAsync(a => a.DoorToken == token, cancellationToken);
@@ -97,4 +97,19 @@ internal sealed class MatchAttendanceStore(AppDbContext db) : IMatchAttendanceSt
     public void AddEntry(MatchAttendanceEntry entry) => Entries.Add(entry);
 
     public void RemoveEntries(IEnumerable<MatchAttendanceEntry> entries) => Entries.RemoveRange(entries);
+}
+
+internal sealed class OwnMatchStore(AppDbContext db) : IOwnMatchStore
+{
+    private DbSet<OwnMatch> Matches => db.Set<OwnMatch>();
+
+    public Task<OwnMatch?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Matches.FirstOrDefaultAsync(m => m.Id == id, cancellationToken);
+
+    public async Task<IReadOnlyList<OwnMatch>> GetByClubAsync(Guid clubId, CancellationToken cancellationToken = default) =>
+        await Matches.Where(m => m.ClubId == clubId).OrderBy(m => m.KickoffAt).ToListAsync(cancellationToken);
+
+    public void Add(OwnMatch match) => Matches.Add(match);
+
+    public void Remove(OwnMatch match) => Matches.Remove(match);
 }

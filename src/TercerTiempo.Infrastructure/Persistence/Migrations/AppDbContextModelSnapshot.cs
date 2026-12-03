@@ -257,7 +257,7 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<int>("FreeEntries")
                         .HasColumnType("int");
 
-                    b.Property<Guid>("MatchId")
+                    b.Property<Guid?>("MatchId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Notes")
@@ -266,6 +266,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset?>("OpenedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("OwnMatchId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("TeamId")
                         .HasColumnType("uniqueidentifier");
@@ -281,12 +284,22 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MatchId");
 
+                    b.HasIndex("OwnMatchId");
+
                     b.HasIndex("TeamId");
 
                     b.HasIndex("ClubId", "MatchId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[MatchId] IS NOT NULL");
 
-                    b.ToTable("MatchAttendances", (string)null);
+                    b.HasIndex("ClubId", "OwnMatchId")
+                        .IsUnique()
+                        .HasFilter("[OwnMatchId] IS NOT NULL");
+
+                    b.ToTable("MatchAttendances", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MatchAttendances_OneMatch", "([MatchId] IS NOT NULL AND [OwnMatchId] IS NULL) OR ([MatchId] IS NULL AND [OwnMatchId] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Attendance.MatchAttendanceEntry", b =>
@@ -348,6 +361,52 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasIndex("AttendanceId", "Order");
 
                     b.ToTable("MatchTicketSales", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.OwnMatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClubId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("KickoffAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Opponent")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid>("TeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Venue")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("ClubId", "KickoffAt");
+
+                    b.ToTable("OwnMatches", (string)null);
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Clubs.Club", b =>
@@ -3094,6 +3153,24 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "attendance.door_link_invalid",
                             Language = "es",
                             Message = "Este enlace de la taquilla ya no vale: el club lo ha quitado o el partido ya pasó. Pídele al club uno nuevo."
+                        },
+                        new
+                        {
+                            Code = "own_match.name_required",
+                            Language = "es",
+                            Message = "Pon contra quién se juega o, si no hay rival (un torneo, una fiesta...), cómo se llama."
+                        },
+                        new
+                        {
+                            Code = "own_match.date_out_of_range",
+                            Language = "es",
+                            Message = "La fecha del partido tiene que estar entre hace un año y dentro de un año."
+                        },
+                        new
+                        {
+                            Code = "own_match.box_office_open",
+                            Language = "es",
+                            Message = "La taquilla de este partido está abierta: ciérrala antes de cambiar o borrar el partido."
                         },
                         new
                         {
@@ -10175,8 +10252,12 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.HasOne("TercerTiempo.Domain.Matches.Match", null)
                         .WithMany()
                         .HasForeignKey("MatchId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TercerTiempo.Domain.Attendance.OwnMatch", null)
+                        .WithMany()
+                        .HasForeignKey("OwnMatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("TercerTiempo.Domain.Teams.Team", null)
                         .WithMany()
@@ -10200,6 +10281,21 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .WithMany("Tickets")
                         .HasForeignKey("AttendanceId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Attendance.OwnMatch", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Clubs.Club", null)
+                        .WithMany()
+                        .HasForeignKey("ClubId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TercerTiempo.Domain.Teams.Team", null)
+                        .WithMany()
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

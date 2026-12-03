@@ -13,7 +13,7 @@ internal static class AttendanceEndpoints
         group.MapGet("/", (Guid? teamId, IAttendanceRepository attendance, CancellationToken ct) => attendance.GetClubAttendanceAsync(teamId, ct))
             .WithName("GetClubAttendance")
             .WithSummary("Taquilla de los partidos en casa del club")
-            .WithDescription("Solo cuentas de club. Los partidos en casa de sus equipos (o del equipo teamId) en la temporada que se está viendo, del más reciente al más antiguo y sin los cancelados (salvo que tengan taquilla), con lo apuntado de cada uno: personas (con entrada y sin ella), entradas por tipo y precio, recaudación, notas, si la taquilla en directo está abierta y si hoy se puede abrir. lastTickets son los tipos y precios de la última taquilla, para proponerlos en la siguiente.")
+            .WithDescription("Solo cuentas de club. Los partidos en casa de sus equipos (o del equipo teamId) en la temporada que se está viendo, los de liga y los propios (own: amistosos, copa, torneos... con sus fechas en la temporada o, si es la que está en curso, después), del más reciente al más antiguo y sin los cancelados (salvo que tengan taquilla), con lo apuntado de cada uno: personas (con entrada y sin ella), entradas por tipo y precio, recaudación, notas, si la taquilla en directo está abierta y si hoy se puede abrir. lastTickets son los tipos y precios de la última taquilla, para proponerlos en la siguiente.")
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapPut("/matches/{matchId:guid}", (Guid matchId, MatchAttendanceRequest request, IAttendanceRepository attendance, CancellationToken ct) =>
@@ -45,6 +45,40 @@ internal static class AttendanceEndpoints
             .WithDescription("Solo cuentas de club. Hoja CSV para Excel (punto y coma, coma decimal, UTF-8 con BOM) con una fila por tipo de entrada de cada partido en casa con taquilla de la temporada que se está viendo y una fila final de totales.")
             .Produces(StatusCodes.Status200OK, contentType: "text/csv")
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        // Partidos propios del club (amistosos, copa, torneos u otros): los que no trae la liga, para llevar su taquilla.
+        var own = group.MapGroup("/own-matches");
+
+        own.MapPost("/", (OwnMatchRequest request, IAttendanceRepository attendance, CancellationToken ct) => attendance.CreateOwnMatchAsync(request, ct))
+            .WithName("CreateOwnMatch")
+            .WithSummary("Añadir un partido propio a la taquilla")
+            .WithDescription("Solo cuentas de club. Un partido en casa que no trae la liga (amistoso, copa, torneo u otro), de uno de sus equipos, con el rival escrito a mano o un nombre (al menos uno de los dos), la fecha y hora (entre hace un año y dentro de un año) y el campo si no es el de siempre. No cuenta en la liga ni en las estadísticas: solo para su taquilla, que funciona como la de cualquier partido en casa. Devuelve su fila de la taquilla (own con sus datos).")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        own.MapPut("/{id:guid}", (Guid id, OwnMatchRequest request, IAttendanceRepository attendance, CancellationToken ct) => attendance.UpdateOwnMatchAsync(id, request, ct))
+            .WithName("UpdateOwnMatch")
+            .WithSummary("Cambiar un partido propio")
+            .WithDescription("Solo cuentas de club. Cambia el tipo, el rival, el nombre, la fecha, el campo o el equipo; su taquilla va con él. Con la taquilla abierta, 409 own_match.box_office_open.")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        own.MapDelete("/{id:guid}", async (Guid id, IAttendanceRepository attendance, CancellationToken ct) =>
+            {
+                await attendance.DeleteOwnMatchAsync(id, ct);
+                return Results.NoContent();
+            })
+            .WithName("DeleteOwnMatch")
+            .WithSummary("Borrar un partido propio")
+            .WithDescription("Solo cuentas de club. Borra el partido y su taquilla (lo apuntado, los toques de la puerta y su enlace). Con la taquilla abierta, 409 own_match.box_office_open.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         // La taquilla en directo de un partido, para la cuenta del club.
         var live = group.MapGroup("/matches/{matchId:guid}/box-office");

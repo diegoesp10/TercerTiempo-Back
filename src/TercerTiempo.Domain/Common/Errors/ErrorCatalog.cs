@@ -435,6 +435,9 @@ public static class ErrorCatalog
         (ErrorCode.AttendanceUnknownEntry, "Esa entrada no es de la taquilla de este partido."),
         (ErrorCode.AttendanceChanged, "La taquilla ha cambiado mientras la corregías (han entrado más personas o se ha corregido en otro sitio): vuelve a abrirla para ver las cifras al día."),
         (ErrorCode.AttendanceDoorLinkInvalid, "Este enlace de la taquilla ya no vale: el club lo ha quitado o el partido ya pasó. Pídele al club uno nuevo."),
+        (ErrorCode.OwnMatchNameRequired, "Pon contra quién se juega o, si no hay rival (un torneo, una fiesta...), cómo se llama."),
+        (ErrorCode.OwnMatchDateOutOfRange, "La fecha del partido tiene que estar entre hace un año y dentro de un año."),
+        (ErrorCode.OwnMatchBoxOfficeOpen, "La taquilla de este partido está abierta: ciérrala antes de cambiar o borrar el partido."),
         (ErrorCode.ClubAgendaLicenseRequired, "La agenda del club necesita la licencia del club vigente. Los entrenamientos y partidos se conservan: renueva la licencia para volver a verlos."),
     ];
 

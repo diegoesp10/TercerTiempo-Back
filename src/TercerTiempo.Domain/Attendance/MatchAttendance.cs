@@ -8,7 +8,8 @@ namespace TercerTiempo.Domain.Attendance;
 // La taquilla de un partido en casa de uno de los equipos del club: cuánta gente entró, qué entradas se vendieron y a qué
 // precio. Fuera no hay taquilla: lo que se cobra en un campo es del club que juega en casa. Es solo del club: la lleva su
 // cuenta y, el día del partido, quien tenga el enlace de la puerta; nunca el cuerpo técnico, los jugadores ni el
-// administrador. Una por club y partido; cada tipo de entrada (general, socios, niños...) es una línea con su precio.
+// administrador. Una por club y partido; cada tipo de entrada (general, socios, niños...) es una línea con su precio. El
+// partido es uno de liga (MatchId) o uno propio del club, creado desde la taquilla (OwnMatchId): siempre uno de los dos.
 //
 // Se apunta de dos maneras que se suman: a mano (las vendidas de cada tipo y las personas sin entrada) o en directo desde la
 // puerta, un toque por persona (MatchAttendanceEntry), desde uno o varios móviles a la vez. Corregirla a mano deja las
@@ -31,7 +32,8 @@ public sealed class MatchAttendance : AggregateRoot
 
     public Guid ClubId { get; private set; }
     public Guid TeamId { get; private set; }
-    public Guid MatchId { get; private set; }
+    public Guid? MatchId { get; private set; }
+    public Guid? OwnMatchId { get; private set; }
     public int FreeEntries { get; private set; }
     public string? Notes { get; private set; }
     public DateTimeOffset? OpenedAt { get; private set; }
@@ -48,6 +50,9 @@ public sealed class MatchAttendance : AggregateRoot
     // Apuntada: se abrió en directo o se escribió a mano. Preparada (tipos, precios o el enlace) todavía no cuenta.
     public bool IsRecorded => OpenedAt is not null || CorrectedAt is not null;
 
+    // El partido de la taquilla, sea de liga o propio (sus identificadores no se repiten entre las dos tablas).
+    public Guid EventId => MatchId ?? OwnMatchId ?? Guid.Empty;
+
     private MatchAttendance() { }
 
     public static MatchAttendance Create(Guid clubId, Guid teamId, Guid matchId, DateTimeOffset now) =>
@@ -61,16 +66,42 @@ public sealed class MatchAttendance : AggregateRoot
             UpdatedAt = now,
         };
 
+    public static MatchAttendance ForOwnMatch(Guid clubId, Guid teamId, Guid ownMatchId, DateTimeOffset now) =>
+        new()
+        {
+            Id = NewId(),
+            ClubId = Guard.NotEmpty(clubId, nameof(clubId)),
+            TeamId = Guard.NotEmpty(teamId, nameof(teamId)),
+            OwnMatchId = Guard.NotEmpty(ownMatchId, nameof(ownMatchId)),
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+
     // La taquilla en directo se abre el día del partido (hora de España), y nunca la de uno aplazado o cancelado.
-    public static bool OpensFor(Match match, DateTimeOffset now) =>
-        match.Status is not (MatchStatus.Postponed or MatchStatus.Cancelled) && SpainTime.Today(match.KickoffAt) == SpainTime.Today(now);
+    public static bool OpensFor(Match match, DateTimeOffset now) => OpensFor(match.KickoffAt, match.Status, now);
+
+    public static bool OpensFor(DateTimeOffset kickoffAt, MatchStatus status, DateTimeOffset now) =>
+        status is not (MatchStatus.Postponed or MatchStatus.Cancelled) && SpainTime.Today(kickoffAt) == SpainTime.Today(now);
 
     // A mano se apunta desde el día del partido (la gente entra antes del saque), y nunca la de uno cancelado.
-    public static bool RecordsFor(Match match, DateTimeOffset now) =>
-        match.Status != MatchStatus.Cancelled && SpainTime.Today(match.KickoffAt) <= SpainTime.Today(now);
+    public static bool RecordsFor(Match match, DateTimeOffset now) => RecordsFor(match.KickoffAt, match.Status, now);
+
+    public static bool RecordsFor(DateTimeOffset kickoffAt, MatchStatus status, DateTimeOffset now) =>
+        status != MatchStatus.Cancelled && SpainTime.Today(kickoffAt) <= SpainTime.Today(now);
 
     // El enlace de la puerta vale hasta que acaba el día siguiente al del partido, para cuadrar la caja con calma.
-    public static DateOnly DoorLinkLastDay(Match match) => SpainTime.Today(match.KickoffAt).AddDays(1);
+    public static DateOnly DoorLinkLastDay(Match match) => DoorLinkLastDay(match.KickoffAt);
+
+    public static DateOnly DoorLinkLastDay(DateTimeOffset kickoffAt) => SpainTime.Today(kickoffAt).AddDays(1);
+
+    // El partido propio pasa a otro equipo del club: su taquilla va con él. Abierta no se mueve.
+    public void MoveTo(Guid teamId, DateTimeOffset now)
+    {
+        if (IsOpen) throw new DomainException(ErrorCode.AttendanceBoxOfficeOpen);
+        if (teamId == TeamId) return;
+        TeamId = Guard.NotEmpty(teamId, nameof(teamId));
+        UpdatedAt = now;
+    }
 
     // Los tipos de entrada con su precio: al prepararla, al abrirla o con ella abierta. Las vendidas no se tocan, y un tipo que
     // ya tiene entradas no se puede quitar (se corrige a mano al cerrarla).
@@ -274,7 +305,8 @@ public sealed record AttendanceEntryStamp(int Recorded, int Undone, DateTimeOffs
 
 public interface IMatchAttendanceStore
 {
-    Task<MatchAttendance?> GetAsync(Guid clubId, Guid matchId, CancellationToken cancellationToken = default);
+    // La del partido (de liga o propio) con ese identificador.
+    Task<MatchAttendance?> GetAsync(Guid clubId, Guid eventId, CancellationToken cancellationToken = default);
     Task<MatchAttendance?> GetByDoorTokenAsync(string token, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MatchAttendance>> GetByClubAsync(Guid clubId, CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<Guid, AttendanceEntryTotals>> EntryTotalsAsync(

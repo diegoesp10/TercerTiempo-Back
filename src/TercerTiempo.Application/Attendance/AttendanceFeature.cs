@@ -59,7 +59,9 @@ public sealed record MatchAttendanceDto(
     [property: Description("Tiene un enlace para la puerta.")]
     bool HasDoorLink,
     [property: Description("Huella de lo apuntado: se manda al corregir para no pisar lo que haya entrado entretanto.")]
-    string Stamp);
+    string Stamp,
+    [property: Description("Si es un partido propio del club (amistoso, copa, torneo u otro), sus datos para cambiarlo; null en los de liga.")]
+    OwnMatchDto? Own = null);
 
 public sealed record ClubAttendanceTeamDto(Guid TeamId, string TeamName, string? CrestUrl);
 
@@ -68,7 +70,7 @@ public sealed record ClubAttendanceDto(
     string? SeasonLabel,
     string Currency,
     IReadOnlyList<ClubAttendanceTeamDto> Teams,
-    [property: Description("Los partidos en casa de los equipos del club en la temporada, del más reciente al más antiguo, sin los cancelados (salvo que tengan taquilla).")]
+    [property: Description("Los partidos en casa de los equipos del club en la temporada (los de liga y los propios), del más reciente al más antiguo, sin los cancelados (salvo que tengan taquilla).")]
     IReadOnlyList<MatchAttendanceDto> Matches,
     [property: Description("Los tipos de entrada y precios de la última taquilla, para proponerlos en la siguiente.")]
     IReadOnlyList<TicketTypeDto> LastTickets);
@@ -155,13 +157,38 @@ internal static class ClubAttendance
         return result;
     }
 
-    // El equipo del club que juega en casa ese partido. Si el del club juega fuera, no hay taquilla que apuntar.
-    public static Guid HomeTeamOf(Club club, Match match)
+    // El equipo del club que juega en casa ese partido. Si el del club juega fuera, no hay taquilla que apuntar. Un partido
+    // propio es siempre en casa, del equipo que se le puso (si sigue siendo del club).
+    public static Guid HomeTeamOf(Club club, HomeFixture fixture)
     {
+        if (fixture.Match is null)
+        {
+            OwnMatchRules.EnsureTeamOfClub(club, fixture.HomeTeamId);
+            return fixture.HomeTeamId;
+        }
+        var match = fixture.Match;
         var ours = club.Teams.Select(t => t.TeamId).Where(match.Involves).ToList();
         if (ours.Count == 0) throw new ForbiddenException(ErrorCode.ClubTeamNotLinked);
         if (!ours.Contains(match.HomeTeamId)) throw new ConflictException(ErrorCode.AttendanceAwayMatch);
         return match.HomeTeamId;
+    }
+
+    // Los partidos propios que se ven con la temporada elegida: los de sus fechas y, si es la que está en curso, también los
+    // que ya caen después (un amistoso de pretemporada antes de que exista la siguiente). Sin temporada, todos.
+    public static async Task<IReadOnlyList<OwnMatch>> OwnInSeasonAsync(
+        Club club, Guid? teamId, IOwnMatchStore ownMatches, ISeasonContext seasons, CancellationToken cancellationToken)
+    {
+        var all = (await ownMatches.GetByClubAsync(club.Id, cancellationToken))
+            .Where(m => (teamId is null || m.TeamId == teamId) && club.Teams.Any(t => t.TeamId == m.TeamId))
+            .ToList();
+        var selected = await seasons.SelectedAsync(cancellationToken);
+        if (selected is null) return all;
+        var isCurrent = (await seasons.CurrentAsync(cancellationToken))?.Id == selected.Id;
+        return all.Where(m =>
+        {
+            var day = SpainTime.Today(m.KickoffAt);
+            return selected.Covers(day) || (isCurrent && day > selected.EndsOn);
+        }).ToList();
     }
 
     public sealed record Figures(IReadOnlyList<TicketSaleDto> Tickets, int Free, int TicketsSold, long RevenueCents)
@@ -196,16 +223,16 @@ internal static class ClubAttendance
     }
 
     public static MatchAttendanceDto Row(
-        Team team, Match match, MatchAttendance? attendance, AttendanceEntryTotals entries, IReadOnlyDictionary<Guid, Team> teamMap, DateTimeOffset now)
+        Team team, HomeFixture match, MatchAttendance? attendance, AttendanceEntryTotals entries, IReadOnlyDictionary<Guid, Team> teamMap, DateTimeOffset now)
     {
         var figures = FiguresOf(attendance, entries);
         var recorded = attendance?.IsRecorded ?? false;
         var open = attendance?.IsOpen ?? false;
-        return new(match.Id, team.Id, team.Name, MatchMapper.ToDto(match, teamMap),
+        return new(match.Id, team.Id, team.Name, match.ToDto(teamMap),
             match.KickoffAt <= now,
             SpainTime.Today(match.KickoffAt) == SpainTime.Today(now),
-            MatchAttendance.OpensFor(match, now) && !open,
-            MatchAttendance.RecordsFor(match, now) && !open,
+            MatchAttendance.OpensFor(match.KickoffAt, match.Status, now) && !open,
+            MatchAttendance.RecordsFor(match.KickoffAt, match.Status, now) && !open,
             recorded,
             attendance is not null && !recorded,
             open,
@@ -219,14 +246,15 @@ internal static class ClubAttendance
             attendance?.Notes,
             attendance?.UpdatedAt,
             attendance?.DoorToken is not null,
-            StampOf(attendance, entries.Stamp));
+            StampOf(attendance, entries.Stamp),
+            match.OwnDto);
     }
 
-    public static async Task<IReadOnlyDictionary<Guid, Team>> TeamsOfAsync(IEnumerable<Match> list, ITeamStore teams, CancellationToken cancellationToken) =>
-        (await teams.GetByIdsAsync(list.SelectMany(m => new[] { m.HomeTeamId, m.AwayTeamId }).Distinct(), cancellationToken)).ToDictionary(t => t.Id);
+    public static async Task<IReadOnlyDictionary<Guid, Team>> TeamsOfAsync(IEnumerable<HomeFixture> list, ITeamStore teams, CancellationToken cancellationToken) =>
+        (await teams.GetByIdsAsync(list.SelectMany(m => m.TeamIds).Distinct(), cancellationToken)).ToDictionary(t => t.Id);
 
     public static async Task<MatchAttendanceDto> RowAsync(
-        Match match, Guid teamId, MatchAttendance? attendance, IMatchAttendanceStore attendances, ITeamStore teams, TimeProvider clock, CancellationToken cancellationToken)
+        HomeFixture match, Guid teamId, MatchAttendance? attendance, IMatchAttendanceStore attendances, ITeamStore teams, TimeProvider clock, CancellationToken cancellationToken)
     {
         var teamMap = await TeamsOfAsync([match], teams, cancellationToken);
         var team = teamMap.GetValueOrDefault(teamId) ?? throw new NotFoundException(ErrorCode.TeamNotFound, teamId);
@@ -243,6 +271,7 @@ internal sealed class GetClubAttendanceHandler(
     ILicenseGate licenses,
     ITeamStore teams,
     IMatchStore matches,
+    IOwnMatchStore ownMatches,
     ICompetitionStore competitions,
     ISeasonContext seasons,
     IMatchAttendanceStore attendances,
@@ -252,13 +281,20 @@ internal sealed class GetClubAttendanceHandler(
     {
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
         var seasonsOfTeams = await ClubAttendance.HomeSeasonsAsync(club, query.TeamId, teams, matches, competitions, seasons, cancellationToken);
+        var own = await ClubAttendance.OwnInSeasonAsync(club, query.TeamId, ownMatches, seasons, cancellationToken);
         var all = await attendances.GetByClubAsync(club.Id, cancellationToken);
-        var byMatch = all.ToDictionary(a => a.MatchId);
+        var byMatch = all.ToDictionary(a => a.EventId);
+        var ownTeams = (await teams.GetByIdsAsync(own.Select(m => m.TeamId).Distinct().Except(seasonsOfTeams.Select(s => s.Team.Id)), cancellationToken))
+            .Concat(seasonsOfTeams.Select(s => s.Team))
+            .ToDictionary(t => t.Id);
         // Un partido cancelado no se enseña, salvo que ya tuviera taquilla (se suspendió con la gente dentro).
         var listed = seasonsOfTeams
             .SelectMany(s => s.Matches
-                .Select(m => (s.Team, Match: m, Attendance: byMatch.GetValueOrDefault(m.Id)))
+                .Select(m => (s.Team, Match: HomeFixture.Of(m), Attendance: byMatch.GetValueOrDefault(m.Id)))
                 .Where(x => x.Match.Status != MatchStatus.Cancelled || x.Attendance?.IsRecorded == true))
+            .Concat(own
+                .Where(m => ownTeams.ContainsKey(m.TeamId))
+                .Select(m => (Team: ownTeams[m.TeamId], Match: HomeFixture.Of(m), Attendance: byMatch.GetValueOrDefault(m.Id))))
             .ToList();
         var entries = await attendances.EntryTotalsAsync(
             listed.Where(x => x.Attendance is not null).Select(x => x.Attendance!.Id).ToList(), null, cancellationToken);
@@ -293,7 +329,7 @@ internal sealed class RecordMatchAttendanceHandler(
     IClubStore clubs,
     ILicenseGate licenses,
     ITeamStore teams,
-    IMatchStore matches,
+    HomeFixtures fixtures,
     IMatchAttendanceStore attendances,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<RecordMatchAttendanceCommand, MatchAttendanceDto>
@@ -301,11 +337,9 @@ internal sealed class RecordMatchAttendanceHandler(
     public async Task<MatchAttendanceDto> Handle(RecordMatchAttendanceCommand command, CancellationToken cancellationToken)
     {
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
-        var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)
-            ?? throw new NotFoundException(ErrorCode.MatchNotFound, command.MatchId);
-        var teamId = ClubAttendance.HomeTeamOf(club, match);
+        var (match, teamId) = await fixtures.OfClubAsync(club, command.MatchId, cancellationToken);
         var now = clock.GetUtcNow();
-        if (!MatchAttendance.RecordsFor(match, now))
+        if (!MatchAttendance.RecordsFor(match.KickoffAt, match.Status, now))
             throw new ConflictException(ErrorCode.AttendanceMatchNotStarted);
 
         var attendance = await attendances.GetAsync(club.Id, match.Id, cancellationToken);
@@ -316,7 +350,7 @@ internal sealed class RecordMatchAttendanceHandler(
             throw new ConflictException(ErrorCode.AttendanceChanged);
 
         var isNew = attendance is null;
-        attendance ??= MatchAttendance.Create(club.Id, teamId, match.Id, now);
+        attendance ??= match.NewAttendance(club.Id, teamId, now);
         attendance.Record(
             command.FreeEntries,
             (command.Tickets ?? []).Select(t => new TicketSaleDraft(t.Name, t.PriceCents, t.Sold, t.Id)).ToList(),
@@ -336,7 +370,7 @@ internal sealed class DeleteMatchAttendanceHandler(
     IClubStore clubs,
     ILicenseGate licenses,
     ITeamStore teams,
-    IMatchStore matches,
+    HomeFixtures fixtures,
     IMatchAttendanceStore attendances,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<DeleteMatchAttendanceCommand, MatchAttendanceDto>
@@ -344,9 +378,7 @@ internal sealed class DeleteMatchAttendanceHandler(
     public async Task<MatchAttendanceDto> Handle(DeleteMatchAttendanceCommand command, CancellationToken cancellationToken)
     {
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
-        var match = await matches.GetByIdAsync(command.MatchId, cancellationToken)
-            ?? throw new NotFoundException(ErrorCode.MatchNotFound, command.MatchId);
-        var teamId = ClubAttendance.HomeTeamOf(club, match);
+        var (match, teamId) = await fixtures.OfClubAsync(club, command.MatchId, cancellationToken);
 
         if (await attendances.GetAsync(club.Id, match.Id, cancellationToken) is { } attendance)
         {
@@ -375,17 +407,17 @@ internal sealed class ExportClubAttendanceHandler(
             .ToList();
 
         var csv = new StringBuilder();
-        csv.AppendLine(Line("Fecha", "Jornada", "Equipo", "Local", "Visitante", "Resultado", "Asistentes", "Sin entrada", "Tipo de entrada",
+        csv.AppendLine(Line("Fecha", "Jornada o tipo", "Equipo", "Local", "Visitante", "Resultado", "Asistentes", "Sin entrada", "Tipo de entrada",
             "Precio (€)", "Vendidas", "Importe (€)", "Notas"));
         foreach (var row in rows)
         {
             var common = new[]
             {
                 SpainTime.Local(row.Match.KickoffAt).ToString("dd/MM/yyyy HH:mm", Spanish),
-                row.Match.Matchday > 0 ? row.Match.Matchday.ToString(Spanish) : string.Empty,
+                row.Own is { } own ? OwnMatchLabels.KindAndTitle(own) : row.Match.Matchday > 0 ? row.Match.Matchday.ToString(Spanish) : string.Empty,
                 row.TeamName,
                 row.Match.HomeTeam.Name,
-                row.Match.AwayTeam.Name,
+                row.Own is { Opponent: null } ? string.Empty : row.Match.AwayTeam.Name,
                 row.Match.HomeGoals is { } home && row.Match.AwayGoals is { } away ? $"{home}-{away}" : string.Empty,
                 (row.Spectators ?? 0).ToString(Spanish),
                 row.FreeEntries.ToString(Spanish),

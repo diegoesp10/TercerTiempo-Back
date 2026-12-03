@@ -11,10 +11,14 @@ internal sealed class MatchAttendanceConfiguration : IEntityTypeConfiguration<Ma
 {
     public void Configure(EntityTypeBuilder<MatchAttendance> builder)
     {
-        builder.ToTable("MatchAttendances");
+        // De un partido de liga o de uno propio del club: siempre uno de los dos.
+        builder.ToTable("MatchAttendances", t => t.HasCheckConstraint(
+            "CK_MatchAttendances_OneMatch",
+            "([MatchId] IS NOT NULL AND [OwnMatchId] IS NULL) OR ([MatchId] IS NULL AND [OwnMatchId] IS NOT NULL)"));
         builder.ConfigureAggregate();
         builder.Ignore(a => a.IsOpen);
         builder.Ignore(a => a.IsRecorded);
+        builder.Ignore(a => a.EventId);
 
         builder.Property(a => a.Notes).HasMaxLength(MatchAttendance.MaxNotesLength);
         builder.Property(a => a.DoorToken).HasMaxLength(MatchAttendance.DoorTokenLength).IsUnicode(false);
@@ -22,12 +26,36 @@ internal sealed class MatchAttendanceConfiguration : IEntityTypeConfiguration<Ma
         builder.HasOne<Club>().WithMany().HasForeignKey(a => a.ClubId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Team>().WithMany().HasForeignKey(a => a.TeamId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Match>().WithMany().HasForeignKey(a => a.MatchId).OnDelete(DeleteBehavior.Restrict);
+        // Sin cascada (el club ya borra en cascada las dos tablas): al borrar el partido propio, la aplicación borra antes su taquilla.
+        builder.HasOne<OwnMatch>().WithMany().HasForeignKey(a => a.OwnMatchId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasMany(a => a.Tickets).WithOne().HasForeignKey(t => t.AttendanceId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(a => a.Tickets).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
 
-        builder.HasIndex(a => new { a.ClubId, a.MatchId }).IsUnique();
+        builder.HasIndex(a => new { a.ClubId, a.MatchId }).IsUnique().HasFilter("[MatchId] IS NOT NULL");
+        builder.HasIndex(a => new { a.ClubId, a.OwnMatchId }).IsUnique().HasFilter("[OwnMatchId] IS NOT NULL");
         builder.HasIndex(a => a.DoorToken).IsUnique().HasFilter("[DoorToken] IS NOT NULL");
+    }
+}
+
+// Los partidos propios del club (amistosos, copa, torneos...) para la taquilla: datos del entorno, nunca de los reales.
+internal sealed class OwnMatchConfiguration : IEntityTypeConfiguration<OwnMatch>
+{
+    public void Configure(EntityTypeBuilder<OwnMatch> builder)
+    {
+        builder.ToTable("OwnMatches");
+        builder.ConfigureAggregate();
+        builder.Ignore(m => m.Name);
+
+        builder.Property(m => m.Kind).HasConversion<string>().HasMaxLength(20);
+        builder.Property(m => m.Opponent).HasMaxLength(OwnMatch.MaxOpponentLength);
+        builder.Property(m => m.Title).HasMaxLength(OwnMatch.MaxTitleLength);
+        builder.Property(m => m.Venue).HasMaxLength(OwnMatch.MaxVenueLength);
+
+        builder.HasOne<Club>().WithMany().HasForeignKey(m => m.ClubId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Team>().WithMany().HasForeignKey(m => m.TeamId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(m => new { m.ClubId, m.KickoffAt });
     }
 }
 

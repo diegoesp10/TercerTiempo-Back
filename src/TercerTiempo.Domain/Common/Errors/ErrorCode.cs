@@ -451,6 +451,9 @@ public static class ErrorCode
     public const string AttendanceUnknownEntry = "attendance.unknown_entry";
     public const string AttendanceChanged = "attendance.changed";
     public const string AttendanceDoorLinkInvalid = "attendance.door_link_invalid";
+    public const string OwnMatchNameRequired = "own_match.name_required";
+    public const string OwnMatchDateOutOfRange = "own_match.date_out_of_range";
+    public const string OwnMatchBoxOfficeOpen = "own_match.box_office_open";
 
     // Agenda de todo el club
     public const string ClubAgendaLicenseRequired = "club_agenda.license_required";

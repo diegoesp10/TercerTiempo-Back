@@ -75,7 +75,9 @@ public sealed record BoxOfficeDto(
     [property: Description("Código del enlace de la puerta; solo para la cuenta del club.")]
     string? DoorToken,
     [property: Description("Último día en que vale el enlace de la puerta (el siguiente al del partido).")]
-    DateOnly? DoorLinkLastDay);
+    DateOnly? DoorLinkLastDay,
+    [property: Description("Si es un partido propio del club (amistoso, copa, torneo u otro): su tipo, rival y nombre; null en los de liga.")]
+    OwnMatchDto? Own = null);
 
 public sealed record BoxOfficeStampDto(string Stamp);
 
@@ -160,13 +162,13 @@ internal sealed class RecordBoxOfficeEntriesValidator : AbstractValidator<Record
     }
 }
 
-internal sealed record BoxOfficeTarget(Club Club, Match Match, Guid TeamId, MatchAttendance? Attendance, bool ByDoor);
+internal sealed record BoxOfficeTarget(Club Club, HomeFixture Match, Guid TeamId, MatchAttendance? Attendance, bool ByDoor);
 
 internal sealed class BoxOfficeAccess(
     ICurrentUser currentUser,
     IClubStore clubs,
     ILicenseGate licenses,
-    IMatchStore matches,
+    HomeFixtures fixtures,
     IMatchAttendanceStore attendances,
     TimeProvider clock)
 {
@@ -177,12 +179,11 @@ internal sealed class BoxOfficeAccess(
         _ => throw new ArgumentOutOfRangeException(nameof(key)),
     };
 
-    // La cuenta del club, con su licencia, y solo para los partidos en casa de sus equipos.
+    // La cuenta del club, con su licencia, y solo para los partidos en casa de sus equipos (de liga o propios).
     private async Task<BoxOfficeTarget> OfClubAsync(Guid matchId, CancellationToken cancellationToken)
     {
         var club = await ClubAttendance.LicensedClubAsync(currentUser, clubs, licenses, clock, cancellationToken);
-        var match = await matches.GetByIdAsync(matchId, cancellationToken) ?? throw new NotFoundException(ErrorCode.MatchNotFound, matchId);
-        var teamId = ClubAttendance.HomeTeamOf(club, match);
+        var (match, teamId) = await fixtures.OfClubAsync(club, matchId, cancellationToken);
         return new(club, match, teamId, await attendances.GetAsync(club.Id, match.Id, cancellationToken), ByDoor: false);
     }
 
@@ -192,12 +193,12 @@ internal sealed class BoxOfficeAccess(
     {
         var code = (token ?? string.Empty).Trim().ToUpperInvariant();
         var attendance = code.Length == MatchAttendance.DoorTokenLength ? await attendances.GetByDoorTokenAsync(code, cancellationToken) : null;
-        var match = attendance is null ? null : await matches.GetByIdAsync(attendance.MatchId, cancellationToken);
+        var match = attendance is null ? null : await fixtures.FindAsync(attendance.EventId, cancellationToken);
         var club = attendance is null ? null : await clubs.GetByIdAsync(attendance.ClubId, cancellationToken);
         if (attendance is null || match is null || club is null
             || match.HomeTeamId != attendance.TeamId
             || club.Teams.All(t => t.TeamId != attendance.TeamId)
-            || SpainTime.Today(clock.GetUtcNow()) > MatchAttendance.DoorLinkLastDay(match))
+            || SpainTime.Today(clock.GetUtcNow()) > MatchAttendance.DoorLinkLastDay(match.KickoffAt))
             throw new NotFoundException(ErrorCode.AttendanceDoorLinkInvalid);
 
         await ClubAttendance.EnsureLicensedAsync(club, licenses, clock, cancellationToken);
@@ -232,13 +233,13 @@ internal sealed class BoxOfficeView(IMatchAttendanceStore attendances, ITeamStor
             .ToList();
         var free = (attendance?.FreeEntries ?? 0) + entries.Free;
         var status = attendance?.OpenedAt is null ? BoxOfficeStatus.NotOpened : attendance.IsOpen ? BoxOfficeStatus.Open : BoxOfficeStatus.Closed;
-        var opens = MatchAttendance.OpensFor(match, now);
+        var opens = MatchAttendance.OpensFor(match.KickoffAt, match.Status, now);
         var canOpen = target.ByDoor ? opens && status == BoxOfficeStatus.NotOpened : opens && status != BoxOfficeStatus.Open;
 
         return new BoxOfficeDto(
             match.Id,
             teamMap.GetValueOrDefault(target.TeamId)?.Name ?? string.Empty,
-            MatchMapper.ToDto(match, teamMap),
+            match.ToDto(teamMap),
             ClubAttendance.Currency,
             status,
             canOpen,
@@ -255,7 +256,8 @@ internal sealed class BoxOfficeView(IMatchAttendanceStore attendances, ITeamStor
             others,
             ClubAttendance.StampOf(attendance, entries.Stamp),
             target.ByDoor ? null : attendance?.DoorToken,
-            attendance?.DoorToken is null ? null : MatchAttendance.DoorLinkLastDay(match));
+            attendance?.DoorToken is null ? null : MatchAttendance.DoorLinkLastDay(match.KickoffAt),
+            match.OwnDto);
     }
 }
 
@@ -298,7 +300,7 @@ internal sealed class SetBoxOfficeTicketsHandler(
         var now = clock.GetUtcNow();
         if (attendance is null)
         {
-            attendance = MatchAttendance.Create(target.Club.Id, target.TeamId, target.Match.Id, now);
+            attendance = target.Match.NewAttendance(target.Club.Id, target.TeamId, now);
             attendances.Add(attendance);
         }
         var live = attendance.OpenedAt is null
@@ -325,7 +327,7 @@ internal sealed class OpenBoxOfficeHandler(
     {
         var target = await access.ResolveAsync(command.Key, cancellationToken);
         var now = clock.GetUtcNow();
-        if (!MatchAttendance.OpensFor(target.Match, now))
+        if (!MatchAttendance.OpensFor(target.Match.KickoffAt, target.Match.Status, now))
             throw new ConflictException(ErrorCode.AttendanceNotMatchDay);
 
         var attendance = target.Attendance;
@@ -334,7 +336,7 @@ internal sealed class OpenBoxOfficeHandler(
         var wasOpen = attendance?.IsOpen == true;
         if (attendance is null)
         {
-            attendance = MatchAttendance.Create(target.Club.Id, target.TeamId, target.Match.Id, now);
+            attendance = target.Match.NewAttendance(target.Club.Id, target.TeamId, now);
             attendances.Add(attendance);
         }
         var newTickets = target.ByDoor ? null : command.Tickets;
@@ -449,13 +451,13 @@ internal sealed class CreateDoorLinkHandler(
     {
         var target = await access.ResolveAsync(new BoxOfficeKey.OfClub(command.MatchId), cancellationToken);
         var now = clock.GetUtcNow();
-        if (target.Match.Status == MatchStatus.Cancelled || SpainTime.Today(now) > MatchAttendance.DoorLinkLastDay(target.Match))
+        if (target.Match.Status == MatchStatus.Cancelled || SpainTime.Today(now) > MatchAttendance.DoorLinkLastDay(target.Match.KickoffAt))
             throw new ConflictException(ErrorCode.AttendanceNotMatchDay);
 
         var attendance = target.Attendance;
         if (attendance is null)
         {
-            attendance = MatchAttendance.Create(target.Club.Id, target.TeamId, target.Match.Id, now);
+            attendance = target.Match.NewAttendance(target.Club.Id, target.TeamId, now);
             attendances.Add(attendance);
         }
         attendance.NewDoorToken(now);

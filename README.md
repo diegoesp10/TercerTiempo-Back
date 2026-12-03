@@ -287,8 +287,8 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   calculan al leer con las actas de cada partido (`SuspensionCalendar`) y, para quien nombra, manda lo que publica el
   comité de competición (`CommitteeResolution`). Un sancionado no se puede convocar ni apuntar en el acta interna
   (`callup.player_suspended`, `sheet.player_suspended`).
-- **Licencias, pases y taquilla** (`AccountLicense`, `MatchPass`, `ClubPayout`, `PassTransaction`, `MatchAttendance`):
-  ver *Licencias, pases y cobros*.
+- **Licencias, pases y taquilla** (`AccountLicense`, `MatchPass`, `ClubPayout`, `PassTransaction`, `MatchAttendance`,
+  `OwnMatch`): ver *Licencias, pases y cobros* y *Taquilla*.
 
 ## Casos de uso (endpoints)
 
@@ -407,7 +407,8 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/passes/given`, `/api/passes/giveable` | Club o cuerpo técnico: los pases que ha dado (si se han canjeado, quién y cuándo) y de qué partidos puede darlos, para «Mis pases» y «Pases del club». Ver *Pases* |
 | GET / POST / PUT | `/api/clubs/me/passes/requests[/{requestId}/approve, /{requestId}/reject]`, `/api/clubs/me/passes/prices[/squads/{squadId}/matches/{matchId}]`, `/api/clubs/me/passes/earnings` | Club: solicitudes recibidas (aprobar genera el pase para quien lo pidió), precios por defecto del acta y del vídeo y el propio de un partido, y ventas |
 | GET / POST | `/api/clubs/me/payouts`, `/api/clubs/me/payouts/account` | Club: saldo, cobros y movimientos; alta de la cuenta de cobro en la pasarela; «Cobrar» (`POST`) todo el saldo |
-| GET / PUT / DELETE | `/api/clubs/me/attendance[/matches/{matchId}]`, `/api/clubs/me/attendance/export` | **Taquilla** (solo la cuenta de club, con su licencia vigente): los partidos en casa de sus equipos en la temporada con lo apuntado de cada uno; apuntar o corregir a mano con la taquilla cerrada (con `stamp`: 409 `attendance.changed` si ha entrado algo entretanto), borrarla y exportar a CSV. Ver *Taquilla* |
+| GET / PUT / DELETE | `/api/clubs/me/attendance[/matches/{matchId}]`, `/api/clubs/me/attendance/export` | **Taquilla** (solo la cuenta de club, con su licencia vigente): los partidos en casa de sus equipos en la temporada (los de liga y los propios, con `own`) con lo apuntado de cada uno; apuntar o corregir a mano con la taquilla cerrada (con `stamp`: 409 `attendance.changed` si ha entrado algo entretanto), borrarla y exportar a CSV. Ver *Taquilla* |
+| POST / PUT / DELETE | `/api/clubs/me/attendance/own-matches[/{id}]` | **Partidos propios** de la taquilla (amistoso, copa, torneo u otro, los que no trae la liga): añadirlo, cambiarlo y borrarlo con su taquilla; con la taquilla abierta, 409 `own_match.box_office_open`. Devuelven su fila de la taquilla. Ver *Taquilla* |
 | GET / PUT / POST / DELETE | `/api/clubs/me/attendance/matches/{matchId}/box-office[/stamp, /tickets, /open, /entries, /close, /door-link]` | **Taquilla en directo** de la cuenta del club: verla (con `deviceId`) y su huella, tipos de entrada y precios, abrirla el día del partido (o volver a abrirla), apuntar los toques de la puerta, cerrarla y sacar o quitar el enlace de la puerta |
 | GET / POST | `/api/box-office/{token}[/stamp, /open, /entries, /close]` | **Taquilla con el enlace de la puerta**, sin cuenta: solo la de ese partido; abrirla (solo si nadie la ha abierto), apuntar y cerrarla. Vale hasta el final del día siguiente al del partido |
 | GET | `/api/clubs/me/agenda?from=&to=[&teamId=]` | **Agenda del club** (solo la cuenta de club, con su licencia vigente): entrenamientos y partidos de las plantillas de todos sus equipos en la temporada que se ve, cada uno con su equipo y su plantilla; como mucho 120 días |
@@ -581,6 +582,19 @@ de la cuenta de club y con su licencia vigente (403 `attendance.license_required
   entrada, y una de totales; solo los partidos en casa.
 - La migración `AttendanceBoxOffice` pasó las filas de antes a «sin entrada» = asistentes − vendidas y las dejó como
   apuntadas.
+- **Partidos propios** (desde el 03-12-2026, migración `OwnMatches`): los que no trae la liga (un amistoso, uno de copa,
+  un torneo...) se añaden desde la taquilla en `OwnMatches` (`OwnMatch`: equipo del club, `Kind` = `Friendly`, `Cup`,
+  `Tournament` u `Other`, rival y nombre escritos a mano, al menos uno de los dos —422 `own_match.name_required`—, fecha
+  entre hace un año y dentro de un año —422 `own_match.date_out_of_range`— y campo si no es el de siempre). Son datos del
+  entorno, nunca de la base real (la copia de los reales borraría un partido que no está allí), y no cuentan en la
+  clasificación, las estadísticas, las sanciones ni las convocatorias. Su taquilla es la misma `MatchAttendance`, con
+  `OwnMatchId` en vez de `MatchId` (siempre uno de los dos: `CK_MatchAttendances_OneMatch`), así que el directo, el enlace
+  de la puerta, lo apuntado a mano y el CSV (columna «Jornada o tipo»: «Torneo · Torneo de Navidad») van igual.
+  `HomeFixtures` busca el partido en los dos sitios; en las respuestas, `match` lleva el rival (o el nombre) como
+  visitante, sin jornada, y `own` sus datos. Se listan los de la temporada que se está viendo y, si es la que está en
+  curso, también los de después (la pretemporada). Cambiar el equipo se lleva la taquilla; con ella abierta no se cambia
+  ni se borra (409 `own_match.box_office_open`), y borrarlo borra antes su taquilla (la FK no va en cascada: el club ya
+  borra en cascada las dos tablas).
 
 ### Agenda del club
 

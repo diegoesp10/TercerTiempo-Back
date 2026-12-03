@@ -3,6 +3,7 @@ using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Attendance;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Licensing;
+using TercerTiempo.Application.Seasons;
 using TercerTiempo.Domain.Attendance;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Common;
@@ -235,7 +236,7 @@ public class ClubAttendanceTests
         Assert.Equal(Encoding.UTF8.GetPreamble(), export.Content[..3]);
         Assert.Equal("Taquilla del club temporada.csv", export.FileName);
         var lines = Lines(export);
-        Assert.Equal("Fecha;Jornada;Equipo;Local;Visitante;Resultado;Asistentes;Sin entrada;Tipo de entrada;Precio (€);Vendidas;Importe (€);Notas", lines[0]);
+        Assert.Equal("Fecha;Jornada o tipo;Equipo;Local;Visitante;Resultado;Asistentes;Sin entrada;Tipo de entrada;Precio (€);Vendidas;Importe (€);Notas", lines[0]);
         // Del más antiguo al más reciente, una línea por tipo de entrada y sin el de fuera.
         Assert.Equal(3, lines.Count(l => l.Length > 0 && !l.StartsWith("Fecha") && !l.StartsWith("Total")));
         Assert.EndsWith(";2;CD Vallobín;CD Vallobín;Real Titánico;2-1;230;60;General;5,00;120;600,00;\"Lluvia; poca gente\"", lines[1]);
@@ -284,6 +285,7 @@ internal sealed class AttendanceFixture
     public Match Cancelled { get; }
     public Match Foreign { get; }
     public MemoryAttendances Attendances { get; } = new();
+    public List<OwnMatch> OwnMatches { get; } = [];
     public ManualClock Clock { get; } = new() { Now = Start };
     public AttendanceUser ClubUser => new(Club.UserId, ClubId: Club.Id, Type: AccountType.Club);
     public static AttendanceUser Anonymous => new(null);
@@ -350,22 +352,42 @@ internal sealed class AttendanceFixture
         nameof(ICompetitionStore.GetByTeamAsync) => Task.FromResult<Competition?>(Competition),
         _ => throw new NotSupportedException(method),
     });
+    private IOwnMatchStore OwnStore => TestStub.Of<IOwnMatchStore>((method, args) => method switch
+    {
+        nameof(IOwnMatchStore.GetByIdAsync) => Task.FromResult(OwnMatches.FirstOrDefault(m => m.Id == (Guid)args![0]!)),
+        nameof(IOwnMatchStore.GetByClubAsync) => Task.FromResult<IReadOnlyList<OwnMatch>>(OwnMatches.Where(m => m.ClubId == (Guid)args![0]!).ToList()),
+        nameof(IOwnMatchStore.Add) => Done(() => OwnMatches.Add((OwnMatch)args![0]!)),
+        nameof(IOwnMatchStore.Remove) => Done(() => OwnMatches.Remove((OwnMatch)args![0]!)),
+        _ => throw new NotSupportedException(method),
+    });
+    private static object? Done(Action action)
+    {
+        action();
+        return null;
+    }
+    private HomeFixtures Fixtures => new(Matches, OwnStore);
     private IUnitOfWork Unit => TestStub.Of<IUnitOfWork>((_, _) => Task.FromResult(++Saves));
     // Con licencia, la prueba recién empezada; sin ella, una prueba que acabó hace un mes.
     private ILicenseGate Licenses => TestStub.Of<ILicenseGate>((method, args) => method == nameof(ILicenseGate.EnsureForClubAsync)
         ? Task.FromResult(AccountLicense.StartForClub(((Club)args![0]!).Id, DateOnly.FromDateTime(Start.UtcDateTime).AddDays(Licensed ? 0 : -60), 30, Start))
         : throw new NotSupportedException(method));
 
-    public RecordMatchAttendanceHandler Record(ICurrentUser user) => new(user, Clubs, Licenses, Teams, Matches, Attendances, Unit, Clock);
+    public RecordMatchAttendanceHandler Record(ICurrentUser user) => new(user, Clubs, Licenses, Teams, Fixtures, Attendances, Unit, Clock);
 
-    public DeleteMatchAttendanceHandler Delete(ICurrentUser user) => new(user, Clubs, Licenses, Teams, Matches, Attendances, Unit, Clock);
+    public DeleteMatchAttendanceHandler Delete(ICurrentUser user) => new(user, Clubs, Licenses, Teams, Fixtures, Attendances, Unit, Clock);
 
-    public GetClubAttendanceHandler Get(ICurrentUser user) =>
-        new(user, Clubs, Licenses, Teams, Matches, Competitions, new NoSeasons(), Attendances, Clock);
+    public GetClubAttendanceHandler Get(ICurrentUser user, ISeasonContext? seasons = null) =>
+        new(user, Clubs, Licenses, Teams, Matches, OwnStore, Competitions, seasons ?? new NoSeasons(), Attendances, Clock);
+
+    public CreateOwnMatchHandler CreateOwn(ICurrentUser user) => new(user, Clubs, Licenses, Teams, OwnStore, Attendances, Unit, Clock);
+
+    public UpdateOwnMatchHandler UpdateOwn(ICurrentUser user) => new(user, Clubs, Licenses, Teams, OwnStore, Attendances, Unit, Clock);
+
+    public DeleteOwnMatchHandler DeleteOwn(ICurrentUser user) => new(user, Clubs, Licenses, OwnStore, Attendances, Unit, Clock);
 
     public ExportClubAttendanceHandler Export(ICurrentUser user) => new(Get(user));
 
-    private BoxOfficeAccess Access(ICurrentUser user) => new(user, Clubs, Licenses, Matches, Attendances, Clock);
+    private BoxOfficeAccess Access(ICurrentUser user) => new(user, Clubs, Licenses, Fixtures, Attendances, Clock);
 
     private BoxOfficeView View => new(Attendances, Teams, Clock);
 
@@ -392,7 +414,7 @@ internal sealed class MemoryAttendances : IMatchAttendanceStore
     public List<MatchAttendanceEntry> Entries { get; } = [];
 
     public Task<MatchAttendance?> GetAsync(Guid clubId, Guid matchId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Items.FirstOrDefault(a => a.ClubId == clubId && a.MatchId == matchId));
+        Task.FromResult(Items.FirstOrDefault(a => a.ClubId == clubId && a.EventId == matchId));
 
     public Task<MatchAttendance?> GetByDoorTokenAsync(string token, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.FirstOrDefault(a => a.DoorToken == token));
