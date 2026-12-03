@@ -26,7 +26,7 @@ public sealed class GroundOptions
     public bool Enabled { get; set; } = true;
     // Nominatim, el buscador de OpenStreetMap: datos abiertos (ODbL) con un máximo de una petición por segundo.
     public string BaseUrl { get; set; } = "https://nominatim.openstreetmap.org/";
-    public string UserAgent { get; set; } = "Atilen/1.0 (+https://github.com/diegoesp10/TercerTiempo-Back)";
+    public string UserAgent { get; set; } = "Atilen/1.0 (+https://github.com/diegoesp10/Atilen-Back)";
     // Asturias: oeste, norte, este, sur.
     public string ViewBox { get; set; } = "-7.25,43.75,-4.45,42.85";
     public int DelayMilliseconds { get; set; } = 1100;

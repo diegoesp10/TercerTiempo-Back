@@ -22,7 +22,7 @@ public sealed class FutbolAsturianoOptions
 {
     public string BaseUrl { get; set; } = "https://www.futbolasturiano.es/wp-json/";
 
-    public string UserAgent { get; set; } = "Atilen/1.0 (+https://github.com/diegoesp10/TercerTiempo-Back)";
+    public string UserAgent { get; set; } = "Atilen/1.0 (+https://github.com/diegoesp10/Atilen-Back)";
 
     public string Season { get; set; } = string.Empty;
 

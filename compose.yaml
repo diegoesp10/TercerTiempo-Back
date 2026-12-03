@@ -1,6 +1,6 @@
 name: atilen-back
 
-# API y servicio de vídeo de Atilen. El contenedor del frontal (repositorio TercerTiempo-Front) los alcanza como
+# API y servicio de vídeo de Atilen. El contenedor del frontal (repositorio Atilen-Front) los alcanza como
 # "api" y "videos" en la red compartida atilen-net. Este fichero es la base común; el entorno lo añade su
 # compose.{entorno}.yaml, que también pone el nombre de los contenedores con el entorno (atilen-api-development,
 # -fakedatos, -pilot o -production, y lo mismo con atilen-videos-*). Start-Docker.ps1 crea la red y los

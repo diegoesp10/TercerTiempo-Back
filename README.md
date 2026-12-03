@@ -27,7 +27,7 @@ Lo interno de cada plantilla es **privado**: de fuera solo se ve con un **pase**
 técnico manda directamente a una cuenta (otro club, un técnico o un jugador) o da a quien se lo pide desde la app, si la
 plantilla lo permite.
 
-El frontend vive en su propio repositorio: [TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front).
+El frontend vive en su propio repositorio: [Atilen-Front](https://github.com/diegoesp10/Atilen-Front).
 
 ## Arranque rápido
 
@@ -1194,7 +1194,7 @@ perfil); dos primeras reproducciones a la vez de la misma persona chocan con el 
 ## Docker
 
 La API, el servicio de vídeo y el frontal se levantan en contenedores con sus imágenes, unidos por la red
-`atilen-net`: el Nginx del frontal ([TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front))
+`atilen-net`: el Nginx del frontal ([Atilen-Front](https://github.com/diegoesp10/Atilen-Front))
 reenvía `/api` al contenedor `api` y `/media` al contenedor `videos`, así que la web, la API y el servicio de vídeo
 comparten origen. Con Docker Desktop en modo Linux:
 
@@ -1582,6 +1582,10 @@ copia los secretos, cambia los nombres de los `.env` sin versionar y pasa a las 
 (los escudos y fotos de `src\Atilen.Api\data`, los pesos y salidas del analizador). No borra nada: al acabar dice qué
 queda con el nombre viejo. Después, `Start-Docker.ps1` como siempre.
 
+Los repositorios de GitHub también han cambiado de nombre: `Atilen-Back` y `Atilen-Front` (GitHub redirige las
+direcciones viejas). En un clon anterior conviene apuntar el remoto a la nueva:
+`git remote set-url origin https://github.com/diegoesp10/Atilen-Back.git` (y `Atilen-Front` en el del frontal).
+
 Al publicar la versión con el nombre nuevo:
 - Las sesiones abiertas siguen: el token de acceso viejo (emisor `TercerTiempo`) se rechaza y la web lo renueva sola.
 - Dejan de valer los enlaces de correo pendientes, como el de verificar la cuenta o el de poner una contraseña nueva:
@@ -1594,8 +1598,6 @@ Se quedan con el nombre viejo a propósito:
   El de publicación, aún por crear, será `atilen-videos`.
 - Los prefijos `TT_` de las variables de los `.env` y el paquete `tt_analisis` del Ojeador: son abreviaturas internas.
   Cambiarlas obligaría a reescribir los `.env` de cada equipo y el analizador, y no se vería nada.
-- Las direcciones de los repositorios de GitHub (`TercerTiempo-Back`, `TercerTiempo-Front`), también en el agente de
-  usuario de las descargas, mientras los repositorios no se renombren.
 - Los nombres físicos de los ficheros `.mdf`/`.ldf` de las bases renombradas.
 
 ## Decisiones y siguientes pasos sugeridos

@@ -34,7 +34,7 @@ public sealed class AsturfutbolOptions
 {
     public string BaseUrl { get; set; } = "https://www.asturfutbol.es/pnfg/NPcd/";
 
-    public string UserAgent { get; set; } = "Atilen/1.0 (+https://github.com/diegoesp10/TercerTiempo-Back)";
+    public string UserAgent { get; set; } = "Atilen/1.0 (+https://github.com/diegoesp10/Atilen-Back)";
 
     // La web corta la sesión en la petición 14 de una tanda seguida (visto el 22, el 24 y el 26-10-2026, a 10 s y a 30 s),
     // sin bloquear la IP: tandas de 12 como mucho (contando las redirecciones de la sesión) con un descanso entre ellas, y

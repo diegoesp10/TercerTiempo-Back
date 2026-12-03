@@ -387,7 +387,7 @@ public static class DependencyInjection
         services.AddHttpClient<ICrestDownloader, HttpCrestDownloader>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Atilen/1.0 (+https://github.com/diegoesp10/TercerTiempo-Back)");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Atilen/1.0 (+https://github.com/diegoesp10/Atilen-Back)");
             client.DefaultRequestHeaders.Accept.ParseAdd("image/*");
         })
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
