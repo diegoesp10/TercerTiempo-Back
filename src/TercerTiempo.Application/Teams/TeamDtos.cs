@@ -77,7 +77,9 @@ public sealed record RosterEntryDto(
     [property: System.ComponentModel.Description("Totales de la temporada según las actas oficiales; null si aún no aparece en ninguna.")]
     RosterEntryStatsDto? Stats,
     [property: System.ComponentModel.Description("Dorsales que ha llevado según las actas oficiales, del más usado al menos; vacío si aún no aparece en ninguna con dorsal. La ficha no tiene un dorsal fijo.")]
-    IReadOnlyList<ShirtNumberUsageDto> ShirtNumbers)
+    IReadOnlyList<ShirtNumberUsageDto> ShirtNumbers,
+    [property: System.ComponentModel.Description("Ficha del equipo: desde cuándo está verificada la cuenta del jugador vinculada a ella; null si no tiene cuenta, aún no la ha verificado o es otra lista.")]
+    DateTimeOffset? VerifiedAt = null)
 {
     // Una fila por persona: si la web la publica en varias fichas, la principal con lo que las otras aporten.
     public static RosterEntryDto From(RosterPerson person, RosterEntryStatsDto? stats = null, IReadOnlyList<ShirtNumberUsageDto>? shirtNumbers = null) =>

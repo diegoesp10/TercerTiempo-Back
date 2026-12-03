@@ -39,7 +39,9 @@ public sealed record PlayerCardDto(
     [property: Description("true si quien mira es el propio jugador (puede cambiar si su perfil es público).")]
     bool IsMe,
     [property: Description("Partidos que ha jugado ya el equipo en la temporada, para comparar con los suyos.")]
-    int TeamMatchesPlayed = 0);
+    int TeamMatchesPlayed = 0,
+    [property: Description("Desde cuándo está verificada la cuenta del jugador vinculada a la ficha; null si no tiene cuenta o aún no la ha verificado.")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record GetPlayerCardQuery(Guid TeamId, Guid EntryId) : IQuery<PlayerCardDto>;
 
@@ -87,7 +89,8 @@ internal sealed class GetPlayerCardHandler(
             extended ? RosterEntryDetails.InternalStats(details.Internal) : null,
             insider && details.Squad is not null && details.Player is not null ? $"/plantillas/{details.Squad.Id}/jugadores/{details.Player.Id}" : null,
             isMe,
-            details.TeamMatchesPlayed);
+            details.TeamMatchesPlayed,
+            account?.VerifiedAt);
     }
 
     // Las observaciones del técnico son del cuerpo técnico: no salen en el perfil público.

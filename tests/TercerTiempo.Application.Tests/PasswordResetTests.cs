@@ -285,6 +285,32 @@ public class PasswordResetTests
     }
 
     [LocalSqlFact]
+    public async Task The_verification_link_confirms_its_account_and_the_password_link_does_not()
+    {
+        await using var fixture = await ResetFixture.CreateAsync(TimeSpan.FromHours(1));
+        var userId = await fixture.RegisterAsync("pelayo.ruiz@example.com", Strong);
+        var adminId = await fixture.RegisterAsync("admin@example.com", Strong);
+        await fixture.MakeAdminAsync(adminId);
+        Assert.Null(await fixture.Identity.CreateVerificationLinkAsync(adminId, default));
+
+        var ticket = await fixture.Identity.CreateVerificationLinkAsync(userId, default);
+        Assert.NotNull(ticket);
+        Assert.Equal((userId, "pelayo.ruiz@example.com"), (ticket.UserId, ticket.Email));
+        Assert.True(ticket.Token.Length < PasswordResetToken.MaxLength);
+
+        Assert.Null(await fixture.Identity.ConfirmVerificationLinkAsync(ticket.Token[..^4] + "AAAA", default));
+        Assert.Null(await fixture.Identity.ConfirmVerificationLinkAsync("esto no es un enlace", default));
+        var reset = await fixture.Identity.CreatePasswordResetAsync("pelayo.ruiz@example.com", default);
+        Assert.Null(await fixture.Identity.ConfirmVerificationLinkAsync(reset!.Token, default));
+        Assert.Null(await fixture.Identity.CheckPasswordResetAsync(ticket.Token, default));
+
+        Assert.Equal(userId, await fixture.Identity.ConfirmVerificationLinkAsync(ticket.Token, default));
+        Assert.True((await fixture.Users.FindByIdAsync(userId.ToString()))!.EmailConfirmed);
+        // Se puede volver a abrir mientras no caduque (la cuenta ya está verificada y conserva su fecha).
+        Assert.Equal(userId, await fixture.Identity.ConfirmVerificationLinkAsync(ticket.Token, default));
+    }
+
+    [LocalSqlFact]
     public async Task An_expired_link_no_longer_works()
     {
         await using var fixture = await ResetFixture.CreateAsync(TimeSpan.FromSeconds(-1));
@@ -407,7 +433,8 @@ public class PasswordResetTests
                 .AddRoles<IdentityRole<Guid>>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddPasswordValidator<PasswordRulesValidator>()
-                .AddTokenProvider<DataProtectorTokenProvider<ApplicationUser>>(TokenOptions.DefaultProvider);
+                .AddTokenProvider<DataProtectorTokenProvider<ApplicationUser>>(TokenOptions.DefaultProvider)
+                .AddTokenProvider<VerificationLinkTokenProvider>(VerificationLinkTokenProvider.ProviderName);
             services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = linkLifetime);
             services.Configure<PasswordHasherOptions>(IdentitySetup.ConfigureHasher);
             services.AddSingleton<SessionStamps>();

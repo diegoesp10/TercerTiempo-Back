@@ -158,7 +158,7 @@ internal sealed class IdentityService(
     public async Task<PasswordResetTicket?> CreatePasswordResetAsync(string email, CancellationToken cancellationToken)
     {
         var user = await userManager.FindByEmailAsync(email);
-        if (user is null || !await CanResetAsync(user)) return null;
+        if (user is null || !await CanUseEmailLinksAsync(user)) return null;
 
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         return new PasswordResetTicket(user.Id, user.Email!, PasswordResetTokens.Encode(user.Id, token));
@@ -198,6 +198,30 @@ internal sealed class IdentityService(
         return new PasswordResetDone(user.Id, user.Email!);
     }
 
+    public async Task<VerificationLinkTicket?> CreateVerificationLinkAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user is null || !await CanUseEmailLinksAsync(user)) return null;
+
+        var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
+        return new VerificationLinkTicket(user.Id, user.Email!, PasswordResetTokens.Encode(user.Id, token));
+    }
+
+    // El usuario lo sigue el mismo AppDbContext que guarda la verificación del perfil: la marca viaja en ese SaveChanges.
+    public async Task<Guid?> ConfirmVerificationLinkAsync(string token, CancellationToken cancellationToken)
+    {
+        if (!PasswordResetTokens.TryDecode(token, out var userId, out var identityToken)) return null;
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user is null || !await CanUseEmailLinksAsync(user)) return null;
+
+        var valid = await userManager.VerifyUserTokenAsync(user, userManager.Options.Tokens.EmailConfirmationTokenProvider,
+            UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, identityToken);
+        if (!valid) return null;
+
+        user.EmailConfirmed = true;
+        return user.Id;
+    }
+
     private sealed record ResetTarget(ApplicationUser User, string IdentityToken);
 
     // La cuenta del enlace, si aún puede recuperar la contraseña; el token de Identity se comprueba aparte.
@@ -205,12 +229,13 @@ internal sealed class IdentityService(
     {
         if (!PasswordResetTokens.TryDecode(token, out var userId, out var identityToken)) return null;
         var user = await userManager.FindByIdAsync(userId.ToString());
-        return user is not null && await CanResetAsync(user) ? new ResetTarget(user, identityToken) : null;
+        return user is not null && await CanUseEmailLinksAsync(user) ? new ResetTarget(user, identityToken) : null;
     }
 
-    // Solo las cuentas con el alta terminada. El administrador no: su contraseña sale de la configuración y entra con su
-    // propio segundo paso, que un correo no debe poder saltarse.
-    private async Task<bool> CanResetAsync(ApplicationUser user) =>
+    // Los enlaces del correo (contraseña nueva y verificación), solo para las cuentas con el alta terminada. El
+    // administrador no: su contraseña sale de la configuración y entra con su propio segundo paso, que un correo no debe
+    // poder saltarse.
+    private async Task<bool> CanUseEmailLinksAsync(ApplicationUser user) =>
         user.ConfirmedAt is not null
         && !string.IsNullOrWhiteSpace(user.Email)
         && !await userManager.IsInRoleAsync(user, AuthClaims.AdminRole);

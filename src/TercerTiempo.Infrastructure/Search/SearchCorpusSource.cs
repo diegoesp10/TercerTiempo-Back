@@ -34,6 +34,14 @@ internal sealed class SearchCorpusSource(AppDbContext db) : ISearchCorpusSource
         var accountPhotos = await db.Players.AsNoTracking()
             .Where(p => linkedPlayers.Contains(p.Id) && p.PhotoKey != null)
             .ToDictionaryAsync(p => p.Id, p => p.PhotoLink(), cancellationToken);
+        // Cuentas verificadas de los jugadores de las plantillas y, por ellas, de las fichas de la federación vinculadas.
+        var verifiedPlayers = await db.Players.AsNoTracking()
+            .Where(p => linkedPlayers.Contains(p.Id) && p.VerifiedAt != null)
+            .ToDictionaryAsync(p => p.Id, p => p.VerifiedAt!.Value, cancellationToken);
+        var verifiedByEntry = squads.SelectMany(s => s.Players)
+            .Where(p => p.RosterEntryId is not null && p.PlayerId is { } id && verifiedPlayers.ContainsKey(id))
+            .GroupBy(p => p.RosterEntryId!.Value)
+            .ToDictionary(g => g.Key, g => verifiedPlayers[g.First().PlayerId!.Value]);
         var seasonLabels = await db.Seasons.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Label, cancellationToken);
 
         // Liga de cada equipo esta temporada: por la clasificación y, si aún no la hay, por sus partidos.
@@ -67,7 +75,8 @@ internal sealed class SearchCorpusSource(AppDbContext db) : ISearchCorpusSource
         var corpusPlayers = roster
             .GroupBy(r => (r.TeamId, r.SeasonId))
             .SelectMany(fichas => RosterPeople.Group(fichas))
-            .Select(p => new CorpusPlayer(p.Main.Id, p.Main.TeamId, p.Main.FullName, p.Position, p.WithPhoto?.PhotoLink()))
+            .Select(p => new CorpusPlayer(p.Main.Id, p.Main.TeamId, p.Main.FullName, p.Position, p.WithPhoto?.PhotoLink(),
+                p.Entries.Select(e => verifiedByEntry.TryGetValue(e.Id, out var at) ? at : (DateTimeOffset?)null).FirstOrDefault(at => at is not null)))
             .ToList();
 
         var corpusMatches = matches
@@ -80,7 +89,8 @@ internal sealed class SearchCorpusSource(AppDbContext db) : ISearchCorpusSource
             s.Id, s.TeamId, seasonLabels.GetValueOrDefault(s.SeasonId, ""),
             s.Players.Where(p => p.Status == SquadPlayerStatus.Active)
                 .Select(p => new CorpusSquadPlayer(p.Id, p.FullName, p.Position, p.ShirtNumber, p.RosterEntryId,
-                    p.PlayerId is { } playerId ? accountPhotos.GetValueOrDefault(playerId) : null))
+                    p.PlayerId is { } playerId ? accountPhotos.GetValueOrDefault(playerId) : null,
+                    p.PlayerId is { } verifiedId && verifiedPlayers.TryGetValue(verifiedId, out var verifiedAt) ? verifiedAt : null))
                 .ToList())).ToList();
 
         // Dónde pita cada árbitro: la categoría y la función en que más partidos tiene, para reconocerlo en los resultados.
@@ -122,7 +132,7 @@ internal sealed class SearchCorpusSource(AppDbContext db) : ISearchCorpusSource
             .Select(c => new CorpusCoach(c.Id, c.DisplayName, c.PhotoLink(), appointments
                 .Where(a => a.CoachId == c.Id)
                 .Select(a => new CorpusCoachTeam(a.TeamId, a.Role, a.RevokedAt == null && today >= a.ValidFrom && today <= a.ValidUntil, a.ValidUntil))
-                .ToList()))
+                .ToList(), c.VerifiedAt))
             .ToList();
 
         return new SearchCorpus(corpusCompetitions, corpusTeams, corpusClubs, corpusPlayers, corpusMatches, corpusSquads, corpusReferees, corpusCoaches);

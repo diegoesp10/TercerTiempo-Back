@@ -3,6 +3,7 @@ using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.Login;
 using TercerTiempo.Application.Auth.PasswordReset;
+using TercerTiempo.Application.Auth.Verification;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Hosting;
@@ -149,6 +150,26 @@ internal static class AuthEndpoints
             .WithSummary("Poner la contraseña nueva con el enlace del correo")
             .WithDescription("Sin sesión, con el token del enlace. La contraseña nueva, escrita dos veces, con las mismas reglas que al darse de alta: al menos 10 caracteres con mayúscula, minúscula, número y símbolo, 5 caracteres distintos, sin el email y sin palabras o series fáciles de adivinar. Gasta el enlace, desbloquea la cuenta si estaba bloqueada y cierra todas sus sesiones, también las que se renovaban solas en otros dispositivos; no abre ninguna: se entra después con la contraseña nueva. Cuenta como cambio de contraseña (el siguiente desde la cuenta, a las 24 horas). Al correo llega el aviso del cambio. 409 si el enlace ya no vale; 20 intentos cada 15 minutos por dirección IP.")
             .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        group.MapPost("/verification", (IAuthRepository auth, CancellationToken ct) => auth.ResendVerificationAsync(ct))
+            .RequireAuthorization()
+            .WithName("ResendVerification")
+            .WithSummary("Pedir otra vez el correo para verificar la cuenta")
+            .WithDescription("Club, cuerpo técnico o jugador con la cuenta aún sin verificar: le llega al correo de su cuenta un enlace para verificarla, que vale 7 días (el mismo que llega al darse de alta). Devuelve el correo al que se ha mandado. Como mucho uno cada 2 minutos y 5 al día por cuenta (409 si no); 409 también si ya está verificada; 503 si el envío de correo no está configurado.")
+            .Produces<VerificationEmailDto>()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        group.MapPost("/verify", (VerifyAccountCommand command, IAuthRepository auth, CancellationToken ct) => auth.VerifyAccountAsync(command, ct))
+            .AllowAnonymous()
+            .RequireRateLimiting(PasswordResetRateLimits.Reset)
+            .WithName("VerifyAccount")
+            .WithSummary("Verificar la cuenta con el enlace del correo")
+            .WithDescription("Sin sesión (el enlace se abre desde el programa de correo). token: lo que va detrás de # en el enlace, en el cuerpo (nunca en la dirección, que acaba en los registros). La cuenta queda verificada desde ahora y su nombre sale con la insignia de verificado en el buscador, en Equipos y en las fichas; si ya lo estaba, conserva su fecha. Devuelve el tipo de cuenta, su nombre y desde cuándo está verificada. 409 si el enlace ha caducado (7 días), la contraseña ha cambiado después de mandarlo o no es un enlace de la app. 20 intentos cada 15 minutos por dirección IP.")
+            .Produces<AccountVerifiedDto>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);

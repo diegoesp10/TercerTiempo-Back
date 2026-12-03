@@ -122,6 +122,7 @@ internal sealed class GetSquadPlayerProfileHandler(
             PlayerAxes.Average(reference),
             PlayerAxes.Max(reference),
             points,
-            shirtNumbers);
+            shirtNumbers,
+            entry.PlayerId is { } accountId ? linked?.GetValueOrDefault(accountId)?.VerifiedAt : null);
     }
 }

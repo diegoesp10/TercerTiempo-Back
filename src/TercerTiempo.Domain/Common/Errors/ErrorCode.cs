@@ -65,6 +65,9 @@ public static class ErrorCode
     public const string AuthPasswordChangeTooSoon = "auth.password_change_too_soon";
     public const string AuthLockedOut = "auth.locked_out";
     public const string AuthResetLinkInvalid = "auth.reset_link_invalid";
+    public const string AuthVerificationLinkInvalid = "auth.verification_link_invalid";
+    public const string AuthAlreadyVerified = "auth.already_verified";
+    public const string AuthVerificationTooSoon = "auth.verification_too_soon";
     public const string AuthResetTooMany = "auth.reset_too_many";
     public const string EmailUnavailable = "email.unavailable";
     public const string AuthClubNotInCatalog = "auth.club_not_in_catalog";

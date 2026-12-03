@@ -615,6 +615,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.HasKey("Id");
 
                     b.HasIndex("UserId")
@@ -966,6 +969,24 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "auth.reset_link_invalid",
                             Language = "es",
                             Message = "Este enlace ya no vale: caduca a la hora y solo se puede usar una vez. Pide otro en «¿Has olvidado tu contraseña?»."
+                        },
+                        new
+                        {
+                            Code = "auth.verification_link_invalid",
+                            Language = "es",
+                            Message = "Este enlace para verificar la cuenta ya no vale: caduca a los 7 días y deja de valer si cambias la contraseña. Entra en tu cuenta y pide otro correo."
+                        },
+                        new
+                        {
+                            Code = "auth.already_verified",
+                            Language = "es",
+                            Message = "La cuenta ya está verificada."
+                        },
+                        new
+                        {
+                            Code = "auth.verification_too_soon",
+                            Language = "es",
+                            Message = "El correo para verificar la cuenta se acaba de mandar: espera un par de minutos antes de pedir otro (como mucho 5 al día)."
                         },
                         new
                         {
@@ -7450,6 +7471,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.HasKey("Id");
 

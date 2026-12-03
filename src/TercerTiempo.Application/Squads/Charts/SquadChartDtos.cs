@@ -15,7 +15,9 @@ public sealed record SquadPlayerProfileDto(
     PlayerAxesDto SquadBest,
     IReadOnlyList<PlayerMatchPointDto> Matches,
     [property: System.ComponentModel.Description("Dorsales que ha llevado, del más usado al menos: en cada partido, el apuntado en el acta interna y, si no, el del acta oficial.")]
-    IReadOnlyList<Teams.Roster.ShirtNumberUsageDto> ShirtNumbers);
+    IReadOnlyList<Teams.Roster.ShirtNumberUsageDto> ShirtNumbers,
+    [property: System.ComponentModel.Description("Desde cuándo está verificada la cuenta del jugador (aceptó el correo del alta); null si no tiene cuenta o no la ha verificado.")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record PlayerMatchPointDto(
     MatchDto Match,

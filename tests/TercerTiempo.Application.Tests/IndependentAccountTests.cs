@@ -492,7 +492,8 @@ public class IndependentAccountTests
                 Options.Create(new RegistrationOptions()),
                 Fake<IUnitOfWork>((nameof(IUnitOfWork.SaveChangesAsync), _ => Task.FromResult(++Saves))),
                 Fake<ITokenService>((nameof(ITokenService.CreateToken), _ => new AuthToken("token", Now.AddHours(1)))),
-                new TestAuthSessions());
+                new TestAuthSessions(),
+                NoVerificationEmail.Sender(stores));
         }
     }
 

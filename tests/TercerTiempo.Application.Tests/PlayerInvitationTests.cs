@@ -302,7 +302,8 @@ public class PlayerInvitationTests
             var stores = new AccountStores(Players, Coaches, Clubs, appointments, Squads, Teams, Competitions, licenses, TimeProvider.System, new NoSeasons());
             var invitations = Stub<TercerTiempo.Domain.Clubs.IClubInvitationStore>((_, _) => Task.FromResult<TercerTiempo.Domain.Clubs.ClubInvitation?>(null));
             var registration = Microsoft.Extensions.Options.Options.Create(new TercerTiempo.Application.Clubs.Invitations.RegistrationOptions { ClubInviteRequired = clubInviteRequired });
-            return new RegisterHandler(identity, stores, new AppointmentRedemption(appointments, Squads, Teams, licenses), invitations, registration, Unit, tokens, new TestAuthSessions());
+            return new RegisterHandler(identity, stores, new AppointmentRedemption(appointments, Squads, Teams, licenses), invitations, registration, Unit, tokens, new TestAuthSessions(),
+                NoVerificationEmail.Sender(stores));
         }
         public JoinSquadAsPlayerHandler Join() => new(PlayerUser, Players, Squads, Teams, Competitions, Licenses(), Unit);
         public GeneratePlayerInviteCodeHandler Generate(ICurrentUser user) => new(user, Squads, Coaches, Players, Teams, Competitions, Injuries, Clubs, Unit, TimeProvider.System);

@@ -25,7 +25,9 @@ public static class DependencyInjection
         services.AddSingleton<ISyncProgress, SyncProgress>();
         services.AddSingleton<Jobs.IJobProgress, Jobs.JobProgress>();
         services.AddSingleton<Presence.PresenceBoard>();
-        services.AddSingleton<Auth.PasswordReset.PasswordResetLimiter>();
+        services.AddSingleton<Auth.PasswordResetLimiter>();
+        services.AddSingleton<Auth.VerificationLinkLimiter>();
+        services.AddScoped<Auth.Verification.AccountVerificationSender>();
         services.AddSingleton<Search.SearchIndexHolder>();
         services.AddSingleton<Common.PhotoAccessMemo>();
         services.AddScoped<AppointmentRedemption>();

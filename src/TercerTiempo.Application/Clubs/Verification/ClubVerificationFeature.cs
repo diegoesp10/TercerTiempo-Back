@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using TercerTiempo.Application.Abstractions.Messaging;
+using TercerTiempo.Application.Auth.Verification;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Teams;
 using TercerTiempo.Domain.Clubs;
@@ -22,10 +23,8 @@ public sealed record AdminClubDto(
 
 public sealed record ListAdminClubsQuery : IQuery<IReadOnlyList<AdminClubDto>>;
 
-public sealed record SetClubVerificationCommand(
-    Guid ClubId,
-    [property: Description("true lo verifica (si ya lo estaba, conserva la fecha); false le quita la verificación.")]
-    bool Verified) : ICommand<AdminClubDto>;
+// El club se verifica aceptando el correo: el administrador solo se lo puede volver a mandar (no le llegó o caducó).
+public sealed record SendClubVerificationEmailCommand(Guid ClubId) : ICommand<VerificationEmailDto>;
 
 internal static class AdminClubMapper
 {
@@ -48,19 +47,13 @@ internal sealed class ListAdminClubsHandler(IClubStore clubs, ITeamStore teams) 
     }
 }
 
-internal sealed class SetClubVerificationHandler(IClubStore clubs, ITeamStore teams, IUnitOfWork unitOfWork, TimeProvider clock)
-    : ICommandHandler<SetClubVerificationCommand, AdminClubDto>
+internal sealed class SendClubVerificationEmailHandler(IClubStore clubs, AccountVerificationSender sender)
+    : ICommandHandler<SendClubVerificationEmailCommand, VerificationEmailDto>
 {
-    public async Task<AdminClubDto> Handle(SetClubVerificationCommand command, CancellationToken cancellationToken)
+    public async Task<VerificationEmailDto> Handle(SendClubVerificationEmailCommand command, CancellationToken cancellationToken)
     {
         var club = await clubs.GetByIdAsync(command.ClubId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.ClubNotFound, command.ClubId);
-
-        if (command.Verified) club.Verify(clock.GetUtcNow());
-        else club.RevokeVerification();
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        var byId = (await teams.GetByIdsAsync(club.Teams.Select(t => t.TeamId), cancellationToken)).ToDictionary(t => t.Id);
-        return AdminClubMapper.ToDto(club, byId);
+        return AccountVerificationSender.ToDtoOrThrow(await sender.SendAsync(club.UserId, cancellationToken));
     }
 }

@@ -19,7 +19,8 @@ public sealed record SearchCorpus(
     // Cuerpo técnico con perfil (entrenadores, segundos, delegados, fisios...) y los equipos en que está o ha estado.
     IReadOnlyList<CorpusCoach>? Coaches = null);
 
-public sealed record CorpusCoach(Guid Id, string Name, string? PhotoUrl, IReadOnlyList<CorpusCoachTeam> Teams);
+// VerifiedAt (también en jugadores): desde cuándo está verificada su cuenta; null si no lo está o no tiene.
+public sealed record CorpusCoach(Guid Id, string Name, string? PhotoUrl, IReadOnlyList<CorpusCoachTeam> Teams, DateTimeOffset? VerifiedAt = null);
 
 // Current: el nombramiento está vigente hoy.
 public sealed record CorpusCoachTeam(Guid TeamId, StaffRole Role, bool Current, DateOnly ValidUntil);
@@ -37,14 +38,14 @@ public sealed record CorpusClub(Guid Id, string Name, IReadOnlyList<Guid> TeamId
 // Category y Assistant: la categoría y la función en que más ha pitado.
 public sealed record CorpusReferee(Guid Id, string Name, int Matches, string? Category = null, bool Assistant = false);
 
-public sealed record CorpusPlayer(Guid EntryId, Guid TeamId, string FullName, Position? Position, string? PhotoUrl);
+public sealed record CorpusPlayer(Guid EntryId, Guid TeamId, string FullName, Position? Position, string? PhotoUrl, DateTimeOffset? VerifiedAt = null);
 
 public sealed record CorpusMatch(
     Guid Id, Guid CompetitionId, int Matchday, Guid HomeTeamId, Guid AwayTeamId, DateTimeOffset KickoffAt, MatchStatus Status, int? HomeGoals, int? AwayGoals);
 
 public sealed record CorpusSquad(Guid Id, Guid TeamId, string SeasonLabel, IReadOnlyList<CorpusSquadPlayer> Players);
 
-public sealed record CorpusSquadPlayer(Guid Id, string FullName, Position? Position, int? ShirtNumber, Guid? RosterEntryId, string? PhotoUrl);
+public sealed record CorpusSquadPlayer(Guid Id, string FullName, Position? Position, int? ShirtNumber, Guid? RosterEntryId, string? PhotoUrl, DateTimeOffset? VerifiedAt = null);
 
 public interface ISearchCorpusSource
 {

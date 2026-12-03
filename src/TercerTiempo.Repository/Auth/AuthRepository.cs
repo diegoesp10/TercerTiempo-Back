@@ -7,6 +7,7 @@ using TercerTiempo.Application.Auth.Login;
 using TercerTiempo.Application.Auth.PasswordReset;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Application.Auth.Sessions;
+using TercerTiempo.Application.Auth.Verification;
 using TercerTiempo.Application.Clubs.Invitations;
 using TercerTiempo.Application.Squads;
 
@@ -25,8 +26,16 @@ internal sealed class AuthRepository(
     ICommandHandler<LogoutCommand, bool> logout,
     ICommandHandler<RequestPasswordResetCommand, bool> requestPasswordReset,
     IQueryHandler<VerifyPasswordResetQuery, PasswordResetLinkDto> verifyPasswordReset,
-    ICommandHandler<ResetPasswordCommand, bool> resetPassword) : IAuthRepository
+    ICommandHandler<ResetPasswordCommand, bool> resetPassword,
+    ICommandHandler<ResendVerificationCommand, VerificationEmailDto> resendVerification,
+    ICommandHandler<VerifyAccountCommand, AccountVerifiedDto> verifyAccount) : IAuthRepository
 {
+    public Task<VerificationEmailDto> ResendVerificationAsync(CancellationToken cancellationToken = default) =>
+        resendVerification.Handle(new ResendVerificationCommand(), cancellationToken);
+
+    public Task<AccountVerifiedDto> VerifyAccountAsync(VerifyAccountCommand command, CancellationToken cancellationToken = default) =>
+        verifyAccount.Handle(command, cancellationToken);
+
     public Task RequestPasswordResetAsync(RequestPasswordResetCommand command, CancellationToken cancellationToken = default) =>
         requestPasswordReset.Handle(command, cancellationToken);
 

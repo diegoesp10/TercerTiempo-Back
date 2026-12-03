@@ -151,10 +151,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   (`PUT /api/clubs/me/teams/{teamId}/pitch`) y las usa el analizador de vídeo en los partidos que se juegan en ese campo.
 - **Club**: solo puede haber una cuenta por club (`NormalizedName` único) y, en la beta cerrada
   (`Registration:ClubInviteRequired`), solo se da de alta con una invitación del administrador (`ClubInvitation`), que
-  fija para qué club es. El club que entra con esa invitación queda **verificado** (`Club.VerifiedAt`, la fecha del
-  alta); el administrador puede verificar a mano o quitar la verificación (`/api/admin/clubs`). Desde cuándo está
-  verificado sale con su nombre en el buscador, en la lista y la ficha de sus equipos (`clubVerifiedAt`), en el
-  catálogo y en su panel, y el frontal lo enseña con una insignia. Al darse de alta elige su nombre del
+  fija para qué club es. Darse de alta (con o sin invitación) no lo **verifica**: lo hace aceptar el correo que le
+  llega al terminar el alta (*Verificar la cuenta*, igual que a técnicos y jugadores). Desde cuándo está verificado
+  (`Club.VerifiedAt`) sale con su nombre en el buscador, en la lista y la ficha de sus equipos (`clubVerifiedAt`), en
+  el catálogo y en su panel, y el frontal lo enseña con una insignia. Al darse de alta elige su nombre del
   **catálogo de clubes** (`GET /api/clubs/catalog`, `ClubCatalog`: los equipos del proveedor agrupados por las palabras
   significativas del nombre, primer equipo + filiales) y quedan vinculados todos sus equipos (`ClubTeam`; un equipo solo
   puede pertenecer a un club), que cubre su licencia. Puede añadir un filial que aparezca después, solo del mismo club
@@ -305,9 +305,11 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/auth/logout` | Cierra en el servidor la sesión de la cookie (o la del token de acceso si no llega) y borra la cookie; también con el token caducado. Siempre 204 |
 | GET / PUT | `/api/auth/password` | Cuándo se cambió y si ya se puede / cambiarla (como mucho una vez cada 24 horas): la actual, la nueva y la nueva otra vez (`confirmNewPassword`); cierra todas las sesiones de la cuenta (también las que se renovaban solas en otros dispositivos) y abre una nueva para esta |
 | POST | `/api/auth/password/forgot` | Sin sesión, «¿Has olvidado tu contraseña?»: si el email es de una cuenta de club, cuerpo técnico o jugador (el administrador no: su contraseña es la de la configuración), le llega un correo con el enlace `{Email:WebUrl}/contrasena-nueva#token`, que vale 1 hora y una sola vez. Siempre 202, exista o no la cuenta: el correo sale por detrás (*Correo*). A una cuenta le llega como mucho un enlace cada 2 minutos y 5 al día (lo demás no se manda, con la misma respuesta); desde una IP se piden 5 cada 15 minutos (429 con `Retry-After`). 503 `email.unavailable` si el correo no está configurado |
+| POST | `/api/auth/verify` | Sin sesión, con el token del enlace `{Email:WebUrl}/verificar-cuenta#token` (en el cuerpo): verifica la cuenta (club, técnico o jugador) desde ese momento y devuelve su tipo, su nombre y desde cuándo (si ya lo estaba, la fecha de entonces). 409 `auth.verification_link_invalid` si ha caducado (7 días) o la contraseña ha cambiado después; cuenta en el límite por IP de `/password/reset` |
+| POST | `/api/auth/verification` | La propia cuenta, sin verificar: le vuelve a mandar el correo con el enlace para verificarla (*Verificar la cuenta*) y devuelve a qué correo. Como mucho uno cada 2 minutos y 5 al día (409 `auth.verification_too_soon`); 409 `auth.already_verified` si ya lo está; 503 `email.unavailable` sin correo configurado |
 | POST | `/api/auth/password/reset/check` | Sin sesión: si el enlace aún vale, sin gastarlo, y el email de su cuenta. El token va en el cuerpo, nunca en la dirección (que acaba en los registros). 409 `auth.reset_link_invalid` si ha caducado, ya se ha usado o la contraseña ha cambiado después de pedirlo |
 | POST | `/api/auth/password/reset` | Sin sesión, con el token: la contraseña nueva dos veces (`newPassword`, `confirmNewPassword`) con las reglas del alta. Gasta el enlace (cambia la `SecurityStamp`), desbloquea la cuenta, cuenta como cambio de contraseña (el siguiente desde la cuenta, a las 24 horas), cierra todas sus sesiones (`AuthSessions` y la gente en sesión) y no abre ninguna; al correo llega el aviso del cambio. No toca la cookie de este navegador, que puede ser de otra cuenta. 204; 409 si el enlace ya no vale; 20 intentos cada 15 minutos por IP, contando los de `/reset/check` |
-| GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos. Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga responde 204, nunca 401 |
+| GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos; y desde cuándo está verificada (`verifiedAt`, null mientras no acepte el correo). Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga responde 204, nunca 401 |
 | POST | `/api/admin/teams/{id}/crest` | Administrador: importar desde una URL (`{ "url": ... }`) el escudo de un equipo, pensado para los que no lo tienen (nunca de asturfutbol.es; png, jpg, gif, webp o svg, hasta 2 MB) |
 | GET | `/api/clubs/catalog?search=` | Catálogo de clubes del proveedor (equipos agrupados, si ya tienen cuenta y desde cuándo están verificados); de aquí sale el nombre del alta. Público |
 | GET | `/api/clubs/me` | El club: equipos vinculados (y los filiales que puede añadir), nombramientos (el código solo mientras está pendiente) y desde cuándo está verificado (`verifiedAt`) |
@@ -320,7 +322,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/clubs/me/appointments` | Nombrar a un técnico para un equipo y la temporada en curso → código de acceso |
 | PUT / DELETE | `/api/clubs/me/appointments/{id}` | Acortar o prorrogar la validez / revocar (el técnico sale del staff) |
 | POST | `/api/coaches/me/appointments/redeem` | Técnico con cuenta (también uno sin club): canjear otro código (nueva temporada, otro equipo) |
-| GET | `/api/coaches/{id}`, `/api/coaches/{id}/photo` | Perfil de un técnico (historial de equipos y temporadas por sus nombramientos) y su foto; el propio técnico la sube o la quita con `PUT / DELETE /api/coaches/me/photo` |
+| GET | `/api/coaches/{id}`, `/api/coaches/{id}/photo` | Perfil de un técnico (historial de equipos y temporadas por sus nombramientos, desde cuándo está verificado: `verifiedAt`) y su foto; el propio técnico la sube o la quita con `PUT / DELETE /api/coaches/me/photo` |
 | GET | `/api/squads/mine` | Plantillas con nombramiento vigente del técnico autenticado |
 | GET | `/api/squads/{id}` | Detalle: staff, fichas y bajas (`leftPlayers`). Solo para su club, su cuerpo técnico, sus jugadores vinculados y el administrador, aunque sea pública; `canManage` (cambiarla: el cuerpo técnico vigente), `canSupervise` (verlo todo: también el club) y los códigos personales solo para el cuerpo técnico |
 | POST / PUT / DELETE | `/api/squads/{id}/players[/{squadPlayerId}]` | Añadir, modificar y dar de baja fichas («De baja»); `POST …/players/{squadPlayerId}/reinstate` la reincorpora con su historial |
@@ -395,7 +397,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/seasons` | Temporadas de la app, con la actual marcada (la elegida viaja en `X-Season`) |
 | GET | `/api/competitions` | Ligas disponibles por ámbito, nivel, categoría y grupo, con su temporada |
 | GET | `/api/competitions/{id}/matchdays/current`, `/api/competitions/{id}/matchdays/{n}` | Partidos de la jornada en curso (o la próxima) o de cualquier otra, con la lista de jornadas y sus fechas |
-| GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario; la lista y la ficha llevan `clubVerifiedAt` (desde cuándo está verificado el club del equipo, null si no lo está) |
+| GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario; la lista y la ficha llevan `clubVerifiedAt` (desde cuándo está verificado el club del equipo, null si no lo está), y en la ficha los jugadores de la plantilla y el cuerpo técnico con cuenta verificada, su `verifiedAt` |
 | GET | `/api/teams/{id}/roster/{entryId}`, `…/roster/{entryId}/photo` | Ficha de un jugador de la plantilla publicada con sus partidos según las actas oficiales (el perfil completo, solo para su club y su plantilla o si es público) y la foto que le puso el club |
 | GET | `/api/teams/{id}/crest` | Escudo guardado; `crestUrl` apunta aquí cuando existe y, con `size`, da una miniatura PNG de 64, 128 o 192 px sin el fondo blanco pintado alrededor. Público |
 | GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
@@ -406,7 +408,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/league/predictions`, `/api/league/predictions/evolution` | Previsor de resultados de una liga (campeón, ascenso, promoción, descenso y cada puesto, por simulación) y su evolución jornada a jornada. Público |
 | GET | `/api/referees/categories[/{category}]`, `/api/referees/{refereeId}`, `/api/referees/pending` | Árbitros por categoría, ficha de un árbitro con sus notas y equipos arbitrales que la cuenta tiene por puntuar |
 | GET / PUT / POST | `/api/matches/{id}/officials`, `…/officials/{refereeId}/rating`, `…/officials/no-vote` | Equipo arbitral de un partido / puntuar a uno (0-10, comentario opcional) o «No votado», en nombre del club o del cuerpo técnico; `POST /api/referees/comments/check` comprueba antes el comentario |
-| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver; clubes y equipos de un club verificado llevan `verifiedAt` (los de un club sin verificar, la etiqueta «Club en Tercer Tiempo») |
+| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver; clubes y equipos de un club verificado llevan `verifiedAt` (los de un club sin verificar, la etiqueta «Club en Tercer Tiempo»), y también los jugadores y técnicos con su cuenta verificada |
 | GET / POST | `/api/cookies`, `/api/cookies/consent`, `/api/analytics/events` | Cookies y analítica propia (ver *Cookies y analítica propia*) |
 | GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga; con `sendTo`, mandado a una cuenta), ver los generados y revocar. Ver *Licencias, pases y cobros* |
 | GET | `/api/squads/{id}/pass-recipients?q=` | Club o cuerpo técnico: a qué cuenta puede mandar un pase de esa plantilla (desde 2 letras; hasta 20). Ver *Pases* |
@@ -443,7 +445,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | PUT | `/api/admin/seasons/{seasonYearId}/current` | Cambiar la temporada actual |
 | GET / POST / PUT / DELETE | `/api/admin/injury-types[/{code}]`, `/api/admin/body-sites[/{code}]` | Catálogos de tipos de lesión y de sitios del cuerpo; lo que ya usa alguna lesión no se borra (409), se retira (`active = false`) |
 | GET / POST | `/api/admin/club-invitations[/clubs, /{id}/revoke]` | Invitaciones de un solo uso para que un club se dé de alta en la beta cerrada (`Registration:ClubInviteRequired`): buscar el club, crearla y anularla |
-| GET / PUT | `/api/admin/clubs`, `/api/admin/clubs/{id}/verification` | Clubes con cuenta y desde cuándo están verificados; `{ "verified": true }` lo verifica (si ya lo estaba, conserva la fecha) y `false` le quita la insignia |
+| GET / POST | `/api/admin/clubs`, `/api/admin/clubs/{id}/verification-email` | Clubes con cuenta y desde cuándo están verificados; a uno sin verificar, le vuelve a mandar el correo para que lo acepte (con el límite de la cuenta: 409 `auth.verification_too_soon`, `auth.already_verified`). El administrador no verifica a mano |
 | GET / PUT / POST | `/api/admin/licenses`, `/api/admin/licensing-settings`, `/api/admin/licenses/{licenseId}/simulate` | Licencias y cobros de todos los clubes con su resumen; precios y prueba de las licencias; simular un aviso de la pasarela (solo con la simulada) |
 | GET / POST | `/api/admin/payment-events`, `/api/admin/payment-events/{id}/retry` | Cola de avisos de la pasarela (pendiente, procesado, ignorado o fallido) y reintentar uno |
 | GET | `/api/admin/pass-history`, `/api/admin/pass-transactions`, `/api/admin/pass-earnings` | Histórico de pases, libro de movimientos del dinero de los pases (ventas, cobros y devoluciones con el saldo de cada club) y ventas por club |
@@ -1480,7 +1482,20 @@ ni el contenido, que lleva el token. Los textos están en `Application/Auth/Pass
 
 `Email:WebUrl` es la web a la que llevan los enlaces (en Docker la pone `compose.yaml` con `TT_PUBLIC_URL`) y
 `Email:FromName`, el nombre del remitente («Tercer Tiempo»). Si falta algo (la web, el servidor o el remitente), la API
-arranca igual, lo avisa en el log y no manda nada: `POST /api/auth/password/forgot` responde 503 `email.unavailable`.
+arranca igual, lo avisa en el log y no manda nada: `POST /api/auth/password/forgot` responde 503 `email.unavailable` y
+el alta sigue sin mandar el correo para verificar la cuenta (se pide después desde la cuenta).
+
+**Verificar la cuenta.** Darse de alta no verifica: al terminar el alta (club, cuerpo técnico o jugador) se manda al
+correo de la cuenta un enlace `{Email:WebUrl}/verificar-cuenta#token` y solo abrirlo la verifica, desde ese momento
+(`VerifiedAt` en `Clubs`, `Coaches` o `Players`; `EmailConfirmed` en Identity). Es el token de confirmación de correo
+de Identity con su propio proveedor (`VerificationLinkTokenProvider`, 7 días: `AccountVerificationPolicy.LinkLifetime`),
+con la `SecurityStamp` dentro como el de la contraseña (deja de valer si cambia la contraseña) y sin nada guardado en
+la base; abrirlo otra vez no cambia la fecha. Si no llegó o caducó, la cuenta pide otro (`POST /api/auth/verification`)
+y el administrador se lo puede reenviar a un club; como mucho uno cada 2 minutos y 5 al día por cuenta. La insignia de
+verificado sale con el nombre del club, del técnico o del jugador; en la ficha de un jugador del proveedor, si alguna
+de sus fichas está vinculada a una cuenta verificada. La migración `AccountVerification` deja verificadas desde su alta
+las cuentas inventadas de FakeDatos (`@datosfake.test`) y sin verificar las de verdad que hubiera, que lo piden desde
+su cuenta.
 
 **Contraseña olvidada.** El enlace lleva detrás de `#` (así el navegador no lo manda al servidor al abrir la página ni a
 otras webs en el `Referer`) el id de la cuenta y el token de Identity (`DataProtectorTokenProvider`, 1 hora:

@@ -28,7 +28,7 @@ public sealed record SearchItemDto(
     DateTimeOffset? Date,
     IReadOnlyList<string> Badges,
     double Score,
-    [property: Description("Clubes y equipos: desde cuándo está verificado el club en Tercer Tiempo (null si no lo está o no es un club ni un equipo).")]
+    [property: Description("Desde cuándo está verificada la cuenta: la del club (clubes y sus equipos), la del jugador o la del técnico; null si no lo está, no tiene cuenta o es otra cosa (liga, partido, árbitro, plantilla).")]
     DateTimeOffset? VerifiedAt = null);
 
 public sealed record SearchGroupDto(string Type, string Label, int Total, IReadOnlyList<SearchItemDto> Items);

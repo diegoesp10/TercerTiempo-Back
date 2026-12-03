@@ -340,6 +340,21 @@ Content-Type: application/json
   "confirmNewPassword": "{{password}}"
 }
 
+# --- Verificar la cuenta (el enlace del correo que llega al terminar el alta) ---
+@verifyToken = PEGA_AQUI_LO_QUE_VA_DETRAS_DE_LA_ALMOHADILLA_EN_EL_ENLACE_DE_VERIFICAR
+
+### Verificar la cuenta con el enlace (sin sesión): su tipo, su nombre y desde cuándo; 409 si ya no vale
+POST {{baseUrl}}/api/auth/verify
+Content-Type: application/json
+
+{
+  "token": "{{verifyToken}}"
+}
+
+### Mandarme otra vez el correo para verificar la cuenta (409 si ya está verificada o se acaba de mandar)
+POST {{baseUrl}}/api/auth/verification
+Authorization: Bearer {{token}}
+
 ### Mi cuenta (jugador con su plantilla / técnico con sus plantillas)
 GET {{baseUrl}}/api/auth/me
 Authorization: Bearer {{token}}
@@ -845,14 +860,9 @@ Authorization: Bearer {{adminToken}}
 GET {{baseUrl}}/api/admin/clubs
 Authorization: Bearer {{adminToken}}
 
-### Administrador: verificar un club (false le quita la verificación; si ya lo estaba, conserva la fecha)
-PUT {{baseUrl}}/api/admin/clubs/{{adminClubId}}/verification
+### Administrador: volver a mandar a un club sin verificar el correo para que lo acepte
+POST {{baseUrl}}/api/admin/clubs/{{adminClubId}}/verification-email
 Authorization: Bearer {{adminToken}}
-Content-Type: application/json
-
-{
-  "verified": true
-}
 
 # --- Cambio de horario de un partido (cuenta del club o técnico vigente de uno de los dos equipos, con licencia) ---
 @rescheduleId = PEGA_AQUI_EL_ACTIVE_ID_DE_GET_RESCHEDULE

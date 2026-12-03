@@ -39,7 +39,7 @@ internal sealed class AdminRepository(
     ICommandHandler<CreateClubInvitationCommand, ClubInvitationDto> createInvitation,
     ICommandHandler<RevokeClubInvitationCommand, ClubInvitationDto> revokeInvitation,
     IQueryHandler<TercerTiempo.Application.Clubs.Verification.ListAdminClubsQuery, IReadOnlyList<TercerTiempo.Application.Clubs.Verification.AdminClubDto>> listClubs,
-    ICommandHandler<TercerTiempo.Application.Clubs.Verification.SetClubVerificationCommand, TercerTiempo.Application.Clubs.Verification.AdminClubDto> setClubVerification) : IAdminRepository
+    ICommandHandler<TercerTiempo.Application.Clubs.Verification.SendClubVerificationEmailCommand, TercerTiempo.Application.Auth.Verification.VerificationEmailDto> sendClubVerificationEmail) : IAdminRepository
 {
     public Task<AdminAuthResponse> LoginAsync(AdminLoginCommand command, CancellationToken cancellationToken = default) =>
         login.Handle(command, cancellationToken);
@@ -158,8 +158,8 @@ internal sealed class AdminRepository(
     public Task<IReadOnlyList<TercerTiempo.Application.Clubs.Verification.AdminClubDto>> GetClubsAsync(CancellationToken cancellationToken = default) =>
         listClubs.Handle(new TercerTiempo.Application.Clubs.Verification.ListAdminClubsQuery(), cancellationToken);
 
-    public Task<TercerTiempo.Application.Clubs.Verification.AdminClubDto> SetClubVerificationAsync(Guid clubId, bool verified, CancellationToken cancellationToken = default) =>
-        setClubVerification.Handle(new TercerTiempo.Application.Clubs.Verification.SetClubVerificationCommand(clubId, verified), cancellationToken);
+    public Task<TercerTiempo.Application.Auth.Verification.VerificationEmailDto> SendClubVerificationEmailAsync(Guid clubId, CancellationToken cancellationToken = default) =>
+        sendClubVerificationEmail.Handle(new TercerTiempo.Application.Clubs.Verification.SendClubVerificationEmailCommand(clubId), cancellationToken);
 
     public async Task<TeamCrestImportDto> ImportTeamCrestAsync(Guid teamId, string url, CancellationToken cancellationToken = default)
     {

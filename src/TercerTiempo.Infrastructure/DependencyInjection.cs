@@ -252,7 +252,9 @@ public static class DependencyInjection
             .AddTokenProvider<AuthenticatorTokenProvider<ApplicationUser>>(TokenOptions.DefaultAuthenticatorProvider)
             // El del enlace para poner una contraseña nueva: firmado y cifrado con Data Protection, caduca a la hora y deja
             // de valer en cuanto cambia la contraseña (lleva la SecurityStamp).
-            .AddTokenProvider<DataProtectorTokenProvider<ApplicationUser>>(TokenOptions.DefaultProvider);
+            .AddTokenProvider<DataProtectorTokenProvider<ApplicationUser>>(TokenOptions.DefaultProvider)
+            // El del enlace para verificar la cuenta: igual, pero dura 7 días.
+            .AddTokenProvider<VerificationLinkTokenProvider>(VerificationLinkTokenProvider.ProviderName);
 
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordPolicy.ResetLinkLifetime);
         services.Configure<PasswordHasherOptions>(IdentitySetup.ConfigureHasher);

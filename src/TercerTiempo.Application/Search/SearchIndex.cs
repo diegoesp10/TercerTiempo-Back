@@ -183,6 +183,7 @@ internal sealed class SearchIndex
                 Subtitle = shown.Count == 0 ? "Cuerpo técnico" : current.Count > 0 ? roles : $"Antes: {roles}",
                 Link = $"/tecnicos/{c.Id}", ImageUrl = c.PhotoUrl, ImageKind = "photo", SecondaryImageUrl = mainTeam?.CrestUrl,
                 Prior = current.Count > 0 ? 0.5 : 0.3,
+                VerifiedAt = c.VerifiedAt,
                 Fields = [
                     SearchText.Tokens(c.Name),
                     SearchText.Tokens(string.Join(' ', stints.Select(t => teams[t.TeamId].Name).Distinct())),
@@ -195,7 +196,7 @@ internal sealed class SearchIndex
         foreach (var p in corpus.Players)
         {
             if (!teams.TryGetValue(p.TeamId, out var team)) continue;
-            docs.Add(PlayerDoc(p.EntryId, p.FullName, p.Position, null, p.PhotoUrl, team, $"/equipos/{team.Id}/jugadores/{p.EntryId}", null, p.EntryId));
+            docs.Add(PlayerDoc(p.EntryId, p.FullName, p.Position, null, p.PhotoUrl, team, $"/equipos/{team.Id}/jugadores/{p.EntryId}", null, p.EntryId, p.VerifiedAt));
         }
 
         var rosterInSquads = new Dictionary<Guid, (Guid, Guid, Guid)>();
@@ -220,7 +221,7 @@ internal sealed class SearchIndex
                     continue;
                 }
                 docs.Add(PlayerDoc(player.Id, player.FullName, player.Position, player.ShirtNumber, player.PhotoUrl, team,
-                    $"/plantillas/{s.Id}/jugadores/{player.Id}", s.Id, null));
+                    $"/plantillas/{s.Id}/jugadores/{player.Id}", s.Id, null, player.VerifiedAt));
             }
         }
 
@@ -251,8 +252,11 @@ internal sealed class SearchIndex
         return new SearchIndex(docs, rosterInSquads, now);
     }
 
-    private static SearchDoc PlayerDoc(Guid id, string name, Position? position, int? shirt, string? photo, CorpusTeam team, string link, Guid? squadId, Guid? rosterEntryId) => new()
+    private static SearchDoc PlayerDoc(
+        Guid id, string name, Position? position, int? shirt, string? photo, CorpusTeam team, string link, Guid? squadId, Guid? rosterEntryId,
+        DateTimeOffset? verifiedAt) => new()
     {
+        VerifiedAt = verifiedAt,
         Type = SearchTypes.Player, Id = id, Title = name, NormalizedTitle = SearchText.Normalize(name),
         Subtitle = Join(team.Name, PositionLabel(position), shirt is { } n ? $"Dorsal {n}" : null),
         Link = link, ImageUrl = photo, ImageKind = "photo", SecondaryImageUrl = team.CrestUrl,

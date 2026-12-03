@@ -30,13 +30,15 @@ public sealed record TeamStaffMemberDto(
     [property: Description("true si ya tiene perfil en la app (su club lo ha nombrado y ha canjeado el código); false si de momento solo figura en las actas.")]
     bool HasProfile = false,
     [property: Description("Sus tarjetas de la temporada en las actas oficiales cerradas y cómo llega al próximo partido (apercibido o sancionado); null si solo está nombrado en la app.")]
-    TercerTiempo.Application.Squads.Suspensions.StaffDisciplineDto? Discipline = null);
+    TercerTiempo.Application.Squads.Suspensions.StaffDisciplineDto? Discipline = null,
+    [property: Description("Desde cuándo está verificada su cuenta (aceptó el correo del alta); null si no tiene perfil o aún no la ha verificado.")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record SheetStaffEntry(Guid SheetId, DateTimeOffset KickoffAt, OfficialStaffRole Role, string RoleLabel, string FullName);
 
 // Un nombramiento del club ya canjeado; Names con los nombres por los que se le puede reconocer en un acta (el del perfil y
 // el que escribió el club), ya normalizados.
-public sealed record AppStaffEntry(Guid CoachId, string Name, IReadOnlyList<string> Names, StaffRole Role, bool Active);
+public sealed record AppStaffEntry(Guid CoachId, string Name, IReadOnlyList<string> Names, StaffRole Role, bool Active, DateTimeOffset? VerifiedAt = null);
 
 // El cuerpo técnico que se ve en la ficha de un equipo: el de las actas oficiales de la temporada, que es público. Quien
 // tiene nombramiento en la app sale con el nombre de su perfil (las actas no llevan tildes) y, si sigue vigente, entre los
@@ -98,14 +100,15 @@ public static class TeamStaffSummary
                 last >= recentFrom || app?.Active == true,
                 includeProfiles ? app?.CoachId : null,
                 app is not null,
-                discipline?.ForSheetName(personRows[0].FullName)?.ToDto()));
+                discipline?.ForSheetName(personRows[0].FullName)?.ToDto(),
+                app?.VerifiedAt));
         }
 
         if (includeAppOnly)
         {
             members.AddRange(byCoach
                 .Where(a => a.Active && !matched.Contains(a.CoachId))
-                .Select(a => new TeamStaffMemberDto(a.Name, null, null, a.Role, 0, null, true, includeProfiles ? a.CoachId : null, HasProfile: true)));
+                .Select(a => new TeamStaffMemberDto(a.Name, null, null, a.Role, 0, null, true, includeProfiles ? a.CoachId : null, HasProfile: true, VerifiedAt: a.VerifiedAt)));
         }
 
         return new TeamStaffDto(

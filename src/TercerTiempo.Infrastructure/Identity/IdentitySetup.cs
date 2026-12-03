@@ -29,6 +29,8 @@ internal static class IdentitySetup
         options.Lockout.MaxFailedAccessAttempts = PasswordPolicy.MaxFailedAttempts;
         options.Lockout.DefaultLockoutTimeSpan = PasswordPolicy.LockoutDuration;
         options.Lockout.AllowedForNewUsers = true;
+
+        options.Tokens.EmailConfirmationTokenProvider = VerificationLinkTokenProvider.ProviderName;
     }
 
     // PBKDF2-HMAC-SHA512 con las iteraciones que recomienda OWASP; los hashes anteriores se rehacen al entrar.

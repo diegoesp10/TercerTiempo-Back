@@ -1,3 +1,4 @@
+using TercerTiempo.Application.Auth.Verification;
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Admin;
 using TercerTiempo.Application.Clubs.Invitations;
@@ -217,13 +218,16 @@ internal static class AdminEndpoints
         group.MapGet("/clubs", (IAdminRepository admin, CancellationToken ct) => admin.GetClubsAsync(ct))
             .WithName("GetAdminClubs")
             .WithSummary("Clubes con cuenta y su verificación")
-            .WithDescription("Todos los clubes dados de alta, por nombre, con sus equipos, la fecha de alta y desde cuándo están verificados (verifiedAt; null si no lo están). Un club que entra con la invitación hecha para él queda verificado al darse de alta. Solo administradores.");
+            .WithDescription("Todos los clubes dados de alta, por nombre, con sus equipos, la fecha de alta y desde cuándo están verificados (verifiedAt; null si no lo están). Un club se verifica aceptando el correo que le llega al darse de alta. Solo administradores.");
 
-        group.MapPut("/clubs/{id:guid}/verification", (Guid id, ClubVerificationRequest request, IAdminRepository admin, CancellationToken ct) => admin.SetClubVerificationAsync(id, request.Verified, ct))
-            .WithName("SetClubVerification")
-            .WithSummary("Verificar un club o quitarle la verificación")
-            .WithDescription("verified: true lo verifica desde ahora (si ya lo estaba, conserva su fecha); false le quita la insignia de verificado que sale junto a su nombre en el buscador, en Equipos y en la ficha de sus equipos. Solo administradores.")
-            .ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapPost("/clubs/{id:guid}/verification-email", (Guid id, IAdminRepository admin, CancellationToken ct) => admin.SendClubVerificationEmailAsync(id, ct))
+            .WithName("SendClubVerificationEmail")
+            .WithSummary("Volver a mandar a un club el correo para verificar su cuenta")
+            .WithDescription("Para el club que no lo recibió o al que le caducó (el enlace vale 7 días): le llega al correo de su cuenta. Como mucho uno cada 2 minutos y 5 al día por cuenta, también los que pide el propio club (409). 409 si ya está verificado; 503 si el envío de correo no está configurado. Solo administradores.")
+            .Produces<VerificationEmailDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         group.MapPost("/teams/{teamId:guid}/crest", (Guid teamId, ImportCrestRequest request, IAdminRepository admin, CancellationToken ct) => admin.ImportTeamCrestAsync(teamId, request.Url, ct))
             .WithName("ImportTeamCrest")
@@ -241,4 +245,3 @@ internal sealed record SimulateLicenseEventRequest(TercerTiempo.Application.Lice
 
 internal sealed record SimulateLicenseEventResponse(string Summary);
 
-internal sealed record ClubVerificationRequest(bool Verified);

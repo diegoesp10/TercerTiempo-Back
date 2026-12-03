@@ -2,6 +2,7 @@ using System.ComponentModel;
 using FluentValidation;
 using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
+using TercerTiempo.Application.Auth.Verification;
 using FluentValidation.Results;
 using TercerTiempo.Application.Clubs;
 using TercerTiempo.Application.Clubs.Catalog;
@@ -76,7 +77,8 @@ internal sealed class RegisterHandler(
     IOptions<RegistrationOptions> registration,
     IUnitOfWork unitOfWork,
     ITokenService tokens,
-    IAuthSessions sessions) : ICommandHandler<RegisterCommand, AuthResponse>
+    IAuthSessions sessions,
+    AccountVerificationSender verification) : ICommandHandler<RegisterCommand, AuthResponse>
 {
     public async Task<AuthResponse> Handle(RegisterCommand command, CancellationToken cancellationToken)
     {
@@ -149,8 +151,6 @@ internal sealed class RegisterHandler(
 
                 default:
                     var club = Club.Register(userId, clubEntry!.Name, now);
-                    // La invitación la hizo el administrador para este club y solo vale para él: queda verificado.
-                    if (clubInvitation?.TeamId is not null) club.Verify(now);
                     foreach (var team in clubEntry.Teams)
                     {
                         if (await stores.Clubs.GetByTeamAsync(team.Team.Id, cancellationToken) is null)
@@ -170,6 +170,10 @@ internal sealed class RegisterHandler(
             await identity.DiscardUnconfirmedUserAsync(userId);
             throw;
         }
+
+        // Darse de alta no verifica la cuenta: le llega al correo el enlace para hacerlo. Sin envío configurado no sale, y
+        // lo puede pedir después desde su cuenta.
+        await verification.SendAsync(userId, cancellationToken);
 
         var stamp = await identity.GetSessionStampAsync(userId, cancellationToken);
         var session = await sessions.OpenAsync(userId, true, cancellationToken);

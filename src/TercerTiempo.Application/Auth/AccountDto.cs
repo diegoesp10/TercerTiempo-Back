@@ -20,7 +20,9 @@ public sealed record AccountDto(
     CoachDto? Coach,
     ClubDto? Club,
     [property: System.ComponentModel.Description("Jugador sin plantilla o entrenador sin ninguna plantilla vigente: trabaja por su cuenta, sin club (seguimiento y, el entrenador, biblioteca, planificación y previas), con la licencia individual.")]
-    bool Independent = false);
+    bool Independent = false,
+    [property: System.ComponentModel.Description("Desde cuándo está verificada la cuenta (aceptó el correo que le llega al darse de alta); null si aún no lo está.")]
+    DateTimeOffset? VerifiedAt = null);
 
 internal sealed record AccountStores(
     IPlayerStore Players,
@@ -57,18 +59,18 @@ internal static class AccountResolver
         if (await stores.Players.GetByUserIdAsync(userId, cancellationToken) is { } player)
         {
             var dto = await PlayerMapper.ToDtoAsync(player, stores.Squads, stores.Teams, stores.Competitions, cancellationToken);
-            return new AccountDto(AccountType.Player, dto, null, null, Independent: dto.Squad is null);
+            return new AccountDto(AccountType.Player, dto, null, null, Independent: dto.Squad is null, player.VerifiedAt);
         }
 
         if (await stores.Coaches.GetByUserIdAsync(userId, cancellationToken) is { } coach)
         {
             var dto = await CoachMapper.ToDtoAsync(coach, stores, cancellationToken);
-            return new AccountDto(AccountType.Coach, null, dto, null, Independent: dto.Squads.Count == 0);
+            return new AccountDto(AccountType.Coach, null, dto, null, Independent: dto.Squads.Count == 0, coach.VerifiedAt);
         }
 
         var club = await stores.Clubs.GetByUserIdAsync(userId, cancellationToken)
             ?? throw new NotFoundException(ErrorCode.AccountNotFound, userId);
 
-        return new AccountDto(AccountType.Club, null, null, await ClubMapper.ToDtoAsync(club, stores, cancellationToken));
+        return new AccountDto(AccountType.Club, null, null, await ClubMapper.ToDtoAsync(club, stores, cancellationToken), VerifiedAt: club.VerifiedAt);
     }
 }

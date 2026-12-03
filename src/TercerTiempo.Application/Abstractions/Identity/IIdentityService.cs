@@ -8,6 +8,10 @@ public sealed record PasswordState(DateTimeOffset? ChangedAt, DateTimeOffset? Ne
 // valer en cuanto cambia la contraseña.
 public sealed record PasswordResetTicket(Guid UserId, string Email, string Token);
 
+// El enlace del correo para verificar la cuenta, hecho como el de la contraseña nueva (la cuenta y el token de Identity),
+// que dura AccountVerificationPolicy.LinkLifetime y deja de valer si cambia la contraseña.
+public sealed record VerificationLinkTicket(Guid UserId, string Email, string Token);
+
 // La cuenta a la que se acaba de poner la contraseña nueva.
 public sealed record PasswordResetDone(Guid UserId, string Email);
 
@@ -52,4 +56,11 @@ public interface IIdentityService
     // día (el enlace ya prueba que el correo es suyo), pero cuenta como cambio. ConflictException (auth.reset_link_invalid)
     // si el enlace ya no vale.
     Task<PasswordResetDone> ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);
+
+    // null si la cuenta no puede verificarse: no existe, el alta no terminó, no tiene email o es la del administrador.
+    Task<VerificationLinkTicket?> CreateVerificationLinkAsync(Guid userId, CancellationToken cancellationToken);
+
+    // La cuenta del enlace si aún vale, con el email marcado como confirmado sin guardarlo (se guarda con la verificación de
+    // su perfil, en el mismo SaveChanges); null si el enlace no vale. Se puede abrir más de una vez mientras no caduque.
+    Task<Guid?> ConfirmVerificationLinkAsync(string token, CancellationToken cancellationToken);
 }

@@ -32,6 +32,7 @@ internal sealed class GetTeamHandler(
     IClubStore clubs,
     ICoachAppointmentStore appointments,
     ICoachStore coaches,
+    TercerTiempo.Domain.Players.IPlayerStore players,
     Seasons.ISeasonContext seasons,
     Squads.Suspensions.StaffDisciplineReader staffDiscipline,
     PublicDataCache cache,
@@ -67,9 +68,26 @@ internal sealed class GetTeamHandler(
                 await SquadAccess.CanViewAsync(squad, currentUser, clock, clubs, cancellationToken),
                 await SquadAccess.IsInsiderAsync(squad, currentUser, clock, clubs, cancellationToken));
 
-        // La verificación del club no va en lo guardado: el administrador la puede dar o quitar en cualquier momento.
+        // Las verificaciones (del club y de los jugadores con cuenta) no van en lo guardado: se aceptan en cualquier momento.
+        if (squad is not null) roster = await WithVerifiedPlayersAsync(roster, squad, cancellationToken);
         var club = await clubs.GetByTeamAsync(team.Id, cancellationToken);
         return shared with { Roster = roster, Squad = squadDto, ClubVerifiedAt = club?.VerifiedAt };
+    }
+
+    private async Task<IReadOnlyList<RosterEntryDto>> WithVerifiedPlayersAsync(
+        IReadOnlyList<RosterEntryDto> roster, Squad squad, CancellationToken cancellationToken)
+    {
+        var linked = squad.Players.Where(p => p.RosterEntryId is not null && p.PlayerId is not null).ToList();
+        if (linked.Count == 0) return roster;
+
+        var verified = (await players.GetByIdsAsync(linked.Select(p => p.PlayerId!.Value).Distinct(), cancellationToken))
+            .Where(p => p.VerifiedAt is not null)
+            .ToDictionary(p => p.Id, p => p.VerifiedAt!.Value);
+        var byEntry = linked
+            .Where(p => verified.ContainsKey(p.PlayerId!.Value))
+            .GroupBy(p => p.RosterEntryId!.Value)
+            .ToDictionary(g => g.Key, g => verified[g.First().PlayerId!.Value]);
+        return byEntry.Count == 0 ? roster : roster.Select(r => byEntry.TryGetValue(r.Id, out var at) ? r with { VerifiedAt = at } : r).ToList();
     }
 
     private async Task<TeamDetailDto> PublicAsync(Team team, Competition competition, Season season, bool signedIn, CancellationToken cancellationToken)
@@ -119,7 +137,7 @@ internal sealed class GetTeamHandler(
             return new AppStaffEntry(
                 a.CoachId!.Value, coach?.DisplayName ?? a.CoachName,
                 new[] { coach?.NormalizedName, a.NormalizedCoachName }.OfType<string>().Distinct().ToList(),
-                a.Role, a.IsActiveOn(today));
+                a.Role, a.IsActiveOn(today), coach?.VerifiedAt);
         }).ToList();
 
         var discipline = rows.Count == 0 ? null : await staffDiscipline.LoadAsync(teamId, seasonId, season, staffSheets, cancellationToken);

@@ -44,6 +44,6 @@ public interface IAdminRepository
 
     Task<IReadOnlyList<TercerTiempo.Application.Clubs.Verification.AdminClubDto>> GetClubsAsync(CancellationToken cancellationToken = default);
 
-    Task<TercerTiempo.Application.Clubs.Verification.AdminClubDto> SetClubVerificationAsync(Guid clubId, bool verified, CancellationToken cancellationToken = default);
+    Task<TercerTiempo.Application.Auth.Verification.VerificationEmailDto> SendClubVerificationEmailAsync(Guid clubId, CancellationToken cancellationToken = default);
     Task<TeamCrestImportDto> ImportTeamCrestAsync(Guid teamId, string url, CancellationToken cancellationToken = default);
 }

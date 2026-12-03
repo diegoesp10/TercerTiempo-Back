@@ -12,8 +12,8 @@ public sealed class Club : AggregateRoot
     public string NormalizedName { get; private set; } = string.Empty;
     public DateTimeOffset RegisteredAt { get; private set; }
 
-    // Tercer Tiempo ha comprobado que la cuenta es del club: al darse de alta con la invitación que el administrador hizo
-    // para ese club o cuando el administrador lo verifica a mano. Sale con una insignia junto a su nombre.
+    // La cuenta está verificada: el club ha aceptado el correo que le llega al darse de alta (o el que pide después desde su
+    // cuenta). Sale con una insignia junto a su nombre y al de sus equipos.
     public DateTimeOffset? VerifiedAt { get; private set; }
     public bool IsVerified => VerifiedAt is not null;
 
@@ -46,10 +46,8 @@ public sealed class Club : AggregateRoot
         NormalizedName = NameNormalizer.Normalize(trimmed);
     }
 
-    // Volver a verificarlo no cambia la fecha: la insignia dice desde cuándo.
+    // Volver a aceptar el correo no cambia la fecha: la insignia dice desde cuándo.
     public void Verify(DateTimeOffset now) => VerifiedAt ??= now;
-
-    public void RevokeVerification() => VerifiedAt = null;
 
     public void SetPassPrices(int sheetPriceCents, int videoPriceCents)
     {

@@ -2,6 +2,7 @@ using TercerTiempo.Application.Auth;
 using TercerTiempo.Application.Auth.ChangePassword;
 using TercerTiempo.Application.Auth.Login;
 using TercerTiempo.Application.Auth.PasswordReset;
+using TercerTiempo.Application.Auth.Verification;
 using TercerTiempo.Application.Auth.Register;
 using TercerTiempo.Application.Clubs.Invitations;
 using TercerTiempo.Application.Squads;
@@ -23,4 +24,6 @@ public interface IAuthRepository
     Task RequestPasswordResetAsync(RequestPasswordResetCommand command, CancellationToken cancellationToken = default);
     Task<PasswordResetLinkDto> VerifyPasswordResetAsync(VerifyPasswordResetQuery query, CancellationToken cancellationToken = default);
     Task ResetPasswordAsync(ResetPasswordCommand command, CancellationToken cancellationToken = default);
+    Task<VerificationEmailDto> ResendVerificationAsync(CancellationToken cancellationToken = default);
+    Task<AccountVerifiedDto> VerifyAccountAsync(VerifyAccountCommand command, CancellationToken cancellationToken = default);
 }

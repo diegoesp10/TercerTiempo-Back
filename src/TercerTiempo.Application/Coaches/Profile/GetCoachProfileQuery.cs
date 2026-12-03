@@ -27,7 +27,9 @@ public sealed record CoachProfileDto(
     [property: Description("Historial: equipos con los que está o ha estado (entrenador, ayudante, fisio, delegado...) por los nombramientos de sus clubes, los vigentes primero y luego del más reciente al más antiguo.")]
     IReadOnlyList<CoachTeamDto> Teams,
     [property: Description("Balance de todos sus equipos mientras estuvo con ellos (cada partido una vez aunque tuviera dos funciones en el mismo equipo).")]
-    CoachSummaryDto? Summary = null);
+    CoachSummaryDto? Summary = null,
+    [property: Description("Desde cuándo está verificada su cuenta (aceptó el correo del alta); null si aún no lo está.")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record CoachSummaryDto(
     int Played,
@@ -161,7 +163,8 @@ internal sealed class GetCoachProfileHandler(
             coach.PhotoLink(),
             currentUser.CoachId == coach.Id,
             teams.OrderByDescending(t => t.Current).ThenByDescending(t => t.LeftOn ?? t.ValidUntil).ThenByDescending(t => t.ValidFrom).ToList(),
-            Summary(counted.Values, ranked.Values));
+            Summary(counted.Values, ranked.Values),
+            coach.VerifiedAt);
     }
 
     private static CoachTeamRecordDto Record(Guid teamId, IReadOnlyCollection<Match> played) => new(

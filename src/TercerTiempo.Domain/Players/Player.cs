@@ -13,6 +13,11 @@ public sealed class Player : AggregateRoot
     public DateTimeOffset RegisteredAt { get; private set; }
     public string? PhotoKey { get; private set; }
 
+    // La cuenta está verificada: el jugador ha aceptado el correo que le llega al darse de alta (o el que pide después desde
+    // su cuenta). Sale con una insignia junto a su nombre.
+    public DateTimeOffset? VerifiedAt { get; private set; }
+    public bool IsVerified => VerifiedAt is not null;
+
     // El jugador deja ver a cualquier cuenta con sesión su perfil completo (actas de Tercer Tiempo de su plantilla, nota,
     // asistencias...); sin esto, fuera de su club solo se ve la ficha básica con las actas oficiales.
     public bool PublicProfile { get; private set; }
@@ -50,6 +55,9 @@ public sealed class Player : AggregateRoot
     public void ClearPhoto() => PhotoKey = null;
 
     public void SetPublicProfile(bool isPublic) => PublicProfile = isPublic;
+
+    // Volver a aceptar el correo no cambia la fecha: la insignia dice desde cuándo.
+    public void Verify(DateTimeOffset now) => VerifiedAt ??= now;
 
     public void UpdateProfile(string displayName, Position position, DateOnly? birthDate)
     {
