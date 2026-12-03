@@ -8,9 +8,11 @@ internal static class ApiDocs
     public static readonly OpenApiDocumentInfo Info = new(
         "Tercer Tiempo API",
         """
-        API de **Tercer Tiempo** (versión entrenador): el club nombra a su cuerpo técnico cada temporada, el cuerpo
-        técnico registra el acta de cada partido jugador a jugador, la plataforma la convierte en estadísticas y la
-        compara con el acta oficial de la federación (asturfutbol.es). Lo interno de cada plantilla (actas internas,
+        API de **Tercer Tiempo**, la gestión de un club de fútbol del vestuario a la taquilla: el club nombra a su cuerpo
+        técnico cada temporada y lleva su licencia, la taquilla de sus partidos en casa, los pases y la nota a los árbitros;
+        el cuerpo técnico lleva la plantilla (fichas, lesiones, entrenamientos y convocatorias) y registra el acta de cada
+        partido jugador a jugador, y la plataforma la convierte en estadísticas y la compara con el acta oficial de la
+        federación (asturfutbol.es). Lo interno de cada plantilla (actas internas,
         estadísticas y vídeos) es **privado**: si se hace pública, cualquiera puede solicitar al club el acceso a un partido
         y solo lo ve quien canjee el pase de ese partido que le dé el club (gratis o con precio).
 

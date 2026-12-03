@@ -1,20 +1,31 @@
 # Tercer Tiempo · Backend
 
-API de **Tercer Tiempo**, plataforma de seguimiento del rendimiento de cada jugador, partido a partido. Cada **club** da de alta a los
-técnicos de sus equipos temporada a temporada mediante **nombramientos** con un código de acceso. El **cuerpo técnico**
-nombrado gestiona la plantilla de su equipo (fichas importadas de futbolasturiano.es o añadidas a mano) y, tras cada
-partido, registra el **acta interna**: minutos, goles, asistencias, tiros, tarjetas... de cada jugador; la **nota** no
-la pone nadie: se calcula con esos datos. Esa acta se **compara con el acta oficial** que publica la federación
-(asturfutbol.es) y, si el equipo graba el partido, el cuerpo técnico puede **subir el vídeo** (lo atiende el
-**servicio de vídeo**, un segundo proceso que lo sirve y lo comprime sin bajar de 1080p; el analizador **Ojeador**
-propone con él el acta interna), que su plantilla ve gratis y quien tenga un pase del partido. El club consulta todo
-lo de sus plantillas, pero no lo escribe: lleva el club (nombramientos, licencia, pases y su saldo, taquilla) y ve la
-agenda de todos sus equipos junta. Cada
-**jugador** se da de alta con el código personal de su ficha y ve cuánto aporta: a nivel individual, a su equipo y
-frente al resto de la liga. Jugadores y entrenadores también pueden darse de alta **sin club**, con una licencia
-individual para sus herramientas propias (seguimiento de equipos y jugadores y, el entrenador, su biblioteca, su
-planificación y la previa de cualquier partido). Lo interno de cada plantilla es **privado**: de fuera solo se ve con
-un pase del partido.
+API de **Tercer Tiempo**, la plataforma con la que un club de fútbol de categoría absoluta (amateur, regional y
+nacional) se gestiona entero, del vestuario a la taquilla: sus técnicos y sus plantillas, los entrenamientos y las
+convocatorias, el acta de cada partido con su vídeo y la nota de cada jugador, la taquilla, los pases entre clubes y la
+nota a los árbitros. Lo público de cada liga (calendario, clasificación, actas oficiales, previsor de resultados y notas
+de los árbitros) se consulta sin cuenta.
+
+- **Club**: vincula sus equipos y da de alta a sus técnicos temporada a temporada mediante **nombramientos** con un
+  código de acceso. Lleva su licencia y su espacio de vídeo, la **taquilla** de sus partidos en casa (también en directo
+  desde la puerta), los **pases** (los da, los vende y cobra su saldo) y la nota al equipo arbitral de sus partidos.
+  Consulta todo lo de sus plantillas, pero no lo escribe, y ve la agenda de todos sus equipos junta.
+- **Cuerpo técnico** nombrado: gestiona la plantilla de su equipo (fichas importadas de futbolasturiano.es o añadidas a
+  mano, lesiones, entrenamientos, convocatorias) y, tras cada partido, registra el **acta interna**: minutos, goles,
+  asistencias, tiros, tarjetas... de cada jugador; la **nota** no la pone nadie: se calcula con esos datos. Esa acta se
+  **compara con el acta oficial** que publica la federación (asturfutbol.es) y, si el equipo graba el partido, el cuerpo
+  técnico puede **subir el vídeo** (lo atiende el **servicio de vídeo**, un segundo proceso que lo sirve y lo comprime
+  sin bajar de 1080p; el analizador **Ojeador** propone con él el acta interna), que su plantilla ve gratis y quien
+  tenga un pase del partido.
+- **Jugador**: se da de alta con el código personal de su ficha y ve cuánto aporta: a nivel individual, a su equipo y
+  frente al resto de la liga; tiene la agenda de su equipo y firma sus convocatorias.
+- **Sin club**: jugadores y entrenadores también pueden darse de alta con una licencia individual para sus herramientas
+  propias (seguimiento de equipos y jugadores y, el entrenador, su biblioteca, su planificación y la previa de cualquier
+  partido).
+
+Lo interno de cada plantilla es **privado**: de fuera solo se ve con un **pase** del partido, que el club o su cuerpo
+técnico manda directamente a una cuenta (otro club, un técnico o un jugador) o da a quien se lo pide desde la app, si la
+plantilla lo permite.
 
 El frontend vive en su propio repositorio: [TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front).
 
