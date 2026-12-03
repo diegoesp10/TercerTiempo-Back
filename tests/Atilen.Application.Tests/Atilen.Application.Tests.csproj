@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="10.1.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.*" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Atilen.Application\Atilen.Application.csproj" />
+    <ProjectReference Include="..\..\src\Atilen.Infrastructure\Atilen.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Atilen.Hosting\Atilen.Hosting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Páginas reales de asturfutbol.es (octubre de 2026) recortadas para probar los parsers. -->
+    <EmbeddedResource Include="Fixtures\*" />
+  </ItemGroup>
+
+</Project>

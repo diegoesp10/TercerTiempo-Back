@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <!-- Trabajador de análisis: corre en el equipo con la GPU (el de Diego o, más adelante, una GPU en la nube) y habla solo
+       con la app por HTTPS (/media/analyzer, con su propia clave). Pide un vídeo de la cola, lo baja, lanza el Ojeador
+       (Atilen.Analisis) y devuelve el resultado; nunca toca la base ni el disco del servidor. Lo arranca
+       Start-Analyzer.ps1. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Atilen.Infrastructure\Atilen.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.*" />
+  </ItemGroup>
+
+  <!-- La configuración va junto al ejecutable: se lee de ahí aunque se lance desde otra carpeta. -->
+  <ItemGroup>
+    <None Update="appsettings*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="appsettings*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

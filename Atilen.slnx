@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Atilen.AnalysisWorker/Atilen.AnalysisWorker.csproj" />
+    <Project Path="src/Atilen.Api/Atilen.Api.csproj" />
+    <Project Path="src/Atilen.Application/Atilen.Application.csproj" />
+    <Project Path="src/Atilen.Domain/Atilen.Domain.csproj" />
+    <Project Path="src/Atilen.Hosting/Atilen.Hosting.csproj" />
+    <Project Path="src/Atilen.Infrastructure/Atilen.Infrastructure.csproj" />
+    <Project Path="src/Atilen.Repository/Atilen.Repository.csproj" />
+    <Project Path="src/Atilen.Videos/Atilen.Videos.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Atilen.Application.Tests/Atilen.Application.Tests.csproj" />
+    <Project Path="tests/Atilen.Domain.Tests/Atilen.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -2,8 +2,8 @@
 # encima (jugadores, balón, campo) y cómo van saliendo las estadísticas, instante a instante. Es un programa aparte de la
 # app: solo lee las carpetas de los análisis y no cambia nada. Busca los que deja el analizador de la app
 # (Start-Analyzer.ps1): en el volumen de Docker del entorno si la app corre en este equipo, en la carpeta propia del
-# trabajador (%LOCALAPPDATA%\TercerTiempo\analizador\<entorno>\analisis) si baja los vídeos por la API, y los de prueba de
-# src\TercerTiempo.Analisis\salidas.
+# trabajador (%LOCALAPPDATA%\Atilen\analizador\<entorno>\analisis) si baja los vídeos por la API, y los de prueba de
+# src\Atilen.Analisis\salidas.
 #   -Environment FakeDatos   (por defecto), Development, Pilot o Production: de qué entorno se leen los análisis.
 #   -Folder <carpeta>        otra carpeta con análisis, o la de uno en concreto (se pueden dar varias).
 #   -Port <n>                puerto fijo (por defecto, uno libre).
@@ -44,7 +44,7 @@ function Get-DataVolume([string]$Path) {
 }
 
 try {
-    $analyzer = Join-Path $PSScriptRoot 'src\TercerTiempo.Analisis'
+    $analyzer = Join-Path $PSScriptRoot 'src\Atilen.Analisis'
     $uv = Find-Uv
     if (-not $uv) { throw 'No se encuentra uv: instálalo con «python -m pip install --user uv» (o «winget install astral-sh.uv») y vuelve a lanzar el script.' }
 
@@ -59,7 +59,7 @@ try {
         if (Test-Path -LiteralPath $dockerAnalyses) { $folders.Add($dockerAnalyses) }
     }
     # Ahora el trabajador siempre baja los vídeos de R2 por la app y deja la salida en su carpeta.
-    $workerAnalyses = Join-Path $env:LOCALAPPDATA "TercerTiempo\analizador\$Environment\analisis"
+    $workerAnalyses = Join-Path $env:LOCALAPPDATA "Atilen\analizador\$Environment\analisis"
     if (Test-Path -LiteralPath $workerAnalyses) { $folders.Add($workerAnalyses) }
     if ($folders.Count -eq 0) {
         $where = if ($dockerAnalyses) { "ni en Docker ($dockerAnalyses) ni en $workerAnalyses" } else { "en $workerAnalyses" }

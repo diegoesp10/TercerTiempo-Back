@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 try {
-    $folder = Join-Path $env:LOCALAPPDATA 'TercerTiempo'
+    $folder = Join-Path $env:LOCALAPPDATA 'Atilen'
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     $keyFile = Join-Path $folder "analizador-$($Environment.ToLowerInvariant()).clave"
     if ((Test-Path -LiteralPath $keyFile) -and -not $Force) {

@@ -7,7 +7,7 @@ ejemplo, sale mucho mejor del vídeo que a ojo.
 
 > Es la evaluación de entonces y se deja como estaba, con alguna nota de lo que se decidió después. El analizador que
 > salió de ella (el Ojeador: qué propone, cómo se instala, cómo lo lanza la app y sus versiones) está en el
-> [README del analizador](../src/TercerTiempo.Analisis/README.md).
+> [README del analizador](../src/Atilen.Analisis/README.md).
 
 ## 1. Veredicto corto
 
@@ -25,16 +25,16 @@ ejemplo, sale mucho mejor del vídeo que a ojo.
   dudosos sobre unos pocos fotogramas, en leer dorsales en recortes, en redactar el resumen y en volcar el análisis al
   acta. Pasar los 10 000 fotogramas de un partido por un modelo multimodal es caro, lento y, lo peor, no da seguimiento
   (no sabe que el jugador del fotograma 100 es el del 101), así que no puede calcular posesión.
-- **Recomendación**: un servicio nuevo, `TercerTiempo.Analisis`, en Python con GPU, que se encadena detrás de la
-  compresión de `TercerTiempo.Videos` y produce un **acta propuesta** que el cuerpo técnico revisa y confirma (igual
+- **Recomendación**: un servicio nuevo, `Atilen.Analisis`, en Python con GPU, que se encadena detrás de la
+  compresión de `Atilen.Videos` y produce un **acta propuesta** que el cuerpo técnico revisa y confirma (igual
   que hoy el jugador «sugiere» y el técnico aprueba). Nunca se escribe el acta sola: el técnico asigna una vez cada
   «jugador detectado» a una ficha y corrige lo que haga falta. Empezar por una prueba de concepto con un partido real
   del Vallobín para medir qué precisión da con la cámara que tienen.
 
-## 2. Lo que había en Tercer Tiempo (05-11-2026)
+## 2. Lo que había en Atilen (05-11-2026)
 
 - **Vídeo**: subida por trozos hasta 20 GB (`MatchVideo`), compresión con ffmpeg sin bajar de 1080p en el servicio
-  aparte `TercerTiempo.Videos` (`VideoProcessingWorker` coge de la cola y comprime de uno en uno). Ahí está el punto de
+  aparte `Atilen.Videos` (`VideoProcessingWorker` coge de la cola y comprime de uno en uno). Ahí está el punto de
   enganche natural: cuando acaba la compresión, el vídeo entra en la cola de análisis.
 - **Acta interna**: por jugador (`MatchSheetEntryInput`: jugó, titular, minutos, goles, asistencias, tiros, tiros a
   puerta, pases clave, entradas, intercepciones, paradas, tarjetas, faltas, pérdidas, recuperaciones, dorsal del
@@ -165,7 +165,7 @@ del campo con RF-DETR Keypoint y el seguidor el BoT-SORT/ByteTrack de `trackers`
 sin TensorRT**, todo con PyTorch: TensorRT es gratis, pero su licencia no deja ofrecerlo como servicio por internet sin
 permiso de NVIDIA. Nada de pago ni que impida venderlo u ofrecerlo como servicio; el detalle (también CUDA y cuDNN, y
 las dos librerías MPL-2.0), en «Licencias» del
-[README del analizador](../src/TercerTiempo.Analisis/README.md#licencias).
+[README del analizador](../src/Atilen.Analisis/README.md#licencias).
 
 ### C. Híbrido (recomendado): B para los números, un LLM para lo que hay que «entender»
 
@@ -185,14 +185,14 @@ euros por partido; con **Ollama** (Qwen3-VL 8B o Gemma 4 12B en la 5070 Ti) es g
 cambio de menos acierto. Lo sensato es dejar la elección del modelo en configuración (`Analysis:Reasoner = claude |
 ollama`) y medir con la misma prueba las dos.
 
-## 6. Cómo encajaría en Tercer Tiempo
+## 6. Cómo encajaría en Atilen
 
 ```
-subida → TercerTiempo.Videos (ffmpeg, 1080p) → cola de análisis → TercerTiempo.Analisis (Python + GPU)
+subida → Atilen.Videos (ffmpeg, 1080p) → cola de análisis → Atilen.Analisis (Python + GPU)
       → analisis.json + resumen.md + clips → API: acta propuesta → campanita al cuerpo técnico → revisión → acta interna
 ```
 
-- **`TercerTiempo.Analisis`**: servicio aparte en Python (PyTorch, Ultralytics o RF-DETR, supervision, OpenCV), en su
+- **`Atilen.Analisis`**: servicio aparte en Python (PyTorch, Ultralytics o RF-DETR, supervision, OpenCV), en su
   contenedor con GPU, que consume la cola por HTTP/BD igual que hace hoy el servicio de vídeo (`JobRuns` lo enseña en
   «Descargas en directo»). Entrada: ruta del vídeo comprimido y la plantilla con las fotos de las fichas (para
   reconocer a quién se pueda). Salida: carpeta `analisis/` junto al vídeo.

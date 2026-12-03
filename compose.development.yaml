@@ -4,12 +4,12 @@
 #   Local      el SQL Server de Windows del equipo (la misma base que usa Visual Studio), por host.docker.internal con
 #              un login SQL (scripts/local-sql-login.sql); no se levanta ningún SQL en Docker. Sin -WithJobs se añade
 #              compose.nojobs.yaml, para no duplicar los trabajos de la API de Visual Studio.
-#   Container  un SQL Server propio en el contenedor tercer-tiempo-db (perfil "container-db"), accesible desde SSMS en
+#   Container  un SQL Server propio en el contenedor atilen-db (perfil "container-db"), accesible desde SSMS en
 #              127.0.0.1:${TT_SQL_PORT}.
 # Las variables salen de .env.development, que Start-Docker.ps1 genera la primera vez.
 services:
   api:
-    container_name: tercer-tiempo-api-development
+    container_name: atilen-api-development
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Default: "${TT_DB_CONNECTION:?Falta TT_DB_CONNECTION en .env.development}"
@@ -21,7 +21,7 @@ services:
         required: false
 
   videos:
-    container_name: tercer-tiempo-videos-development
+    container_name: atilen-videos-development
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Default: "${TT_DB_CONNECTION:?Falta TT_DB_CONNECTION en .env.development}"
@@ -31,7 +31,7 @@ services:
     profiles:
       - container-db
     image: "${TT_SQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}"
-    container_name: tercer-tiempo-db
+    container_name: atilen-db
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
@@ -45,7 +45,7 @@ services:
     volumes:
       - sql-data:/var/opt/mssql
     networks:
-      - tercertiempo
+      - atilen
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
       interval: 10s
@@ -56,4 +56,4 @@ services:
 
 volumes:
   sql-data:
-    name: tercer-tiempo-dev-sql
+    name: atilen-dev-sql

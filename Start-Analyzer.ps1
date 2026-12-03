@@ -1,4 +1,4 @@
-﻿# Arranca el trabajador de análisis (TercerTiempo.AnalysisWorker) en este equipo, con su GPU y TercerTiempo.Analisis: pide
+﻿# Arranca el trabajador de análisis (Atilen.AnalysisWorker) en este equipo, con su GPU y Atilen.Analisis: pide
 # trabajo a la app por HTTPS con su propia clave (/media/analyzer), baja cada vídeo (el servicio de vídeo lo manda a un
 # enlace firmado de Cloudflare R2), lanza el analizador y devuelve la propuesta. Nunca toca la base ni el disco del
 # servidor. Mientras corre late cada medio minuto: si no hay ningún trabajador conectado, el acta interna lo avisa.
@@ -17,8 +17,8 @@
 # y Production, la que crea New-AnalyzerKey.ps1, guardada cifrada para este usuario de Windows (DPAPI).
 # Antes de arrancar comprueba lo que hace falta y dice qué falta: uv, los pesos de modelos/, «uv sync --frozen» del
 # analizador y que torch vea CUDA. Solo uno por entorno a la vez. Los vídeos bajados y lo que deja el analizador se quedan en
-# %LOCALAPPDATA%\TercerTiempo\analizador\<entorno> hasta que el club borra el vídeo en la app. La salida queda también en
-# %LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log. Se para con Ctrl+C (lo que tuviera a medias vuelve a la cola).
+# %LOCALAPPDATA%\Atilen\analizador\<entorno> hasta que el club borra el vídeo en la app. La salida queda también en
+# %LOCALAPPDATA%\Atilen\analizador-<entorno>.log. Se para con Ctrl+C (lo que tuviera a medias vuelve a la cola).
 param(
     [ValidateSet('Development', 'FakeDatos', 'Pilot', 'Production')][string]$Environment = 'FakeDatos',
     [string]$Server,
@@ -33,7 +33,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $Host.UI.RawUI.WindowTitle = "Analizador de vídeo ($Environment)"
 
-$logFolder = Join-Path $env:LOCALAPPDATA 'TercerTiempo'
+$logFolder = Join-Path $env:LOCALAPPDATA 'Atilen'
 New-Item -ItemType Directory -Force -Path $logFolder | Out-Null
 $logFile = Join-Path $logFolder "analizador-$($Environment.ToLowerInvariant()).log"
 try { Start-Transcript -LiteralPath $logFile -Force | Out-Null } catch { }
@@ -75,7 +75,7 @@ $mutex = $null
 try {
     # Solo un trabajador por entorno: Start-Docker.ps1 mira este mismo nombre antes de lanzar otro.
     $created = $false
-    $mutex = New-Object System.Threading.Mutex($true, "Local\TercerTiempo.Analizador.$Environment", [ref]$created)
+    $mutex = New-Object System.Threading.Mutex($true, "Local\Atilen.Analizador.$Environment", [ref]$created)
     if (-not $created) {
         $mutex.Dispose()
         $mutex = $null
@@ -112,7 +112,7 @@ try {
         }
     }
 
-    $analyzer = Join-Path $PSScriptRoot 'src\TercerTiempo.Analisis'
+    $analyzer = Join-Path $PSScriptRoot 'src\Atilen.Analisis'
     $uv = Find-Uv
     if (-not $uv) { throw 'No se encuentra uv: instálalo con «python -m pip install --user uv» (o «winget install astral-sh.uv») y vuelve a lanzar el script.' }
     Write-Host "uv: $uv" -ForegroundColor DarkGray
@@ -154,7 +154,7 @@ try {
     Write-Host "Trabajador de análisis ($Environment) contra ${where}: baja los vídeos de R2 por la app$(if ($Segment) { ", solo el tramo $Segment" })" -ForegroundColor Cyan
     Write-Host "Atiende la cola de análisis de la app; Ctrl+C para parar. Registro: $logFile" -ForegroundColor Cyan
     $ErrorActionPreference = 'Continue'
-    dotnet run --project src\TercerTiempo.AnalysisWorker --no-launch-profile
+    dotnet run --project src\Atilen.AnalysisWorker --no-launch-profile
     # Un fallo al arrancar (sin clave, sin compilar) deja el código distinto de 0; Ctrl+C para el script antes de llegar.
     if ($LASTEXITCODE) { throw "El trabajador de análisis terminó con el código $LASTEXITCODE (detalles arriba y en $logFile)." }
 } catch {

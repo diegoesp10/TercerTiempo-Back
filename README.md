@@ -1,6 +1,6 @@
-# Tercer Tiempo · Backend
+# Atilen · Backend
 
-API de **Tercer Tiempo**, la plataforma con la que un club de fútbol de categoría absoluta (amateur, regional y
+API de **Atilen**, la plataforma con la que un club de fútbol de categoría absoluta (amateur, regional y
 nacional) se gestiona entero, del vestuario a la taquilla: sus técnicos y sus plantillas, los entrenamientos y las
 convocatorias, el acta de cada partido con su vídeo y la nota de cada jugador, la taquilla, los pases entre clubes y la
 nota a los árbitros. Lo público de cada liga (calendario, clasificación, actas oficiales, previsor de resultados y notas
@@ -34,7 +34,7 @@ El frontend vive en su propio repositorio: [TercerTiempo-Front](https://github.c
 Requisitos: .NET 10 SDK y una instancia de **SQL Server** (2019 o posterior; vale Express, Developer o LocalDB).
 
 ```bash
-dotnet run --project src/TercerTiempo.Api --launch-profile http
+dotnet run --project src/Atilen.Api --launch-profile http
 ```
 
 La API escucha en `http://localhost:5080`; la referencia OpenAPI en `http://localhost:5080/docs` y el documento en
@@ -44,21 +44,21 @@ vez) y escucha en `http://localhost:5081` con su propia referencia en `/docs`; p
 PATH (`winget install Gyan.FFmpeg`; sin él los vídeos se quedan en cola, tal cual se subieron):
 
 ```bash
-dotnet run --project src/TercerTiempo.Videos --launch-profile http
+dotnet run --project src/Atilen.Videos --launch-profile http
 ```
 Al arrancar crea las dos bases de datos si no existen (la del entorno y la de datos reales que comparten todos,
-`tercertiempo_DatosReales`), aplica sus migraciones pendientes y, si este proceso es el que descarga (ver *Datos reales
+`atilen_DatosReales`), aplica sus migraciones pendientes y, si este proceso es el que descarga (ver *Datos reales
 compartidos*), sincroniza las ligas con el proveedor configurado y lo copia a la base del entorno: una base de datos
 vacía queda lista para usar con los datos reales en unos minutos. Las cadenas de conexión de desarrollo
 (`appsettings.Development.json`) apuntan a la instancia local por defecto con autenticación de Windows:
-`Server=localhost;Database=TercerTiempo;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=True` y, para los
-datos reales (`ConnectionStrings:RealData`), la misma con `Database=tercertiempo_DatosReales`. Para otra instancia
+`Server=localhost;Database=Atilen;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=True` y, para los
+datos reales (`ConnectionStrings:RealData`), la misma con `Database=atilen_DatosReales`. Para otra instancia
 (`localhost\SQLEXPRESS`, `(localdb)\MSSQLLocalDB`) o con usuario y contraseña, cámbialas ahí o en
 `ConnectionStrings__Default` y `ConnectionStrings__RealData` (ver *Configuración y secretos*). Por defecto usa
 **futbolasturiano.es** (datos reales de las ligas asturianas, ver más abajo); sin red se puede cambiar a
 `FootballData:Provider = "fake"`, que genera tres ligas ficticias.
 
-En `src/TercerTiempo.Api/TercerTiempo.Api.http` hay peticiones de ejemplo del flujo principal (altas, también sin
+En `src/Atilen.Api/Atilen.Api.http` hay peticiones de ejemplo del flujo principal (altas, también sin
 club; club y nombramientos; plantilla, acta y comparador; subida del vídeo al servicio de vídeo; pases; jugador;
 administración); el resto de rutas está en la referencia de `/docs`.
 
@@ -87,7 +87,7 @@ Disponibilidad por entorno (sección `OpenApi` de la configuración):
   contraseña:
 
 ```bash
-OpenApi__Enabled=true OpenApi__BasicAuth__Username=docs OpenApi__BasicAuth__Password='una-contraseña-larga' dotnet run --project src/TercerTiempo.Api
+OpenApi__Enabled=true OpenApi__BasicAuth__Username=docs OpenApi__BasicAuth__Password='una-contraseña-larga' dotnet run --project src/Atilen.Api
 ```
 
 `OpenApi:RoutePrefix` cambia la ruta de la referencia (por defecto `docs`).
@@ -96,15 +96,15 @@ OpenApi__Enabled=true OpenApi__BasicAuth__Username=docs OpenApi__BasicAuth__Pass
 
 | Proyecto | Responsabilidad | Depende de |
 |---|---|---|
-| `TercerTiempo.Domain` | Entidades, value objects, reglas de negocio, eventos de dominio y contratos de persistencia (`ISquadStore`, `IClubStore`, `ICoachAppointmentStore`, `IOfficialSheetStore`, `IMatchVideoStore`, `ILicenseStore`, `IMatchPassStore`...). Sin frameworks. | — |
-| `TercerTiempo.Application` | Casos de uso (commands/queries con handlers), DTOs, validación (FluentValidation), cálculo de estadísticas, reglas de acceso a cada plantilla (`SquadAccess`) y puerta de licencias (`LicenseGate`), comparador de actas, los orquestadores de la compresión (`VideoProcessor`) y del análisis de vídeos (`VideoAnalysisProcessor`) y abstracciones que implementa la infraestructura (`IIdentityService`, `ITokenService`, `ICurrentUser`, `IFootballDataProvider`, `IOfficialSheetProvider`, `IRealData`, `IVideoStorage`, `IVideoTranscoder`, `IVideoAnalyzer`, `IVideoTickets`, `ILicensePaymentGateway`, `IPaymentGateway`, `IClubPayoutProvider`...). | Domain |
-| `TercerTiempo.Repository` | Fachada entre la API y la aplicación: una interfaz por recurso (`IAuthRepository`, `IClubsRepository`, `ICoachesRepository`, `ISquadsRepository`, `IPlayersRepository`, `ITrainingsRepository`, `ICompetitionsRepository`, `ITeamsRepository`, `IMatchesRepository`, `IVideosRepository`, `IVideoAnalysisRepository`, `IStatsRepository`, `IRefereesRepository`, `IPassesRepository`, `ILicensingRepository`, `IAttendanceRepository`, `IPersonalRepository`, `IAlertsRepository`, `ISearchRepository`, `IPresenceRepository`, `IPrivacyRepository`, `IModerationRepository`, `IAdminRepository`) que despacha el command/query correspondiente. Cada endpoint la llama en una línea. | Application |
-| `TercerTiempo.Infrastructure` | EF Core + SQL Server con dos contextos (`AppDbContext`, la base del entorno; `RealDataDbContext`, la de datos reales, con su bloqueo y su copia), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol, lector de actas y sanciones de asturfutbol.es, OpenStreetMap (Nominatim) para los campos, el planificador de trabajos (`JobScheduler`) y sus workers, almacenamiento de vídeos en Cloudflare R2 (`R2VideoStorage`), ffmpeg (`FfmpegTranscoder`), el analizador como proceso externo (`UvVideoAnalyzer`), tickets de reproducción y las pasarelas: licencias con Stripe o simulada; pagos de los pases y cobros de los clubes, simulados. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
-| `TercerTiempo.Hosting` | Lo común de los dos procesos web: autenticación JWT (con la huella de la sesión) y políticas, usuario de la petición (`ICurrentUser`), errores como `ProblemDetails` (también los del propio framework: `FrameworkProblems`), cabeceras de seguridad, límite de llamadas, puerta de licencias (`RequireLicense`), salud y documento OpenAPI nativo + referencia Scalar (cada proceso pone su título y su flujo). | Application, Infrastructure |
-| `TercerTiempo.Api` | Minimal APIs agrupadas por recurso y composición de dependencias; aplica las migraciones de las dos bases y lanza los trabajos en segundo plano. | Repository, Hosting |
-| `TercerTiempo.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado), el worker que comprime con ffmpeg y el reparto de la cola de análisis al trabajador de análisis (`/media/analyzer`, con su propia clave). Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
-| `TercerTiempo.AnalysisWorker` | **Trabajador de análisis**: proceso de consola para el equipo con la GPU, sin web y sin base. Pide trabajo al servicio de vídeo por HTTPS con su propia clave (`/media/analyzer`), baja el vídeo con un enlace firmado (o lo lee del volumen de Docker si la app corre en el mismo equipo), lanza el analizador (`UvVideoAnalyzer`), cuenta cómo va y devuelve la propuesta. Lo arranca `Start-Analyzer.ps1`. | Infrastructure |
-| `TercerTiempo.Analisis` | **Analizador de vídeo «Ojeador»** (Python, GPU; su versión es la de `pyproject.toml` y `uv.lock`): detecta y sigue jugadores y balón, separa equipos, calibra el campo, lee los dorsales y saca posesión, eventos y un acta propuesta (`acta-propuesta.json`) a partir del vídeo del partido; con `--llm` (apagado por defecto: la app no lo pide) un modelo de lenguaje (Claude u Ollama) confirma eventos y redacta. La app lo lanza desde el trabajador de análisis (`TercerTiempo.AnalysisWorker` → `UvVideoAnalyzer`, configuración `AnalysisWorker:*`; ver *Análisis del vídeo*) y tiene un visor aparte (`Start-Visor.ps1`). Ver su [README](src/TercerTiempo.Analisis/README.md) y [docs/lector-videos.md](docs/lector-videos.md). | — |
+| `Atilen.Domain` | Entidades, value objects, reglas de negocio, eventos de dominio y contratos de persistencia (`ISquadStore`, `IClubStore`, `ICoachAppointmentStore`, `IOfficialSheetStore`, `IMatchVideoStore`, `ILicenseStore`, `IMatchPassStore`...). Sin frameworks. | — |
+| `Atilen.Application` | Casos de uso (commands/queries con handlers), DTOs, validación (FluentValidation), cálculo de estadísticas, reglas de acceso a cada plantilla (`SquadAccess`) y puerta de licencias (`LicenseGate`), comparador de actas, los orquestadores de la compresión (`VideoProcessor`) y del análisis de vídeos (`VideoAnalysisProcessor`) y abstracciones que implementa la infraestructura (`IIdentityService`, `ITokenService`, `ICurrentUser`, `IFootballDataProvider`, `IOfficialSheetProvider`, `IRealData`, `IVideoStorage`, `IVideoTranscoder`, `IVideoAnalyzer`, `IVideoTickets`, `ILicensePaymentGateway`, `IPaymentGateway`, `IClubPayoutProvider`...). | Domain |
+| `Atilen.Repository` | Fachada entre la API y la aplicación: una interfaz por recurso (`IAuthRepository`, `IClubsRepository`, `ICoachesRepository`, `ISquadsRepository`, `IPlayersRepository`, `ITrainingsRepository`, `ICompetitionsRepository`, `ITeamsRepository`, `IMatchesRepository`, `IVideosRepository`, `IVideoAnalysisRepository`, `IStatsRepository`, `IRefereesRepository`, `IPassesRepository`, `ILicensingRepository`, `IAttendanceRepository`, `IPersonalRepository`, `IAlertsRepository`, `ISearchRepository`, `IPresenceRepository`, `IPrivacyRepository`, `IModerationRepository`, `IAdminRepository`) que despacha el command/query correspondiente. Cada endpoint la llama en una línea. | Application |
+| `Atilen.Infrastructure` | EF Core + SQL Server con dos contextos (`AppDbContext`, la base del entorno; `RealDataDbContext`, la de datos reales, con su bloqueo y su copia), ASP.NET Identity, emisión de JWT, proveedores de datos de fútbol, lector de actas y sanciones de asturfutbol.es, OpenStreetMap (Nominatim) para los campos, el planificador de trabajos (`JobScheduler`) y sus workers, almacenamiento de vídeos en Cloudflare R2 (`R2VideoStorage`), ffmpeg (`FfmpegTranscoder`), el analizador como proceso externo (`UvVideoAnalyzer`), tickets de reproducción y las pasarelas: licencias con Stripe o simulada; pagos de los pases y cobros de los clubes, simulados. `AddInfrastructure` registra todo (la API); `AddInfrastructureCore`, lo mismo sin los trabajos en segundo plano (el servicio de vídeo). | Application |
+| `Atilen.Hosting` | Lo común de los dos procesos web: autenticación JWT (con la huella de la sesión) y políticas, usuario de la petición (`ICurrentUser`), errores como `ProblemDetails` (también los del propio framework: `FrameworkProblems`), cabeceras de seguridad, límite de llamadas, puerta de licencias (`RequireLicense`), salud y documento OpenAPI nativo + referencia Scalar (cada proceso pone su título y su flujo). | Application, Infrastructure |
+| `Atilen.Api` | Minimal APIs agrupadas por recurso y composición de dependencias; aplica las migraciones de las dos bases y lanza los trabajos en segundo plano. | Repository, Hosting |
+| `Atilen.Videos` | **Servicio de vídeo**: Minimal APIs bajo `/media` (subida por trozos, tickets, reproducción y descarga por rangos, borrado), el worker que comprime con ffmpeg y el reparto de la cola de análisis al trabajador de análisis (`/media/analyzer`, con su propia clave). Mismas capas, misma base y mismos permisos que la API; otro proceso para que el vídeo no la cargue. | Repository, Hosting |
+| `Atilen.AnalysisWorker` | **Trabajador de análisis**: proceso de consola para el equipo con la GPU, sin web y sin base. Pide trabajo al servicio de vídeo por HTTPS con su propia clave (`/media/analyzer`), baja el vídeo con un enlace firmado (o lo lee del volumen de Docker si la app corre en el mismo equipo), lanza el analizador (`UvVideoAnalyzer`), cuenta cómo va y devuelve la propuesta. Lo arranca `Start-Analyzer.ps1`. | Infrastructure |
+| `Atilen.Analisis` | **Analizador de vídeo «Ojeador»** (Python, GPU; su versión es la de `pyproject.toml` y `uv.lock`): detecta y sigue jugadores y balón, separa equipos, calibra el campo, lee los dorsales y saca posesión, eventos y un acta propuesta (`acta-propuesta.json`) a partir del vídeo del partido; con `--llm` (apagado por defecto: la app no lo pide) un modelo de lenguaje (Claude u Ollama) confirma eventos y redacta. La app lo lanza desde el trabajador de análisis (`Atilen.AnalysisWorker` → `UvVideoAnalyzer`, configuración `AnalysisWorker:*`; ver *Análisis del vídeo*) y tiene un visor aparte (`Start-Visor.ps1`). Ver su [README](src/Atilen.Analisis/README.md) y [docs/lector-videos.md](docs/lector-videos.md). | — |
 
 Flujo de una petición:
 
@@ -408,7 +408,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/league/predictions`, `/api/league/predictions/evolution` | Previsor de resultados de una liga (campeón, ascenso, promoción, descenso y cada puesto, por simulación) y su evolución jornada a jornada. Público |
 | GET | `/api/referees/categories[/{category}]`, `/api/referees/{refereeId}`, `/api/referees/pending` | Árbitros por categoría, ficha de un árbitro con sus notas y equipos arbitrales que la cuenta tiene por puntuar |
 | GET / PUT / POST | `/api/matches/{id}/officials`, `…/officials/{refereeId}/rating`, `…/officials/no-vote` | Equipo arbitral de un partido / puntuar a uno (0-10, comentario opcional) o «No votado», en nombre del club o del cuerpo técnico; `POST /api/referees/comments/check` comprueba antes el comentario |
-| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver; clubes y equipos de un club verificado llevan `verifiedAt` (los de un club sin verificar, la etiqueta «Club en Tercer Tiempo»), y también los jugadores y técnicos con su cuenta verificada |
+| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver; clubes y equipos de un club verificado llevan `verifiedAt` (los de un club sin verificar, la etiqueta «Club en Atilen»), y también los jugadores y técnicos con su cuenta verificada |
 | GET / POST | `/api/cookies`, `/api/cookies/consent`, `/api/analytics/events` | Cookies y analítica propia (ver *Cookies y analítica propia*) |
 | GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga; con `sendTo`, mandado a una cuenta), ver los generados y revocar. Ver *Licencias, pases y cobros* |
 | GET | `/api/squads/{id}/pass-recipients?q=` | Club o cuerpo técnico: a qué cuenta puede mandar un pase de esa plantilla (desde 2 letras; hasta 20). Ver *Pases* |
@@ -781,7 +781,7 @@ Solo entra el administrador: `POST /api/admin/login` con el usuario del rol `Adm
 de `Admin:UserName` y `Admin:Password`. La contraseña va en user-secrets, nunca en appsettings:
 
 ```bash
-dotnet user-secrets set "Admin:Password" "<contraseña>" --project src/TercerTiempo.Api
+dotnet user-secrets set "Admin:Password" "<contraseña>" --project src/Atilen.Api
 ```
 
 Si se cambia el secreto, la contraseña guardada se sustituye en el siguiente arranque. Todo `/api/admin/*` exige ese
@@ -909,7 +909,7 @@ se le pide deprisa. Particularidades:
 
 ## Vídeos de partido
 
-Todo lo del vídeo lo atiende el **servicio de vídeo** (`src/TercerTiempo.Videos`), un segundo proceso web de la
+Todo lo del vídeo lo atiende el **servicio de vídeo** (`src/Atilen.Videos`), un segundo proceso web de la
 solución con las mismas capas, la misma base de datos y las mismas reglas de acceso que la API, para que subir, servir y
 comprimir vídeos de varios GB no cargue a la API. Sus rutas van bajo `/media` y acepta el mismo JWT (misma `Jwt:Key`,
 emisor y audiencia; en local, los dos proyectos comparten los user-secrets). En Docker es el contenedor `videos`, con
@@ -1004,11 +1004,11 @@ tarda alrededor de una hora y media con los dos núcleos del contenedor (`TT_VID
 ### Análisis del vídeo: la propuesta de acta interna
 
 Cuando un vídeo queda `Ready`, el compresor lo pone en la cola de análisis (`VideoAnalysisQueue`). El servidor no tiene
-GPU: analiza el **trabajador de análisis** (`src/TercerTiempo.AnalysisWorker`), un proceso aparte en el equipo con la
+GPU: analiza el **trabajador de análisis** (`src/Atilen.AnalysisWorker`), un proceso aparte en el equipo con la
 GPU que habla con el servicio de vídeo **solo por HTTP(S)** y con su propia clave, en `/media/analyzer`
 (`AnalyzerEndpoints` → `VideoAnalysisProcessor`; ver *El trabajador en otro equipo*). Pide un vídeo, lo baja con un
 enlace firmado (o, con todo en el mismo equipo, lo lee del volumen de Docker) y lanza, de uno en uno, el analizador
-[`TercerTiempo.Analisis`](src/TercerTiempo.Analisis/README.md) (Python + GPU) como proceso externo, desde su carpeta
+[`Atilen.Analisis`](src/Atilen.Analisis/README.md) (Python + GPU) como proceso externo, desde su carpeta
 (`AnalysisJobRunner` → `UvVideoAnalyzer`):
 
 ```
@@ -1016,7 +1016,7 @@ uv run --frozen tt-analisis analizar <vídeo> --salida <carpeta>/<vídeo> --equi
        [--plantillas <salida>/plantillas.json] [--campo LxA] --sin-clips --progreso --camara movil --exigir-gpu [--segmento 20:00-25:00]
 ```
 
-La carpeta de salida es `<Videos:Directory>/analysis` si lee del volumen y `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>\analisis`
+La carpeta de salida es `<Videos:Directory>/analysis` si lee del volumen y `%LOCALAPPDATA%\Atilen\analizador\<Entorno>\analisis`
 si baja el vídeo (la copia va a `…\descargas`). El trabajador pide (`POST /media/analyzer/jobs/claim`), avisa de cómo va
 (`…/report`, como mucho uno cada 2 s, con el avance, la etapa y las líneas nuevas del registro, sin las rutas de su
 equipo, que dirían el usuario de Windows) y devuelve el resultado
@@ -1097,32 +1097,32 @@ equipo, que dirían el usuario de Windows) y devuelve el resultado
   `DownloadLinkMinutes` (360: lo que vale el enlace firmado de la descarga) y `Workers`, los trabajadores que pueden
   entrar, cada uno con `Name` y `KeyHash` (la huella SHA-256 de su clave; en Development y FakeDatos, la de la clave de
   pruebas; publicado, `TT_ANALYZER_NAME` y `TT_ANALYZER_KEY_HASH`). En el trabajador (`AnalysisWorker:*`, en
-  `src/TercerTiempo.AnalysisWorker/appsettings.{Entorno}.json`): `Server` (la dirección de la app; en local
+  `src/Atilen.AnalysisWorker/appsettings.{Entorno}.json`): `Server` (la dirección de la app; en local
   `http://127.0.0.1:8180`), `Key` (solo la de pruebas de los entornos locales; la de publicación la pone
   `Start-Analyzer.ps1`), `UvPath` (admite variables de entorno: `%APPDATA%\Python\Python314\Scripts\uv.exe`),
-  `Directory` (carpeta del analizador, `../TercerTiempo.Analisis` desde el proyecto), `WorkDirectory` (su carpeta,
-  `%LOCALAPPDATA%\TercerTiempo\analizador\<Entorno>`, donde baja los vídeos y deja la salida), `Segment` (solo un
+  `Directory` (carpeta del analizador, `../Atilen.Analisis` desde el proyecto), `WorkDirectory` (su carpeta,
+  `%LOCALAPPDATA%\Atilen\analizador\<Entorno>`, donde baja los vídeos y deja la salida), `Segment` (solo un
   tramo, para probar:
   `AnalysisWorker__Segment=20:00-25:00`), `Camera`, `RequireGpu`, `PollSeconds` (cada cuánto pide trabajo con la cola
   vacía), `TimeoutMinutes` e `InactivityMinutes`. Una petición sin nadie que la atienda espera en cola, y la app lo dice.
 - **En Docker el analizador no corre**: la imagen del servicio de vídeo solo lleva .NET y ffmpeg; comprime, encola y
   reparte (`Analysis:Enabled` y las huellas salen de su `appsettings.{Entorno}.json`), pero no analiza. Quien analiza es
   el trabajador, que arranca **`Start-Analyzer.ps1`** en el equipo con la GPU (`dotnet run --project
-  src\TercerTiempo.AnalysisWorker`). En Development y FakeDatos va con la clave de pruebas contra `TT_PUBLIC_URL` del
+  src\Atilen.AnalysisWorker`). En Development y FakeDatos va con la clave de pruebas contra `TT_PUBLIC_URL` del
   `.env` (`http://127.0.0.1:8180`) y, como en cualquier otro equipo, baja cada vídeo por la app (302 al enlace firmado
   de R2): ya no hay carpeta compartida con el volumen de Docker. Además: `-Environment FakeDatos|Development|Pilot|Production`,
   `-Server https://…` y `-Segment 20:00-25:00` para probar; `-Database`, `-Port`, `-Download` y `-VideosDirectory` ya
   no hacen nada. Antes de arrancar comprueba, y dice qué falta: `uv`, `uv sync --frozen` del analizador, que torch vea
   CUDA y los pesos de `modelos/`. Solo uno por entorno a la vez (mutex
-  `Local\TercerTiempo.Analizador.<Entorno>`), y su salida queda en `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.log`.
+  `Local\Atilen.Analizador.<Entorno>`), y su salida queda en `%LOCALAPPDATA%\Atilen\analizador-<entorno>.log`.
   **`Start-Docker.ps1 -Environment FakeDatos|Development` lo lanza solo** en una ventana minimizada si encuentra
   `nvidia-smi` y `uv` y no hay ya uno en marcha (`-NoAnalyzer` para no lanzarlo). El vídeo bajado y la salida se
   quedan en la carpeta del trabajador hasta que el club borra el vídeo.
 - **Visor del Ojeador** (`Start-Visor.ps1`, o doble clic en `Visor-Ojeador.cmd`): un programa aparte, en una ventana
   propia de este equipo, para ver encima del vídeo lo que hizo el analizador en cada análisis (jugadores, balón, campo
   y cómo salen las estadísticas). Lee las carpetas de salida de la carpeta del trabajador
-  (`%LOCALAPPDATA%\TercerTiempo\analizador\<entorno>\analisis`) y las de prueba del analizador (y, si quedan, las de
-  antes del 02-12-2026 en el volumen de Docker, por `\\wsl.localhost`); no toca la app ni la base. Ver el [README del analizador](src/TercerTiempo.Analisis/README.md#el-visor-del-ojeador-25-11-2026).
+  (`%LOCALAPPDATA%\Atilen\analizador\<entorno>\analisis`) y las de prueba del analizador (y, si quedan, las de
+  antes del 02-12-2026 en el volumen de Docker, por `\\wsl.localhost`); no toca la app ni la base. Ver el [README del analizador](src/Atilen.Analisis/README.md#el-visor-del-ojeador-25-11-2026).
 
 #### El trabajador en otro equipo
 
@@ -1133,7 +1133,7 @@ se abre a internet), ni su disco, ni otra puerta que el HTTPS de la web, por la 
 
 1. En el equipo con la GPU, `.\New-AnalyzerKey.ps1 -Environment Production` (o `Pilot`; `-Name` para otro nombre que
    el del equipo). Crea una clave aleatoria, la guarda cifrada con DPAPI para ese usuario de Windows en
-   `%LOCALAPPDATA%\TercerTiempo\analizador-<entorno>.clave` y escribe solo lo que va en el servidor: el nombre del
+   `%LOCALAPPDATA%\Atilen\analizador-<entorno>.clave` y escribe solo lo que va en el servidor: el nombre del
    trabajador y la huella SHA-256 de la clave, nunca la clave.
 2. En el servidor, en `.env.production`: `TT_ANALYSIS_ENABLED=true`, `TT_ANALYZER_NAME` y `TT_ANALYZER_KEY_HASH`, y
    volver a crear los contenedores `api` y `videos` (`compose.production.yaml` los pasa a `Analysis:Enabled` y
@@ -1150,7 +1150,7 @@ público: solo vale porque esos entornos escuchan únicamente en el loopback del
 Pilot ni a Production (un test lo comprueba). No abras FakeDatos ni Development por un túnel. El Nginx limita cada petición a 20 MB: el resultado lleva solo la propuesta y
 los recortes (hasta 12 MB), nunca el vídeo. Si se corta la red, el trabajador reintenta con esperas crecientes y
 respeta los `429` del límite de llamadas (`Retry-After`); lo que tenía a medias sigue siendo suyo mientras no pase el
-alquiler. Las rutas, con ejemplos, en `TercerTiempo.Api.http` (*Trabajador de análisis*).
+alquiler. Las rutas, con ejemplos, en `Atilen.Api.http` (*Trabajador de análisis*).
 
 **Acceso** (`VideoAccess`): un vídeo nunca es público. Lo ven la plantilla que lo subió (club, cuerpo técnico vigente y
 jugadores vinculados: `Owner`), el administrador (`Admin`) y quien tenga un pase del partido que lo incluya (`Pass`);
@@ -1194,7 +1194,7 @@ perfil); dos primeras reproducciones a la vez de la misma persona chocan con el 
 ## Docker
 
 La API, el servicio de vídeo y el frontal se levantan en contenedores con sus imágenes, unidos por la red
-`tercer-tiempo-net`: el Nginx del frontal ([TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front))
+`atilen-net`: el Nginx del frontal ([TercerTiempo-Front](https://github.com/diegoesp10/TercerTiempo-Front))
 reenvía `/api` al contenedor `api` y `/media` al contenedor `videos`, así que la web, la API y el servicio de vídeo
 comparten origen. Con Docker Desktop en modo Linux:
 
@@ -1203,12 +1203,12 @@ comparten origen. Con Docker Desktop en modo Linux:
 .\Start-Docker.ps1 -Database Local                    # desarrollo con el SQL Server de Windows (la base de Visual Studio)
 .\Start-Docker.ps1 -Database Container                # desarrollo con un SQL Server propio en un contenedor
 .\Start-Docker.ps1 -Database Local -WithJobs          # desarrollo con la base de Visual Studio y los trabajos por horario
-.\Start-Docker.ps1 -Environment FakeDatos            # datos falsos: base tercertiempo_DatosFake (clubes inventados)
+.\Start-Docker.ps1 -Environment FakeDatos            # datos falsos: base atilen_DatosFake (clubes inventados)
 .\Start-Docker.ps1 -Environment Production           # publicación: secretos de .env.production
 .\Start-Docker.ps1 -Environment Production -WithDatabase   # publicación con el SQL Server en este equipo
-.\Start-Docker.ps1 -Environment Pilot                # piloto con clubes: publicación con la base tercertiempo_Piloto
+.\Start-Docker.ps1 -Environment Pilot                # piloto con clubes: publicación con la base atilen_Piloto
 .\Start-Docker.ps1 -SkipBuild                         # reutiliza las imágenes
-.\Start-Docker.ps1 -ReplaceData                       # vuelve a copiar escudos y fotos de src/TercerTiempo.Api/data
+.\Start-Docker.ps1 -ReplaceData                       # vuelve a copiar escudos y fotos de src/Atilen.Api/data
 .\Start-Docker.ps1 -Environment FakeDatos -NoAnalyzer # sin lanzar el analizador de vídeo (Start-Analyzer.ps1)
 ```
 
@@ -1222,18 +1222,18 @@ Desde el repositorio del frontal, su `Start-Docker.ps1` arranca también la API 
 | | Desarrollo (`compose.development.yaml`) | Publicación (`compose.production.yaml`) |
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Development` (`appsettings.Development.json`): `/docs`, errores detallados, clave JWT de desarrollo | `Production` (`appsettings.Production.json`): sin `/docs` (salvo `OpenApi:Enabled` con Basic Auth) |
-| Base de datos | `-Database Local`: el SQL Server de Windows del equipo por `host.docker.internal,1433` con el login de `scripts/local-sql-login.sql` (misma base que Visual Studio, sin SQL en Docker). `-Database Container`: SQL Server 2022 Developer en `tercer-tiempo-db`, volumen `tercer-tiempo-dev-sql`, desde SSMS en `127.0.0.1,14333` (usuario `sa`) | Externa (`TT_DB_CONNECTION`) o, con `-WithDatabase`, SQL Server Express en `tercer-tiempo-db` sin puertos publicados (volumen `tercer-tiempo-sql`) |
+| Base de datos | `-Database Local`: el SQL Server de Windows del equipo por `host.docker.internal,1433` con el login de `scripts/local-sql-login.sql` (misma base que Visual Studio, sin SQL en Docker). `-Database Container`: SQL Server 2022 Developer en `atilen-db`, volumen `atilen-dev-sql`, desde SSMS en `127.0.0.1,14333` (usuario `sa`) | Externa (`TT_DB_CONNECTION`) o, con `-WithDatabase`, SQL Server Express en `atilen-db` sin puertos publicados (volumen `atilen-sql`) |
 | Secretos | `.env.development`, que genera el script la primera vez (contraseña de `sa` aleatoria); la de `/jobs` sale de los user-secrets | `.env.production` (copia de `.env.example`): cadena de conexión, `TT_JWT_KEY`, `TT_ADMIN_PASSWORD`, `TT_PUBLIC_URL`, claves de Stripe, usuario y contraseña del SMTP (`TT_SMTP_USER`, `TT_SMTP_PASSWORD`) |
-| Ficheros (escudos, fotos, vídeos) | Volumen `tercer-tiempo-dev-data` | Volumen `tercer-tiempo-data` |
-| Claves de Data Protection (solo la API) | Volumen `tercer-tiempo-dev-keys` | Volumen `tercer-tiempo-keys` |
+| Ficheros (escudos, fotos, vídeos) | Volumen `atilen-dev-data` | Volumen `atilen-data` |
+| Claves de Data Protection (solo la API) | Volumen `atilen-dev-keys` | Volumen `atilen-keys` |
 | Correos | No salen: cada uno queda como `.eml` en `mail/` del volumen de datos (el script dice al acabar dónde) | Por SMTP (*Correo*) |
 
 **Piloto** (`-Environment Pilot`, `compose.pilot.yaml` encima de `compose.production.yaml`): la API en `Pilot`
 (`appsettings.Pilot.json`), lo mismo que publicación (`/jobs` con Microsoft Authenticator, sin `/docs`, todos los
 trabajos por horario) para que unos clubes lo
 prueben desde este equipo abriendo la web con un túnel (`cloudflared tunnel --url http://127.0.0.1:8180`). Usa su
-propia base, `tercertiempo_Piloto`, en el SQL Server de Windows con el login `tercertiempo_app` (la contraseña se toma
-de `.env.development`), y su volumen `tercer-tiempo-pilot-data`. `.env.pilot` se genera la primera vez (clave JWT
+propia base, `atilen_Piloto`, en el SQL Server de Windows con el login `atilen_app` (la contraseña se toma
+de `.env.development`), y su volumen `atilen-pilot-data`. `.env.pilot` se genera la primera vez (clave JWT
 aleatoria; `TT_PUBLIC_URL` es la del túnel cuando sea fija) y la contraseña de `/jobs` sale de los user-secrets. Como
 todas las visitas llegan por el túnel y Nginx, la IP del visitante se lee dos saltos atrás en `X-Forwarded-For`
 (`ReverseProxy:ForwardLimit: 2`), y la que pudiera inventar el cliente más a la izquierda no cuenta. La base se creó como copia de la de desarrollo (`BACKUP ... WITH COPY_ONLY` y
@@ -1265,7 +1265,7 @@ conviene que la API de Visual Studio lance también los scrapeos de actas.
 - Las claves de las notificaciones push (VAPID) las genera el script la primera vez en el `.env` del entorno, si
   faltan (publicación las trae en `.env.production`), y `compose.yaml` las pasa a la API con `TT_PUBLIC_URL` como
   contacto: ver *Notificaciones push*.
-- La primera vez, el script copia al volumen los escudos y fotos de `src/TercerTiempo.Api/data` (nunca entran en la
+- La primera vez, el script copia al volumen los escudos y fotos de `src/Atilen.Api/data` (nunca entran en la
   imagen). La base de desarrollo empieza vacía: la sincronización con futbolasturiano.es la llena sola al arrancar.
 
 ```powershell
@@ -1280,17 +1280,17 @@ docker build -f Dockerfile.videos --target test .                               
 
 ### Dónde está la configuración de cada entorno
 
-Cada entorno es un `ASPNETCORE_ENVIRONMENT` con su `src/TercerTiempo.Api/appsettings.{Entorno}.json` encima de
+Cada entorno es un `ASPNETCORE_ENVIRONMENT` con su `src/Atilen.Api/appsettings.{Entorno}.json` encima de
 `appsettings.json`, que tiene lo común y los valores de publicación (el servicio de vídeo tiene los suyos en
-`src/TercerTiempo.Videos`, con lo mismo que necesita: conexiones, JWT, límites de los vídeos y `VideoProcessing`; un
+`src/Atilen.Videos`, con lo mismo que necesita: conexiones, JWT, límites de los vídeos y `VideoProcessing`; un
 test comprueba que coinciden con los de la API en cada entorno; el trabajador de análisis, los suyos en
-`src/TercerTiempo.AnalysisWorker`, sin conexiones ni JWT). Cada fichero de entorno lleva solo lo que cambia, y
+`src/Atilen.AnalysisWorker`, sin conexiones ni JWT). Cada fichero de entorno lleva solo lo que cambia, y
 ninguno lleva secretos: esos van en los user-secrets (Visual Studio) o en los `.env.*` (Docker), que no se versionan.
 
 | Entorno | Se arranca con | Lo que lo distingue | Secretos y lo propio de Docker |
 |---|---|---|---|
-| `Development` | Visual Studio (perfiles `http`/`https`) o `.\Start-Docker.ps1` | `appsettings.Development.json`: base `TercerTiempo`, `/docs` abierto, sin MFA, sin bloqueo de cuenta por intentos fallidos, clave JWT de desarrollo y todos los trabajos por horario; puede descargar los datos reales | user-secrets; en Docker `compose.development.yaml` y `.env.development` (con `-Database Local` y sin `-WithJobs`, además `compose.nojobs.yaml`: trabajos solo a mano) |
-| `FakeDatos` | Visual Studio (perfil `FakeDatos`) o `.\Start-Docker.ps1 -Environment FakeDatos` | `appsettings.FakeDatos.json`: como desarrollo (sin MFA ni bloqueo de cuenta) con la base `tercertiempo_DatosFake` (clubes, plantillas y actas internas inventados); descarga los datos reales como los demás | user-secrets; en Docker `compose.fakedatos.yaml` y `.env.fakedatos` |
+| `Development` | Visual Studio (perfiles `http`/`https`) o `.\Start-Docker.ps1` | `appsettings.Development.json`: base `Atilen`, `/docs` abierto, sin MFA, sin bloqueo de cuenta por intentos fallidos, clave JWT de desarrollo y todos los trabajos por horario; puede descargar los datos reales | user-secrets; en Docker `compose.development.yaml` y `.env.development` (con `-Database Local` y sin `-WithJobs`, además `compose.nojobs.yaml`: trabajos solo a mano) |
+| `FakeDatos` | Visual Studio (perfil `FakeDatos`) o `.\Start-Docker.ps1 -Environment FakeDatos` | `appsettings.FakeDatos.json`: como desarrollo (sin MFA ni bloqueo de cuenta) con la base `atilen_DatosFake` (clubes, plantillas y actas internas inventados); descarga los datos reales como los demás | user-secrets; en Docker `compose.fakedatos.yaml` y `.env.fakedatos` |
 | `Pilot` | `.\Start-Docker.ps1 -Environment Pilot` | `appsettings.Pilot.json`: como publicación (MFA, sin `/docs`, todos los trabajos; puede descargar los datos reales), pasarela de licencias simulada y el limitador con la IP que manda el túnel | `compose.production.yaml`, `compose.pilot.yaml` y `.env.pilot` |
 | `Production` | `.\Start-Docker.ps1 -Environment Production` | `appsettings.Production.json`: MFA del administrador, pasarela de licencias simulada (`Licensing:Provider = mock`, hasta conectar Stripe) y puede descargar los datos reales | `compose.production.yaml` y `.env.production` (copia de `.env.example`) |
 
@@ -1300,7 +1300,7 @@ la de datos reales (ver abajo). En el código, `IsLocalDevelopment()` (Developme
 hace en Development: leer los user-secrets, publicar `/docs` sin contraseña y no redirigir a HTTPS.
 
 **En qué entorno está la API que corre.** En Docker, el contenedor lleva el entorno en el nombre
-(`tercer-tiempo-api-development`, `-fakedatos`, `-pilot` o `-production`, y lo mismo `tercer-tiempo-videos-*`; lo pone
+(`atilen-api-development`, `-fakedatos`, `-pilot` o `-production`, y lo mismo `atilen-videos-*`; lo pone
 cada `compose.{entorno}.yaml`), así que
 lo dicen `docker ps`, Docker Desktop y el final de `Start-Docker.ps1`. Solo hay uno a la vez: cambiar de entorno
 recrea el contenedor con el nombre nuevo, y el `Start-Docker.ps1` del frontal avisa si la API en marcha no es la del
@@ -1308,12 +1308,12 @@ entorno pedido (no la cambia sola, por si es el piloto). En Visual Studio es el 
 Development, `FakeDatos` → FakeDatos). En los dos casos el log de arranque lo escribe: `Hosting environment: …`.
 
 ```powershell
-docker ps --filter name=tercer-tiempo-api --format "{{.Names}}"
+docker ps --filter name=atilen-api --format "{{.Names}}"
 ```
 
 ### Datos reales compartidos
 
-Lo público de las webs vive en una base propia, **`tercertiempo_DatosReales`**, que comparten todos los entornos:
+Lo público de las webs vive en una base propia, **`atilen_DatosReales`**, que comparten todos los entornos:
 ámbitos, ligas, temporadas, equipos, partidos y resultados, campos, clasificaciones y plazas, la plantilla publicada,
 los árbitros (designados y de cada partido), las actas oficiales con su cuerpo técnico, las sanciones del comité y las
 lesiones que cuentan las crónicas, más el estado de sus descargas (registro y límites de peticiones, sesión de la
@@ -1346,7 +1346,7 @@ reales con los mismos Id.
   importar un escudo) se hace contra la base real (`IRealData`) y se copia enseguida.
 - **Conexión.** `ConnectionStrings:RealData`: en Visual Studio, la de `appsettings.Development.json` o
   `appsettings.FakeDatos.json`; en Docker la arma `Start-Docker.ps1` en el mismo SQL Server que la base del entorno
-  (`TT_REAL_DB_CONNECTION`, también en `.env.production`). El login `tercertiempo_app` necesita `db_owner` en ella
+  (`TT_REAL_DB_CONNECTION`, también en `.env.production`). El login `atilen_app` necesita `db_owner` en ella
   (`scripts/local-sql-login.sql`).
 - **Crearla.** Se creó el 03-11-2026 desde la base de desarrollo, que era la más al día, arrancando una vez con
   `--RealData:SeedFromThisEnvironment=true`: si la base real está vacía, se llena con los datos reales de la base del
@@ -1357,16 +1357,16 @@ reales con los mismos Id.
 
 - `Jwt:Key` (mínimo 32 caracteres) solo está definida en `appsettings.Development.json` y `appsettings.FakeDatos.json`
   (de la API y del servicio de vídeo, que valida los mismos tokens). Para otros entornos usa user-secrets (los dos
-  proyectos comparten el mismo almacén, `tercer-tiempo-api`) o variables de entorno (`TT_JWT_KEY` llega a los dos
+  proyectos comparten el mismo almacén, `atilen-api`) o variables de entorno (`TT_JWT_KEY` llega a los dos
   contenedores):
 
 ```bash
-dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/TercerTiempo.Api
+dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/Atilen.Api
 ```
 
 - `ConnectionStrings:Default` (SQL Server) está vacía en `appsettings.json` a propósito: en desarrollo la dan
   `appsettings.Development.json` y `appsettings.FakeDatos.json`; en otros entornos, user-secrets o la variable `ConnectionStrings__Default`
-  (p. ej. `Server=mi-servidor;Database=TercerTiempo;User Id=tercertiempo;Password=...;Encrypt=True`). La conexión
+  (p. ej. `Server=mi-servidor;Database=Atilen;User Id=atilen;Password=...;Encrypt=True`). La conexión
   reintenta ante errores transitorios y usa consultas divididas para las colecciones.
 - `Jwt:*`: `ExpirationMinutes` (15, el token de acceso de las cuentas), `AdminExpirationMinutes` (720, el del
   administrador, que no renueva), `RefreshDays` (30, «Mantener la sesión iniciada»), `SessionHours` (12, sin marcarlo),
@@ -1402,28 +1402,28 @@ Hay dos contextos con sus migraciones: `AppDbContext` (la base de cada entorno) 
 reales). Al arrancar, la API aplica primero las de la base real y después las del entorno.
 
 ```bash
-dotnet ef migrations add NombreDeLaMigracion --project src/TercerTiempo.Infrastructure --startup-project src/TercerTiempo.Api --context AppDbContext --output-dir Persistence/Migrations
-dotnet ef migrations add NombreDeLaMigracion --project src/TercerTiempo.Infrastructure --startup-project src/TercerTiempo.Api --context RealDataDbContext --output-dir Persistence/RealDataMigrations
+dotnet ef migrations add NombreDeLaMigracion --project src/Atilen.Infrastructure --startup-project src/Atilen.Api --context AppDbContext --output-dir Persistence/Migrations
+dotnet ef migrations add NombreDeLaMigracion --project src/Atilen.Infrastructure --startup-project src/Atilen.Api --context RealDataDbContext --output-dir Persistence/RealDataMigrations
 ```
 
 ```bash
-dotnet test                       # tests/TercerTiempo.Domain.Tests y tests/TercerTiempo.Application.Tests
+dotnet test                       # tests/Atilen.Domain.Tests y tests/Atilen.Application.Tests
 ```
 
 (`dotnet-ef` está como herramienta local: `dotnet tool restore` si hace falta.) Con la API en ejecución desde Visual
 Studio los DLL de su `bin` quedan bloqueados: los dos contextos tienen fábrica de diseño (`AppDbContextFactory`,
 `RealDataDbContextFactory`), así que la migración se puede generar con
-`--startup-project src/TercerTiempo.Infrastructure` sin compilar la API ni parar el depurador (la cadena sale de
+`--startup-project src/Atilen.Infrastructure` sin compilar la API ni parar el depurador (la cadena sale de
 `ConnectionStrings__Default` / `ConnectionStrings__RealData` o, sin ellas, de las bases locales de desarrollo).
 
 Las migraciones son de SQL Server (`InitialCreate` recrea todo el esquema desde cero). Para empezar de cero basta con
 borrar la base de datos: al arrancar se vuelve a crear, migrar y sincronizar. Los tests del analizador de vídeo van
-aparte, con Python: `uv run pytest` en `src/TercerTiempo.Analisis`.
+aparte, con Python: `uv run pytest` en `src/Atilen.Analisis`.
 
 **Manual de uso en PDF.** `python scripts/manual-pdf/build.py` genera el PDF compacto del manual a partir de su
 exportación HTML de Claude Docs (`scripts/manual-pdf/manual.html`, que hay que volver a exportar al cambiar el
 documento): lo imprime Google Chrome sin ventana y lo deja en la carpeta que contiene el repositorio
-(`Manual de uso de Tercer Tiempo.pdf`). Admite otra entrada, otra salida y `--tamano` (9,5 pt por defecto).
+(`Manual de uso de Atilen.pdf`). Admite otra entrada, otra salida y `--tamano` (9,5 pt por defecto).
 
 ## Errores: códigos y mensajes en base de datos
 
@@ -1481,7 +1481,7 @@ ni el contenido, que lleva el token. Los textos están en `Application/Auth/Pass
   (`Email:Smtp:UserName`, `Email:Smtp:Password`); nunca en el repositorio.
 
 `Email:WebUrl` es la web a la que llevan los enlaces (en Docker la pone `compose.yaml` con `TT_PUBLIC_URL`) y
-`Email:FromName`, el nombre del remitente («Tercer Tiempo»). Si falta algo (la web, el servidor o el remitente), la API
+`Email:FromName`, el nombre del remitente («Atilen»). Si falta algo (la web, el servidor o el remitente), la API
 arranca igual, lo avisa en el log y no manda nada: `POST /api/auth/password/forgot` responde 503 `email.unavailable` y
 el alta sigue sin mandar el correo para verificar la cuenta (se pide después desde la cuenta).
 
@@ -1551,7 +1551,7 @@ entrenamientos, faltas, sanciones, pases, licencia...).
 
 ## Límite de llamadas y bloqueos
 
-`ClientThrottlingMiddleware` (`TercerTiempo.Hosting`, en la API y en el servicio de vídeo) con `ClientThrottle`
+`ClientThrottlingMiddleware` (`Atilen.Hosting`, en la API y en el servicio de vídeo) con `ClientThrottle`
 (Infrastructure/Security) cuenta en memoria las llamadas a `/api` y `/media` por IP y por IP + endpoint (método +
 patrón de ruta) en ventanas de `Throttling:WindowSeconds` (60 s; 300 llamadas por IP y 60 por endpoint). Al superar
 `RequestsPerWindow` o `RequestsPerEndpointPerWindow` la IP queda bloqueada `BanMinutes[n]` minutos según su
@@ -1565,6 +1565,38 @@ huellas y el avance que la web consulta cada pocos segundos (`…/callup/stamp`,
 deja `UseForwardedHeaders` con
 `ReverseProxy:ForwardLimit` proxies de confianza delante (1 con Nginx solo, 2 con un túnel o un Caddy delante).
 Es por proceso: con varias instancias haría falta compartir los contadores (Redis).
+
+## Cambio de nombre: de Tercer Tiempo a Atilen
+
+Desde el 03-12-2026 la app se llama **Atilen**. Lo dice todo: los proyectos (`Atilen.*`, `Atilen.slnx`), los espacios
+de nombres, los contenedores (`atilen-api-<entorno>`, `atilen-videos-<entorno>`, `atilen-db`), la red `atilen-net`, los
+volúmenes (`atilen-<entorno>-data` y `-keys`), las bases (`Atilen`, `atilen_DatosFake`, `atilen_DatosReales`,
+`atilen_Piloto`), el login `atilen_app`, los secretos de la API (`atilen-api`) y la carpeta `%LOCALAPPDATA%\Atilen` del
+trabajador de análisis y del visor. La migración `RenameToAtilen` cambia en cada base los mensajes de error y las filas
+de cookies que decían el nombre viejo; las migraciones anteriores conservan el texto de su día.
+
+En un equipo que ya tenía Tercer Tiempo, una vez traída la rama: `scripts\Rename-ToAtilen.ps1` (mejor primero con
+`-WhatIf`, que solo dice lo que haría). Para y quita los contenedores `tercer-tiempo-*`, copia cada volumen en su
+`atilen-*`, renombra las cuatro bases y el login (con su usuario en cada base), mueve `%LOCALAPPDATA%\TercerTiempo`,
+copia los secretos, cambia los nombres de los `.env` sin versionar y pasa a las carpetas nuevas lo que no va en git
+(los escudos y fotos de `src\Atilen.Api\data`, los pesos y salidas del analizador). No borra nada: al acabar dice qué
+queda con el nombre viejo. Después, `Start-Docker.ps1` como siempre.
+
+Al publicar la versión con el nombre nuevo:
+- Las sesiones abiertas siguen: el token de acceso viejo (emisor `TercerTiempo`) se rechaza y la web lo renueva sola.
+- Dejan de valer los enlaces de correo pendientes, como el de verificar la cuenta o el de poner una contraseña nueva:
+  Data Protection va ahora con el nombre `Atilen`. Se pide otro desde la web.
+- La app de autenticación del administrador sigue enseñando «Tercer Tiempo» hasta que se vuelva a dar de alta; los
+  códigos valen igual.
+
+Se quedan con el nombre viejo a propósito:
+- El bucket de R2 de pruebas, `tercertiempo-videos-pruebas`: los buckets no se renombran y tiene los vídeos de prueba.
+  El de publicación, aún por crear, será `atilen-videos`.
+- Los prefijos `TT_` de las variables de los `.env` y el paquete `tt_analisis` del Ojeador: son abreviaturas internas.
+  Cambiarlas obligaría a reescribir los `.env` de cada equipo y el analizador, y no se vería nada.
+- Las direcciones de los repositorios de GitHub (`TercerTiempo-Back`, `TercerTiempo-Front`), también en el agente de
+  usuario de las descargas, mientras los repositorios no se renombren.
+- Los nombres físicos de los ficheros `.mdf`/`.ldf` de las bases renombradas.
 
 ## Decisiones y siguientes pasos sugeridos
 

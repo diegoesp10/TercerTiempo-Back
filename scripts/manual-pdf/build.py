@@ -3,7 +3,7 @@
 Uso:  python build.py [manual.html] [salida.pdf] [--tamano 9.5]
 
 Sin argumentos toma el `manual.html` que hay junto al script (la última exportación del documento) y deja el PDF en la
-raíz del proyecto (`Manual de uso de Tercer Tiempo.pdf`). El HTML es el que exporta Claude Docs (solo el cuerpo: h1,
+raíz del proyecto (`Manual de uso de Atilen.pdf`). El HTML es el que exporta Claude Docs (solo el cuerpo: h1,
 h2, h3, p, listas, tablas, figuras); al cambiar el documento hay que volver a exportarlo aquí. El script lo envuelve
 en una página con estilo compacto (letra de 9,5 pt, márgenes estrechos) y lo imprime con Google Chrome en modo sin
 ventana. Edge solo queda de reserva: el 13-11-2026 terminaba sin escribir el PDF. No hace falta instalar nada más.
@@ -30,7 +30,7 @@ NAVEGADORES = [
 
 AQUI = Path(__file__).resolve().parent
 HTML_POR_DEFECTO = AQUI / "manual.html"
-PDF_POR_DEFECTO = AQUI.parents[2] / "Manual de uso de Tercer Tiempo.pdf"
+PDF_POR_DEFECTO = AQUI.parents[2] / "Manual de uso de Atilen.pdf"
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
@@ -79,7 +79,7 @@ def preparar(cuerpo: str, tamano: float) -> str:
     # Un dibujo incrustado no se exporta: queda su pie como nota.
     cuerpo = re.sub(r"<figure>(?:(?!</figure>).)*?<figcaption>(.*?)</figcaption>(?:(?!</figure>).)*?</figure>", r"<figure><figcaption>\1</figcaption></figure>", cuerpo, flags=re.S)
     cuerpo = re.sub(r"<figure>(?:(?!<figcaption>)(?!</figure>).)*</figure>", "", cuerpo, flags=re.S)
-    return f'<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Manual de uso de Tercer Tiempo</title><style>{ESTILO % {"tamano": tamano}}</style></head><body>{cuerpo}</body></html>'
+    return f'<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Manual de uso de Atilen</title><style>{ESTILO % {"tamano": tamano}}</style></head><body>{cuerpo}</body></html>'
 
 
 def navegador() -> Path:

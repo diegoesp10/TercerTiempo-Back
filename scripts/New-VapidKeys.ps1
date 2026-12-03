@@ -39,7 +39,7 @@ try {
 }
 
 if ($UserSecrets) {
-    $project = Join-Path $PSScriptRoot '..\src\TercerTiempo.Api'
+    $project = Join-Path $PSScriptRoot '..\src\Atilen.Api'
     foreach ($entry in @(@('WebPush:PublicKey', $keys.PublicKey), @('WebPush:PrivateKey', $keys.PrivateKey))) {
         dotnet user-secrets set $entry[0] $entry[1] --project $project | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "No se pudo guardar $($entry[0]) en los user-secrets de la API." }
