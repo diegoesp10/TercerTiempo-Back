@@ -90,16 +90,16 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                 columns: new[] { "Id", "Category", "Duration", "Name", "Provider", "Purpose", "SortOrder", "Storage" },
                 values: new object[,]
                 {
-                    { new Guid("01a16f00-0000-7000-8000-000000000101"), "Necessary", "Hasta cerrar sesión", "tt.token", "Tercer Tiempo", "Mantiene la sesión iniciada (token de acceso).", 10, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000102"), "Necessary", "Hasta cerrar sesión", "tt.account", "Tercer Tiempo", "Datos de tu cuenta para mostrar la web sin esperar a la API.", 20, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000103"), "Necessary", "13 meses", "tt.consent", "Tercer Tiempo", "Guarda tu elección sobre las cookies para no volver a preguntarte.", 30, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000104"), "Necessary", "Hasta cerrar la pestaña", "tt.admin-session", "Tercer Tiempo", "Sesión del panel de administración.", 40, "SessionStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000105"), "Preferences", "Permanente, hasta que la borres", "tt.theme", "Tercer Tiempo", "Tema claro u oscuro que eliges.", 10, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000106"), "Preferences", "Permanente, hasta que la borres", "tt.season", "Tercer Tiempo", "Temporada que estás consultando.", 20, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000107"), "Preferences", "Permanente, hasta que la borres", "tt.my-club-first", "Tercer Tiempo", "Si tu club sale primero en los listados.", 30, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000108"), "Preferences", "Permanente, hasta que la borres", "tt.home-competition", "Tercer Tiempo", "Última liga que has consultado en la portada.", 40, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000109"), "Analytics", "13 meses", "tt.aid", "Tercer Tiempo", "Identificador anónimo de tu navegador para contar visitantes, páginas vistas, búsquedas y clics. Los datos se quedan en Tercer Tiempo: no se envían a terceros.", 10, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000110"), "Analytics", "Hasta cerrar la pestaña", "tt.sid", "Tercer Tiempo", "Identificador anónimo de cada visita, para contar sesiones.", 20, "SessionStorage" }
+                    { new Guid("01a16f00-0000-7000-8000-000000000101"), "Necessary", "Hasta cerrar sesión", "tt.token", "Atilen", "Mantiene la sesión iniciada (token de acceso).", 10, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000102"), "Necessary", "Hasta cerrar sesión", "tt.account", "Atilen", "Datos de tu cuenta para mostrar la web sin esperar a la API.", 20, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000103"), "Necessary", "13 meses", "tt.consent", "Atilen", "Guarda tu elección sobre las cookies para no volver a preguntarte.", 30, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000104"), "Necessary", "Hasta cerrar la pestaña", "tt.admin-session", "Atilen", "Sesión del panel de administración.", 40, "SessionStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000105"), "Preferences", "Permanente, hasta que la borres", "tt.theme", "Atilen", "Tema claro u oscuro que eliges.", 10, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000106"), "Preferences", "Permanente, hasta que la borres", "tt.season", "Atilen", "Temporada que estás consultando.", 20, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000107"), "Preferences", "Permanente, hasta que la borres", "tt.my-club-first", "Atilen", "Si tu club sale primero en los listados.", 30, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000108"), "Preferences", "Permanente, hasta que la borres", "tt.home-competition", "Atilen", "Última liga que has consultado en la portada.", 40, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000109"), "Analytics", "13 meses", "tt.aid", "Atilen", "Identificador anónimo de tu navegador para contar visitantes, páginas vistas, búsquedas y clics. Los datos se quedan en Atilen: no se envían a terceros.", 10, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000110"), "Analytics", "Hasta cerrar la pestaña", "tt.sid", "Atilen", "Identificador anónimo de cada visita, para contar sesiones.", 20, "SessionStorage" }
                 });
 
             migrationBuilder.InsertData(

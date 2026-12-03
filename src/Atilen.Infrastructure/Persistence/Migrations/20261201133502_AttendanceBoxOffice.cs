@@ -86,7 +86,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
             migrationBuilder.InsertData(
                 table: "CookieDefinitions",
                 columns: new[] { "Id", "Category", "Duration", "Name", "Provider", "Purpose", "SortOrder", "Storage" },
-                values: new object[] { new Guid("01a16f00-0000-7000-8000-000000000119"), "Necessary", "Lo apuntado, hasta que llega al servidor; lo que distingue al móvil, hasta que lo borres", "tt.box-office.*", "Tercer Tiempo", "En la taquilla en directo de un partido: distingue este móvil de las otras puertas y guarda los que entran mientras no hay cobertura, para mandarlos en cuanto vuelva y no perder ninguno.", 80, "LocalStorage" });
+                values: new object[] { new Guid("01a16f00-0000-7000-8000-000000000119"), "Necessary", "Lo apuntado, hasta que llega al servidor; lo que distingue al móvil, hasta que lo borres", "tt.box-office.*", "Atilen", "En la taquilla en directo de un partido: distingue este móvil de las otras puertas y guarda los que entran mientras no hay cobertura, para mandarlos en cuanto vuelva y no perder ninguno.", 80, "LocalStorage" });
 
             migrationBuilder.UpdateData(
                 table: "ErrorMessages",

@@ -15,7 +15,7 @@ internal sealed partial class PasswordRulesValidator : IPasswordValidator<Applic
     private static readonly string[] CommonSequences =
     [
         "password", "contrasena", "qwerty", "asdfgh", "zxcvbn", "123456", "654321", "abcdef", "abc123", "111111", "000000",
-        "iloveyou", "letmein", "welcome", "atilen", "tercertiempo",
+        "iloveyou", "letmein", "welcome", "atilen",
     ];
 
     // Palabras que con números y símbolos alrededor siguen siendo lo primero que se prueba («Futbol2026!», «P4ssw0rd!»).
@@ -24,7 +24,7 @@ internal sealed partial class PasswordRulesValidator : IPasswordValidator<Applic
         "password", "contrasena", "qwerty", "admin", "administrador", "usuario", "user", "bienvenido", "welcome", "hola",
         "clave", "secreto", "acceso", "futbol", "football", "soccer", "balon", "gol", "goles", "campeon", "liga", "temporada",
         "equipo", "club", "entrenador", "jugador", "portero", "asturias", "oviedo", "realoviedo", "gijon", "sporting", "aviles",
-        "atilen", "tercertiempo", "madrid", "realmadrid", "barcelona", "barca", "athletic", "valencia", "betis", "sevilla", "atleti",
+        "atilen", "madrid", "realmadrid", "barcelona", "barca", "athletic", "valencia", "betis", "sevilla", "atleti",
         "liverpool", "manchester", "messi", "ronaldo", "cristiano", "teamo", "amor", "princesa", "dragon", "monkey", "master",
         "superman", "batman", "pokemon", "sunshine", "shadow", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
         "agosto", "septiembre", "octubre", "noviembre", "diciembre", "verano", "invierno", "primavera", "otono",

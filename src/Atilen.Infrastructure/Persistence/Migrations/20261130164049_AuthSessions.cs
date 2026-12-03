@@ -50,7 +50,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
             migrationBuilder.InsertData(
                 table: "CookieDefinitions",
                 columns: new[] { "Id", "Category", "Duration", "Name", "Provider", "Purpose", "SortOrder", "Storage" },
-                values: new object[] { new Guid("01a16f00-0000-7000-8000-000000000118"), "Necessary", "30 días sin entrar con «Mantener la sesión iniciada»; si no, al cerrar el navegador", "tt.refresh", "Tercer Tiempo", "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Tercer Tiempo: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.", 15, "Cookie" });
+                values: new object[] { new Guid("01a16f00-0000-7000-8000-000000000118"), "Necessary", "30 días sin entrar con «Mantener la sesión iniciada»; si no, al cerrar el navegador", "tt.refresh", "Atilen", "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Atilen: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.", 15, "Cookie" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_AuthSessions_PreviousTokenHash",

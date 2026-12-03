@@ -18,13 +18,13 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                 columns: new[] { "Id", "Category", "Duration", "Name", "Provider", "Purpose", "SortOrder", "Storage" },
                 values: new object[,]
                 {
-                    { new Guid("01a16f00-0000-7000-8000-000000000111"), "Necessary", "Hasta cerrar sesión", "tt.active-session", "Tercer Tiempo", "Deja una sola sesión abierta en el navegador (la de tu cuenta o la del administrador) en todas tus pestañas.", 50, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000112"), "Necessary", "Hasta cerrar la pestaña", "tt.reloaded-for", "Tercer Tiempo", "Evita recargar la página más de una vez cuando se publica una versión nueva de la web.", 60, "SessionStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000113"), "Necessary", "Hasta terminar o cancelar la subida", "tt.video-upload.*", "Tercer Tiempo", "Permite reanudar la subida de un vídeo de partido si se corta: nombre y tamaño del fichero y hasta dónde se envió.", 70, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000114"), "Preferences", "Permanente, hasta que la borres", "tt.search-recent", "Tercer Tiempo", "Tus últimas búsquedas, para repetirlas con un clic.", 50, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000115"), "Preferences", "Permanente, hasta que la borres", "tt.calendar.view", "Tercer Tiempo", "Vista del calendario de la plantilla que prefieres (mes, semana, día o lista).", 60, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000116"), "Preferences", "Permanente, hasta que la borres", "tt.attendance.view", "Tercer Tiempo", "Vista de la asistencia a los entrenamientos que prefieres.", 70, "LocalStorage" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000117"), "Preferences", "Permanente, hasta que la borres", "tt.group.*", "Tercer Tiempo", "Si quieres cada lista de jugadores agrupada por posición.", 80, "LocalStorage" }
+                    { new Guid("01a16f00-0000-7000-8000-000000000111"), "Necessary", "Hasta cerrar sesión", "tt.active-session", "Atilen", "Deja una sola sesión abierta en el navegador (la de tu cuenta o la del administrador) en todas tus pestañas.", 50, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000112"), "Necessary", "Hasta cerrar la pestaña", "tt.reloaded-for", "Atilen", "Evita recargar la página más de una vez cuando se publica una versión nueva de la web.", 60, "SessionStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000113"), "Necessary", "Hasta terminar o cancelar la subida", "tt.video-upload.*", "Atilen", "Permite reanudar la subida de un vídeo de partido si se corta: nombre y tamaño del fichero y hasta dónde se envió.", 70, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000114"), "Preferences", "Permanente, hasta que la borres", "tt.search-recent", "Atilen", "Tus últimas búsquedas, para repetirlas con un clic.", 50, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000115"), "Preferences", "Permanente, hasta que la borres", "tt.calendar.view", "Atilen", "Vista del calendario de la plantilla que prefieres (mes, semana, día o lista).", 60, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000116"), "Preferences", "Permanente, hasta que la borres", "tt.attendance.view", "Atilen", "Vista de la asistencia a los entrenamientos que prefieres.", 70, "LocalStorage" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000117"), "Preferences", "Permanente, hasta que la borres", "tt.group.*", "Atilen", "Si quieres cada lista de jugadores agrupada por posición.", 80, "LocalStorage" }
                 });
 
             migrationBuilder.UpdateData(

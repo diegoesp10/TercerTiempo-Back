@@ -481,13 +481,13 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         {
                             Code = "auth.club_not_in_catalog",
                             Language = "es",
-                            Message = "Elige tu club de la lista: solo pueden darse de alta los clubes de las ligas que sigue Tercer Tiempo."
+                            Message = "Elige tu club de la lista: solo pueden darse de alta los clubes de las ligas que sigue Atilen."
                         },
                         new
                         {
                             Code = "auth.club_already_registered",
                             Language = "es",
-                            Message = "{0} ya tiene cuenta en Tercer Tiempo."
+                            Message = "{0} ya tiene cuenta en Atilen."
                         },
                         new
                         {
@@ -1177,7 +1177,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         {
                             Code = "license.required",
                             Language = "es",
-                            Message = "Este equipo no tiene licencia vigente en Tercer Tiempo. Sus datos se conservan, pero el club debe renovar la licencia para que el cuerpo técnico y los jugadores vuelvan a verlos."
+                            Message = "Este equipo no tiene licencia vigente en Atilen. Sus datos se conservan, pero el club debe renovar la licencia para que el cuerpo técnico y los jugadores vuelvan a verlos."
                         },
                         new
                         {

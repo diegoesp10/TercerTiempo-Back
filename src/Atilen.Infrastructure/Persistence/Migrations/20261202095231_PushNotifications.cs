@@ -71,8 +71,8 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                 columns: new[] { "Id", "Category", "Duration", "Name", "Provider", "Purpose", "SortOrder", "Storage" },
                 values: new object[,]
                 {
-                    { new Guid("01a16f00-0000-7000-8000-000000000120"), "Necessary", "Hasta que borres los datos del sitio en tu navegador", "sw.js", "Tercer Tiempo", "Programa de la web que el navegador deja instalado: permite añadir Tercer Tiempo a la pantalla de inicio como una app y recibir las notificaciones que actives. Solo guarda la página que sale cuando no hay conexión; no guarda datos tuyos ni lo que haces.", 90, "ServiceWorker" },
-                    { new Guid("01a16f00-0000-7000-8000-000000000121"), "Preferences", "Hasta que las desactives, salgas de tu cuenta o quites el dispositivo en los ajustes", "push-subscription", "Tercer Tiempo", "Solo si activas las notificaciones: la suscripción de tu navegador a su servicio de notificaciones (Google, Mozilla, Apple o Microsoft, según el navegador) y las claves para cifrarlas, de modo que ese servicio no puede leerlas. Tercer Tiempo guarda la misma suscripción unida a tu cuenta para mandarte tus avisos.", 90, "PushSubscription" }
+                    { new Guid("01a16f00-0000-7000-8000-000000000120"), "Necessary", "Hasta que borres los datos del sitio en tu navegador", "sw.js", "Atilen", "Programa de la web que el navegador deja instalado: permite añadir Atilen a la pantalla de inicio como una app y recibir las notificaciones que actives. Solo guarda la página que sale cuando no hay conexión; no guarda datos tuyos ni lo que haces.", 90, "ServiceWorker" },
+                    { new Guid("01a16f00-0000-7000-8000-000000000121"), "Preferences", "Hasta que las desactives, salgas de tu cuenta o quites el dispositivo en los ajustes", "push-subscription", "Atilen", "Solo si activas las notificaciones: la suscripción de tu navegador a su servicio de notificaciones (Google, Mozilla, Apple o Microsoft, según el navegador) y las claves para cifrarlas, de modo que ese servicio no puede leerlas. Atilen guarda la misma suscripción unida a tu cuenta para mandarte tus avisos.", 90, "PushSubscription" }
                 });
 
             migrationBuilder.InsertData(
@@ -84,7 +84,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                     { "push.kind_invalid", "es", "Ese tipo de aviso no existe." },
                     { "push.no_device", "es", "Activa primero las notificaciones en este dispositivo." },
                     { "push.not_configured", "es", "Las notificaciones push no están disponibles en este servidor." },
-                    { "push.service_not_allowed", "es", "Tu navegador usa un servicio de notificaciones que Tercer Tiempo no admite. Prueba con Chrome, Edge, Firefox o Safari." },
+                    { "push.service_not_allowed", "es", "Tu navegador usa un servicio de notificaciones que Atilen no admite. Prueba con Chrome, Edge, Firefox o Safari." },
                     { "push.subscription_invalid", "es", "La suscripción del navegador a las notificaciones no es válida. Desactívalas y vuelve a activarlas." },
                     { "push.test_too_soon", "es", "Acabas de enviar una notificación de prueba. Espera unos segundos para mandar otra." }
                 });

@@ -924,13 +924,13 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         {
                             Code = "auth.club_not_in_catalog",
                             Language = "es",
-                            Message = "Elige tu club de la lista: solo pueden darse de alta los clubes de las ligas que sigue Tercer Tiempo."
+                            Message = "Elige tu club de la lista: solo pueden darse de alta los clubes de las ligas que sigue Atilen."
                         },
                         new
                         {
                             Code = "auth.club_already_registered",
                             Language = "es",
-                            Message = "{0} ya tiene cuenta en Tercer Tiempo."
+                            Message = "{0} ya tiene cuenta en Atilen."
                         },
                         new
                         {
@@ -2208,7 +2208,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         {
                             Code = "license.required",
                             Language = "es",
-                            Message = "Este equipo no tiene licencia vigente en Tercer Tiempo. Sus datos se conservan, pero el club debe renovar la licencia para que el cuerpo técnico y los jugadores vuelvan a verlos."
+                            Message = "Este equipo no tiene licencia vigente en Atilen. Sus datos se conservan, pero el club debe renovar la licencia para que el cuerpo técnico y los jugadores vuelvan a verlos."
                         },
                         new
                         {
@@ -2352,7 +2352,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         {
                             Code = "push.service_not_allowed",
                             Language = "es",
-                            Message = "Tu navegador usa un servicio de notificaciones que Tercer Tiempo no admite. Prueba con Chrome, Edge, Firefox o Safari."
+                            Message = "Tu navegador usa un servicio de notificaciones que Atilen no admite. Prueba con Chrome, Edge, Firefox o Safari."
                         },
                         new
                         {
@@ -2862,7 +2862,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         {
                             Code = "pass.no_club",
                             Language = "es",
-                            Message = "Este equipo no tiene club en Tercer Tiempo: sin club no hay pases ni solicitudes."
+                            Message = "Este equipo no tiene club en Atilen: sin club no hay pases ni solicitudes."
                         },
                         new
                         {
@@ -7353,7 +7353,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta cerrar sesión",
                             Name = "tt.token",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Token de acceso de tu sesión: caduca a los 15 minutos y se renueva solo mientras usas la web.",
                             SortOrder = 10,
                             Storage = "LocalStorage"
@@ -7364,7 +7364,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta cerrar sesión",
                             Name = "tt.account",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Datos de tu cuenta para mostrar la web sin esperar a la API.",
                             SortOrder = 20,
                             Storage = "LocalStorage"
@@ -7375,7 +7375,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "13 meses",
                             Name = "tt.consent",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Guarda tu elección sobre las cookies para no volver a preguntarte.",
                             SortOrder = 30,
                             Storage = "LocalStorage"
@@ -7386,7 +7386,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta cerrar la pestaña",
                             Name = "tt.admin-session",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Sesión del panel de administración.",
                             SortOrder = 40,
                             Storage = "SessionStorage"
@@ -7397,7 +7397,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.theme",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Tema claro u oscuro que eliges.",
                             SortOrder = 10,
                             Storage = "LocalStorage"
@@ -7408,7 +7408,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.season",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Temporada que estás consultando.",
                             SortOrder = 20,
                             Storage = "LocalStorage"
@@ -7419,7 +7419,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.my-club-first",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Si tu club sale primero en los listados.",
                             SortOrder = 30,
                             Storage = "LocalStorage"
@@ -7430,7 +7430,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.home-competition",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Última liga que has consultado en la portada.",
                             SortOrder = 40,
                             Storage = "LocalStorage"
@@ -7441,8 +7441,8 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Analytics",
                             Duration = "13 meses",
                             Name = "tt.aid",
-                            Provider = "Tercer Tiempo",
-                            Purpose = "Identificador anónimo de tu navegador para contar visitantes, páginas vistas, búsquedas y clics. Los datos se quedan en Tercer Tiempo: no se envían a terceros.",
+                            Provider = "Atilen",
+                            Purpose = "Identificador anónimo de tu navegador para contar visitantes, páginas vistas, búsquedas y clics. Los datos se quedan en Atilen: no se envían a terceros.",
                             SortOrder = 10,
                             Storage = "LocalStorage"
                         },
@@ -7452,7 +7452,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Analytics",
                             Duration = "Hasta cerrar la pestaña",
                             Name = "tt.sid",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Identificador anónimo de cada visita, para contar sesiones.",
                             SortOrder = 20,
                             Storage = "SessionStorage"
@@ -7463,7 +7463,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta cerrar sesión",
                             Name = "tt.active-session",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Deja una sola sesión abierta en el navegador (la de tu cuenta o la del administrador) en todas tus pestañas.",
                             SortOrder = 50,
                             Storage = "LocalStorage"
@@ -7474,7 +7474,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta cerrar la pestaña",
                             Name = "tt.reloaded-for",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Evita recargar la página más de una vez cuando se publica una versión nueva de la web.",
                             SortOrder = 60,
                             Storage = "SessionStorage"
@@ -7485,7 +7485,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta terminar o cancelar la subida",
                             Name = "tt.video-upload.*",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Permite reanudar la subida de un vídeo de partido si se corta: nombre y tamaño del fichero y hasta dónde se envió.",
                             SortOrder = 70,
                             Storage = "LocalStorage"
@@ -7496,7 +7496,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.search-recent",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Tus últimas búsquedas, para repetirlas con un clic.",
                             SortOrder = 50,
                             Storage = "LocalStorage"
@@ -7507,7 +7507,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.calendar.view",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Vista del calendario de la plantilla que prefieres (mes, semana, día o lista).",
                             SortOrder = 60,
                             Storage = "LocalStorage"
@@ -7518,7 +7518,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.attendance.view",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Vista de la asistencia a los entrenamientos que prefieres.",
                             SortOrder = 70,
                             Storage = "LocalStorage"
@@ -7529,7 +7529,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Permanente, hasta que la borres",
                             Name = "tt.group.*",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "Si quieres cada lista de jugadores agrupada por posición.",
                             SortOrder = 80,
                             Storage = "LocalStorage"
@@ -7540,8 +7540,8 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "30 días sin entrar con «Mantener la sesión iniciada»; si no, al cerrar el navegador",
                             Name = "tt.refresh",
-                            Provider = "Tercer Tiempo",
-                            Purpose = "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Tercer Tiempo: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.",
+                            Provider = "Atilen",
+                            Purpose = "Renueva tu sesión sin volver a escribir la contraseña. Solo la lee el servidor de Atilen: el código de la web no puede acceder a ella y se cambia por otra en cada renovación.",
                             SortOrder = 15,
                             Storage = "Cookie"
                         },
@@ -7551,7 +7551,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Lo apuntado, hasta que llega al servidor; lo que distingue al móvil, hasta que lo borres",
                             Name = "tt.box-office.*",
-                            Provider = "Tercer Tiempo",
+                            Provider = "Atilen",
                             Purpose = "En la taquilla en directo de un partido: distingue este móvil de las otras puertas y guarda los que entran mientras no hay cobertura, para mandarlos en cuanto vuelva y no perder ninguno.",
                             SortOrder = 80,
                             Storage = "LocalStorage"
@@ -7562,8 +7562,8 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Necessary",
                             Duration = "Hasta que borres los datos del sitio en tu navegador",
                             Name = "sw.js",
-                            Provider = "Tercer Tiempo",
-                            Purpose = "Programa de la web que el navegador deja instalado: permite añadir Tercer Tiempo a la pantalla de inicio como una app y recibir las notificaciones que actives. Solo guarda la página que sale cuando no hay conexión; no guarda datos tuyos ni lo que haces.",
+                            Provider = "Atilen",
+                            Purpose = "Programa de la web que el navegador deja instalado: permite añadir Atilen a la pantalla de inicio como una app y recibir las notificaciones que actives. Solo guarda la página que sale cuando no hay conexión; no guarda datos tuyos ni lo que haces.",
                             SortOrder = 90,
                             Storage = "ServiceWorker"
                         },
@@ -7573,8 +7573,8 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                             Category = "Preferences",
                             Duration = "Hasta que las desactives, salgas de tu cuenta o quites el dispositivo en los ajustes",
                             Name = "push-subscription",
-                            Provider = "Tercer Tiempo",
-                            Purpose = "Solo si activas las notificaciones: la suscripción de tu navegador a su servicio de notificaciones (Google, Mozilla, Apple o Microsoft, según el navegador) y las claves para cifrarlas, de modo que ese servicio no puede leerlas. Tercer Tiempo guarda la misma suscripción unida a tu cuenta para mandarte tus avisos.",
+                            Provider = "Atilen",
+                            Purpose = "Solo si activas las notificaciones: la suscripción de tu navegador a su servicio de notificaciones (Google, Mozilla, Apple o Microsoft, según el navegador) y las claves para cifrarlas, de modo que ese servicio no puede leerlas. Atilen guarda la misma suscripción unida a tu cuenta para mandarte tus avisos.",
                             SortOrder = 90,
                             Storage = "PushSubscription"
                         });

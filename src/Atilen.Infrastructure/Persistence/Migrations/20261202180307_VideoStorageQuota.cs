@@ -63,7 +63,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                     { "license.storage_contract_required", "es", "El espacio de vídeo se amplía una vez contratada la licencia de club; durante la prueba tienes el espacio que incluye." },
                     { "license.storage_packs_range", "es", "Un club puede tener entre 0 y {0} ampliaciones de espacio." },
                     { "license.storage_too_small", "es", "Los vídeos del club ocupan {0} y el espacio se quedaría en {1}. Borra vídeos antes de reducirlo." },
-                    { "video.club_required", "es", "Los vídeos se guardan en el espacio del club: este equipo no tiene un club en Tercer Tiempo." },
+                    { "video.club_required", "es", "Los vídeos se guardan en el espacio del club: este equipo no tiene un club en Atilen." },
                     { "video.club_storage_full", "es", "El vídeo ocupa {0} y al club le quedan {1} libres de {2}. Borra vídeos que ya no necesitéis o amplía el espacio desde la licencia del club." }
                 });
 

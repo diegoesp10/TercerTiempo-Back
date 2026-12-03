@@ -86,7 +86,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                     { "license.payment_cancelled", "es", "Ese pago se canceló; inicia uno nuevo." },
                     { "license.payment_not_confirmed", "es", "La pasarela no ha confirmado el pago todavía." },
                     { "license.payment_not_found", "es", "El pago '{0}' no existe o no es de tu club." },
-                    { "license.required", "es", "Este equipo no tiene licencia vigente en Tercer Tiempo. Sus datos se conservan, pero el club debe renovar la licencia para que el cuerpo técnico y los jugadores vuelvan a verlos." },
+                    { "license.required", "es", "Este equipo no tiene licencia vigente en Atilen. Sus datos se conservan, pero el club debe renovar la licencia para que el cuerpo técnico y los jugadores vuelvan a verlos." },
                     { "license.viewer_required", "es", "Para ver las actas internas y los vídeos de otros equipos tu cuenta debe pertenecer a un equipo con licencia vigente." }
                 });
 

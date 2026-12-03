@@ -296,7 +296,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                     { "pass.empty", "es", "El pase tiene que incluir el acta interna, el vídeo o los dos." },
                     { "pass.expired", "es", "Este pase caducó sin canjearse: pide otro al club." },
                     { "pass.match_not_played", "es", "Solo hay pases de partidos ya jugados." },
-                    { "pass.no_club", "es", "Este equipo no tiene club en Tercer Tiempo: sin club no hay pases ni solicitudes." },
+                    { "pass.no_club", "es", "Este equipo no tiene club en Atilen: sin club no hay pases ni solicitudes." },
                     { "pass.no_video", "es", "La plantilla no tiene vídeo de este partido: el pase no puede incluirlo." },
                     { "pass.not_for_you", "es", "Este pase es para la persona que lo solicitó." },
                     { "pass.not_found", "es", "Ese código de pase no existe: revisa que esté bien escrito." },

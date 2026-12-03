@@ -122,7 +122,7 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                     { "reschedule.not_allowed", "es", "Los cambios de horario los piden y los contestan la cuenta del club o un técnico con licencia de uno de los dos equipos del partido." },
                     { "reschedule.not_confirmed", "es", "Confirma que lo aceptas: el acuerdo se manda a la federación." },
                     { "reschedule.not_found", "es", "Esa solicitud de cambio de horario no existe o no es de este partido." },
-                    { "reschedule.other_team_unavailable", "es", "{0} no tiene una cuenta de club con licencia en Tercer Tiempo: el cambio de horario tendrás que hablarlo con ellos por otra vía." },
+                    { "reschedule.other_team_unavailable", "es", "{0} no tiene una cuenta de club con licencia en Atilen: el cambio de horario tendrás que hablarlo con ellos por otra vía." },
                     { "reschedule.own_proposal", "es", "Esa propuesta es de tu equipo: la tiene que aceptar el otro equipo." },
                     { "reschedule.proposal_changed", "es", "La propuesta ha cambiado mientras la mirabas: revisa la nueva antes de aceptarla." },
                     { "reschedule.proposal_past", "es", "La hora de esa propuesta ya ha pasado: propón otra." },

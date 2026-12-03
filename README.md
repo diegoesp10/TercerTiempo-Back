@@ -1566,40 +1566,6 @@ deja `UseForwardedHeaders` con
 `ReverseProxy:ForwardLimit` proxies de confianza delante (1 con Nginx solo, 2 con un túnel o un Caddy delante).
 Es por proceso: con varias instancias haría falta compartir los contadores (Redis).
 
-## Cambio de nombre: de Tercer Tiempo a Atilen
-
-Desde el 03-12-2026 la app se llama **Atilen**. Lo dice todo: los proyectos (`Atilen.*`, `Atilen.slnx`), los espacios
-de nombres, los contenedores (`atilen-api-<entorno>`, `atilen-videos-<entorno>`, `atilen-db`), la red `atilen-net`, los
-volúmenes (`atilen-<entorno>-data` y `-keys`), las bases (`Atilen`, `atilen_DatosFake`, `atilen_DatosReales`,
-`atilen_Piloto`), el login `atilen_app`, los secretos de la API (`atilen-api`) y la carpeta `%LOCALAPPDATA%\Atilen` del
-trabajador de análisis y del visor. La migración `RenameToAtilen` cambia en cada base los mensajes de error y las filas
-de cookies que decían el nombre viejo; las migraciones anteriores conservan el texto de su día.
-
-En un equipo que ya tenía Tercer Tiempo, una vez traída la rama: `scripts\Rename-ToAtilen.ps1` (mejor primero con
-`-WhatIf`, que solo dice lo que haría). Para y quita los contenedores `tercer-tiempo-*`, copia cada volumen en su
-`atilen-*`, renombra las cuatro bases y el login (con su usuario en cada base), mueve `%LOCALAPPDATA%\TercerTiempo`,
-copia los secretos, cambia los nombres de los `.env` sin versionar y pasa a las carpetas nuevas lo que no va en git
-(los escudos y fotos de `src\Atilen.Api\data`, los pesos y salidas del analizador). No borra nada: al acabar dice qué
-queda con el nombre viejo. Después, `Start-Docker.ps1` como siempre.
-
-Los repositorios de GitHub también han cambiado de nombre: `Atilen-Back` y `Atilen-Front` (GitHub redirige las
-direcciones viejas). En un clon anterior conviene apuntar el remoto a la nueva:
-`git remote set-url origin https://github.com/diegoesp10/Atilen-Back.git` (y `Atilen-Front` en el del frontal).
-
-Al publicar la versión con el nombre nuevo:
-- Las sesiones abiertas siguen: el token de acceso viejo (emisor `TercerTiempo`) se rechaza y la web lo renueva sola.
-- Dejan de valer los enlaces de correo pendientes, como el de verificar la cuenta o el de poner una contraseña nueva:
-  Data Protection va ahora con el nombre `Atilen`. Se pide otro desde la web.
-- La app de autenticación del administrador sigue enseñando «Tercer Tiempo» hasta que se vuelva a dar de alta; los
-  códigos valen igual.
-
-Se quedan con el nombre viejo a propósito:
-- El bucket de R2 de pruebas, `tercertiempo-videos-pruebas`: los buckets no se renombran y tiene los vídeos de prueba.
-  El de publicación, aún por crear, será `atilen-videos`.
-- Los prefijos `TT_` de las variables de los `.env` y el paquete `tt_analisis` del Ojeador: son abreviaturas internas.
-  Cambiarlas obligaría a reescribir los `.env` de cada equipo y el analizador, y no se vería nada.
-- Los nombres físicos de los ficheros `.mdf`/`.ldf` de las bases renombradas.
-
 ## Decisiones y siguientes pasos sugeridos
 
 - **Identidad separada del dominio**: Identity gestiona credenciales; `Player`, `Coach` y `Club` son los agregados de negocio.
