@@ -82,7 +82,9 @@ public sealed record AttendanceExportDto(string FileName, byte[] Content);
 
 public sealed record GetClubAttendanceQuery(Guid? TeamId) : IQuery<ClubAttendanceDto>;
 
-public sealed record ExportClubAttendanceQuery(Guid? TeamId) : IQuery<AttendanceExportDto>;
+// Sin MatchIds, toda la temporada (o la del equipo TeamId); con ellos, solo esos partidos (uno o varios), de los que tengan
+// taquilla apuntada.
+public sealed record ExportClubAttendanceQuery(Guid? TeamId, IReadOnlyList<Guid>? MatchIds = null) : IQuery<AttendanceExportDto>;
 
 public sealed record RecordMatchAttendanceCommand(Guid MatchId, int FreeEntries, IReadOnlyList<TicketSaleInput>? Tickets, string? Notes, string? Stamp)
     : ICommand<MatchAttendanceDto>;
@@ -398,11 +400,15 @@ internal sealed class ExportClubAttendanceHandler(
 {
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
 
+    // Más partidos que estos de una vez no caben en una temporada: el resto se ignora.
+    public const int MaxMatches = 200;
+
     public async Task<AttendanceExportDto> Handle(ExportClubAttendanceQuery query, CancellationToken cancellationToken)
     {
         var data = await attendance.Handle(new GetClubAttendanceQuery(query.TeamId), cancellationToken);
+        var chosen = query.MatchIds is { Count: > 0 } ids ? ids.Take(MaxMatches).ToHashSet() : null;
         var rows = data.Matches
-            .Where(r => r.Recorded)
+            .Where(r => r.Recorded && (chosen is null || chosen.Contains(r.MatchId)))
             .OrderBy(r => r.Match.KickoffAt)
             .ToList();
 
@@ -433,11 +439,28 @@ internal sealed class ExportClubAttendanceHandler(
             rows.Sum(r => r.Spectators ?? 0).ToString(Spanish), rows.Sum(r => r.FreeEntries).ToString(Spanish), string.Empty, string.Empty,
             rows.Sum(r => r.TicketsSold).ToString(Spanish), Euros(rows.Sum(r => r.RevenueCents)), string.Empty));
 
-        var season = (data.SeasonLabel ?? "temporada").Replace('/', '-');
-        var team = query.TeamId is { } id ? data.Teams.FirstOrDefault(t => t.TeamId == id)?.TeamName : null;
-        var fileName = $"Taquilla {team ?? "del club"} {season}.csv";
-        return new AttendanceExportDto(fileName, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(csv.ToString())]);
+        return new AttendanceExportDto(FileName(data, query.TeamId, chosen is null ? null : rows), [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(csv.ToString())]);
     }
+
+    // Un partido: «Taquilla Local - Visitante dd-mm-aaaa» (uno propio sin rival, por su nombre); varios: la temporada con
+    // cuántos; toda: la temporada.
+    private static string FileName(ClubAttendanceDto data, Guid? teamId, IReadOnlyList<MatchAttendanceDto>? chosen)
+    {
+        if (chosen is [var one])
+        {
+            var match = one.Own is { Opponent: null } own ? own.Title ?? one.Match.AwayTeam.Name : $"{one.Match.HomeTeam.Name} - {one.Match.AwayTeam.Name}";
+            return Safe($"Taquilla {match} {SpainTime.Local(one.Match.KickoffAt).ToString("dd-MM-yyyy", Spanish)}") + ".csv";
+        }
+        var season = (data.SeasonLabel ?? "temporada").Replace('/', '-');
+        var team = teamId is { } id ? data.Teams.FirstOrDefault(t => t.TeamId == id)?.TeamName : null;
+        var count = chosen is null ? "" : $" ({chosen.Count} {(chosen.Count == 1 ? "partido" : "partidos")})";
+        return Safe($"Taquilla {team ?? "del club"} {season}{count}") + ".csv";
+    }
+
+    // Lo que Windows, macOS o Linux no admiten en el nombre de un archivo (los nombres de los equipos llevan de todo).
+    private static string Safe(string name) => string.Concat(name.Select(c => char.IsControl(c) || InvalidNameChars.Contains(c) ? '-' : c));
+
+    private const string InvalidNameChars = """\/:*?"<>|""";
 
     private static string Euros(long cents) => (cents / 100m).ToString("0.00", Spanish);
 

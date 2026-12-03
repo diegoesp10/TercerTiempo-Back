@@ -35,14 +35,14 @@ internal static class AttendanceEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapGet("/export", async (Guid? teamId, IAttendanceRepository attendance, CancellationToken ct) =>
+        group.MapGet("/export", async (Guid? teamId, Guid[]? matchId, IAttendanceRepository attendance, CancellationToken ct) =>
             {
-                var file = await attendance.ExportAsync(teamId, ct);
+                var file = await attendance.ExportAsync(teamId, matchId, ct);
                 return Results.File(file.Content, "text/csv; charset=utf-8", file.FileName);
             })
             .WithName("ExportClubAttendance")
-            .WithSummary("Exportar la taquilla a CSV")
-            .WithDescription("Solo cuentas de club. Hoja CSV para Excel (punto y coma, coma decimal, UTF-8 con BOM) con una fila por tipo de entrada de cada partido en casa con taquilla de la temporada que se está viendo y una fila final de totales.")
+            .WithSummary("Exportar la taquilla")
+            .WithDescription("Solo cuentas de club. Hoja CSV para Excel (punto y coma, coma decimal, UTF-8 con BOM) con una fila por tipo de entrada de cada partido en casa con taquilla y una fila final de totales. Sin matchId, toda la temporada que se está viendo (o la del equipo teamId); con uno o varios matchId (matchId=…&matchId=…, hasta 200), solo esos partidos, de los que tengan taquilla apuntada. El nombre del archivo dice el partido (uno) o la temporada y cuántos (varios).")
             .Produces(StatusCodes.Status200OK, contentType: "text/csv")
             .ProducesProblem(StatusCodes.Status403Forbidden);
 

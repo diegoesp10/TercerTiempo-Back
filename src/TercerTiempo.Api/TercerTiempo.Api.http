@@ -201,8 +201,12 @@ Content-Type: application/json
   "stamp": "PEGA_AQUI_EL_STAMP_DE_GET_ATTENDANCE"
 }
 
-### Club: la taquilla de la temporada en CSV (para Excel)
+### Club: exportar la taquilla de toda la temporada (CSV para Excel)
 GET {{baseUrl}}/api/clubs/me/attendance/export
+Authorization: Bearer {{token}}
+
+### Club: exportar solo unos partidos (uno o varios matchId)
+GET {{baseUrl}}/api/clubs/me/attendance/export?matchId={{matchId}}
 Authorization: Bearer {{token}}
 
 ### Enlace de la puerta, sin cuenta: la taquilla de ese partido

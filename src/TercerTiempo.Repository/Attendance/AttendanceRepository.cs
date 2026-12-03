@@ -10,7 +10,7 @@ public interface IAttendanceRepository
     Task<ClubAttendanceDto> GetClubAttendanceAsync(Guid? teamId, CancellationToken cancellationToken = default);
     Task<MatchAttendanceDto> RecordAsync(Guid matchId, MatchAttendanceRequest request, CancellationToken cancellationToken = default);
     Task<MatchAttendanceDto> DeleteAsync(Guid matchId, CancellationToken cancellationToken = default);
-    Task<AttendanceExportDto> ExportAsync(Guid? teamId, CancellationToken cancellationToken = default);
+    Task<AttendanceExportDto> ExportAsync(Guid? teamId, IReadOnlyList<Guid>? matchIds, CancellationToken cancellationToken = default);
 
     Task<MatchAttendanceDto> CreateOwnMatchAsync(OwnMatchRequest request, CancellationToken cancellationToken = default);
     Task<MatchAttendanceDto> UpdateOwnMatchAsync(Guid id, OwnMatchRequest request, CancellationToken cancellationToken = default);
@@ -91,8 +91,8 @@ internal sealed class AttendanceRepository(
     public Task<MatchAttendanceDto> DeleteAsync(Guid matchId, CancellationToken cancellationToken = default) =>
         delete.Handle(new DeleteMatchAttendanceCommand(matchId), cancellationToken);
 
-    public Task<AttendanceExportDto> ExportAsync(Guid? teamId, CancellationToken cancellationToken = default) =>
-        export.Handle(new ExportClubAttendanceQuery(teamId), cancellationToken);
+    public Task<AttendanceExportDto> ExportAsync(Guid? teamId, IReadOnlyList<Guid>? matchIds, CancellationToken cancellationToken = default) =>
+        export.Handle(new ExportClubAttendanceQuery(teamId, matchIds), cancellationToken);
 
     public Task<MatchAttendanceDto> CreateOwnMatchAsync(OwnMatchRequest request, CancellationToken cancellationToken = default) =>
         createOwnMatch.Handle(new CreateOwnMatchCommand(request.TeamId, request.Kind, request.Opponent, request.Title, request.KickoffAt, request.Venue), cancellationToken);

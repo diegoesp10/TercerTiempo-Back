@@ -72,6 +72,9 @@ public class OwnMatchTests
 
         var csv = Encoding.UTF8.GetString((await f.Export(f.ClubUser).Handle(new(null), default)).Content);
         Assert.Contains("Torneo · Torneo de Navidad;CD Vallobín;CD Vallobín;;", csv);
+        // Exportado solo, el archivo va por su nombre, sin «Local - Visitante».
+        var alone = await f.Export(f.ClubUser).Handle(new(null, [row.MatchId]), default);
+        Assert.Equal("Taquilla Torneo de Navidad 28-11-2026.csv", alone.FileName);
     }
 
     [Fact]

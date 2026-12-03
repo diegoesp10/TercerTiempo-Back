@@ -249,6 +249,26 @@ public class ClubAttendanceTests
         Assert.Equal("Taquilla CD Vallobín temporada.csv", ofTeam.FileName);
     }
 
+    [Fact]
+    public async Task The_export_can_take_one_match_or_a_few_and_names_the_file_after_them()
+    {
+        var f = new AttendanceFixture();
+        await f.Record(f.ClubUser).Handle(new(f.Played.Id, 60, [new(null, "General", 500, 120)], null, null), default);
+        await f.Record(f.ClubUser).Handle(new(f.Today.Id, 10, [new(null, "General", 500, 30)], null, null), default);
+
+        var one = await f.Export(f.ClubUser).Handle(new(null, [f.Played.Id]), default);
+        Assert.Equal("Taquilla CD Vallobín - Real Titánico 27-11-2026.csv", one.FileName);
+        Assert.Equal("Total;;;;;1 partido;180;60;;;120;600,00;", Lines(one)[^1]);
+
+        // Los que no tienen taquilla apuntada (o no son del club) no salen.
+        var few = await f.Export(f.ClubUser).Handle(new(null, [f.Played.Id, f.Today.Id, f.Upcoming.Id, f.Foreign.Id]), default);
+        Assert.Equal("Taquilla del club temporada (2 partidos).csv", few.FileName);
+        Assert.Equal("Total;;;;;2 partidos;220;70;;;150;750,00;", Lines(few)[^1]);
+
+        var all = await f.Export(f.ClubUser).Handle(new(null, []), default);
+        Assert.Equal("Taquilla del club temporada.csv", all.FileName);
+    }
+
     private static List<string> Lines(AttendanceExportDto export) =>
         Encoding.UTF8.GetString(export.Content, 3, export.Content.Length - 3)
             .Split('\n')
