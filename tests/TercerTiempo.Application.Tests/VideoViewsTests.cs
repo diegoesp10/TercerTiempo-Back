@@ -324,6 +324,13 @@ public class VideoViewsTests
                 Views,
                 Stub<IVideoStorage>((_, _) => Task.CompletedTask),
                 Stub<IVideoProcessingSignal>((_, _) => null),
+                // Sin club ni licencia que vigilar: el aviso de espacio no se toca (y borrar no depende de él).
+                new VideoStorageAlerts(
+                    Stub<Domain.Alerts.IAlertStore>((method, _) => throw new NotSupportedException(method)),
+                    new ClubVideoSpace(VideoStore, Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
+                        Stub<Licensing.ILicensingCatalog>((method, _) => throw new NotSupportedException(method)), Clock),
+                    Stub<IClubStore>((method, _) => method == nameof(IClubStore.GetByTeamAsync) ? Task.FromResult<Club?>(null) : throw new NotSupportedException(method)),
+                    Stub<Domain.Licensing.ILicenseStore>((method, _) => throw new NotSupportedException(method)), Clock),
                 Unit, Clock);
 
         private IMatchVideoStore VideoStore => Stub<IMatchVideoStore>((method, args) => method switch

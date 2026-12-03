@@ -475,6 +475,13 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
   cobro (sin el metadato, técnicos). Lo que ocupa se cuenta en la base (`ClubVideoSpace`): los vídeos sin borrar de
   todos los equipos del club, de todas las temporadas, más lo declarado por las subidas abiertas sin caducar; ver
   *Vídeos de partido*.
+- **Aviso de poco espacio** (desde el 03-12-2026): `VideoStorageAlerts` deja en la campanita del club un aviso
+  `VideoStorageLow` (enlace a `/club/espacio`) cuando sus vídeos pasan del 80 % («Queda poco espacio de vídeo») y del 95 %
+  («casi lleno») del espacio, con lo que ocupan, el total y lo libre; uno solo abierto (clave `video-storage:{nivel}:{GB}`),
+  que se resuelve al bajar de ese nivel (vídeos borrados) o al cambiar el espacio (otra clave), y el mismo no vuelve en una
+  semana. Un vídeo que no cabe (`ClubVideoSpaceGuard`) avisa también, una vez al día y por espacio
+  (`video-storage:full:{GB}:{día}`). Se revisa al empezar una subida, al subir, al borrar un vídeo, al cambiar las
+  ampliaciones y cada 6 horas (trabajo `license-alerts`).
 - Pasarela: `Licensing:Provider`. Con `mock` (`MockPaymentGateway`, el de todos los `appsettings`, también Pilot y
   Production) se hace de Stripe sin cobrar: las sesiones de pago (`MockCheckoutSessions`) se completan en la página de
   pago con las tarjetas de prueba de Stripe, la pasarela deja en la cola los mismos avisos que mandaría Stripe y el
@@ -679,7 +686,7 @@ Todo lo que se hace solo son trabajos (`Infrastructure/Jobs/JobScheduler.cs`):
 | `committee-sanctions` | 3 horas | Sanciones del comité de competición en asturfutbol.es: una petición por grupo, solo si tiene una jornada jugada sin publicar (o una vez por semana) |
 | `match-reports` | 1 hora | Crónicas de futbolasturiano.es de los partidos con el acta cerrada, para encontrar lesionados; solo se guardan esas frases |
 | `suspension-alerts`, `injury-proposals`, `callup-reminders`, `injury-carry-over` | 1 hora | Avisos de sanciones, posibles lesiones, convocatoria sin enviar el día antes y lesiones abiertas a la temporada nueva; solo leen la base del entorno |
-| `license-alerts` | 6 horas | Aviso al club cuando su licencia va a acabar sin renovarse |
+| `license-alerts` | 6 horas | Aviso al club cuando su licencia va a acabar sin renovarse y cuando sus vídeos pasan del 80 % o del 95 % del espacio |
 | `license-renewals` | 1 día | Solo con la pasarela simulada: cobra (sin cobro real) las renovaciones que tocan |
 | `pass-payouts` | 5 min | Cobros de los clubes (ver *Licencias, pases y cobros*) |
 | `real-data` | `RealData:CopyMinutes` (5 min) | Trae a la base del entorno lo nuevo de la base de datos reales |

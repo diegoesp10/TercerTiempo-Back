@@ -4,6 +4,7 @@ using TercerTiempo.Application.Abstractions.Identity;
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Common;
 using TercerTiempo.Application.Licensing;
+using TercerTiempo.Application.Videos;
 using TercerTiempo.Domain.Alerts;
 using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Common;
@@ -213,12 +214,15 @@ internal sealed class LicenseAlertSync(IAlertStore alerts, ILicensingCatalog cat
     }
 }
 
-// El trabajo de los avisos: repasa cada licencia (de club e individuales) y borra los avisos resueltos hace más de
+// El trabajo de los avisos: repasa cada licencia (de club e individuales) y, en las de club, el espacio de vídeo (recoge lo
+// que no pasa por una petición: un vídeo que se comprime, una subida que caduca); y borra los avisos resueltos hace más de
 // PurgeAfter (ya no salen en la campanita: solo se enseñan los últimos y los resueltos no cuentan).
 internal sealed class SyncLicenseAlertsHandler(
     ILicenseStore licenses,
     IAlertStore alerts,
+    IClubStore clubs,
     LicenseAlertSync sync,
+    VideoStorageAlerts storageAlerts,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<SyncLicenseAlertsCommand, LicenseAlertsSynced>
 {
@@ -234,6 +238,12 @@ internal sealed class SyncLicenseAlertsHandler(
             var result = await sync.SyncAsync(license, byHolder[(license.ClubId, license.PlayerId, license.CoachId)].ToList(), cancellationToken);
             raised += result.Raised;
             resolved += result.Resolved;
+            if (license.Holder == LicenseHolder.Club && await clubs.GetByIdAsync(license.HolderId, cancellationToken) is { } club)
+            {
+                var storage = await storageAlerts.SyncAsync(club, license, cancellationToken);
+                raised += storage.Raised;
+                resolved += storage.Resolved;
+            }
         }
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return new LicenseAlertsSynced(raised, resolved, purged);

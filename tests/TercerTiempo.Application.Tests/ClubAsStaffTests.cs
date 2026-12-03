@@ -386,18 +386,23 @@ public class ClubAsStaffTests
         public GetSquadHandler GetSquad(ICurrentUser user) =>
             new(user, SquadStore, Coaches, Players, Teams, Competitions, Injuries, Clubs, TimeProvider.System);
 
-        public BeginVideoUploadHandler BeginUpload(ICurrentUser user) =>
-            new(user, Coaches, Clubs, SquadStore, Matches, Teams,
+        public BeginVideoUploadHandler BeginUpload(ICurrentUser user)
+        {
+            var space = new ClubVideoSpace(
+                Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
+                Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
+                Stub<Licensing.ILicensingCatalog>((method, _) => throw new NotSupportedException(method)),
+                TimeProvider.System);
+            var storageAlerts = new VideoStorageAlerts(
+                Stub<Domain.Alerts.IAlertStore>((method, _) => throw new NotSupportedException(method)), space, Clubs,
+                Stub<Domain.Licensing.ILicenseStore>((method, _) => throw new NotSupportedException(method)), TimeProvider.System);
+            return new(user, Coaches, Clubs, SquadStore, Matches, Teams,
                 Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
                 Stub<IVideoStorage>((method, _) => throw new NotSupportedException(method)),
                 Stub<Licensing.ILicenseGate>((method, _) => throw new NotSupportedException(method)),
-                new ClubVideoSpace(
-                    Stub<IMatchVideoStore>((method, _) => throw new NotSupportedException(method)),
-                    Stub<IVideoUploadStore>((method, _) => throw new NotSupportedException(method)),
-                    Stub<Licensing.ILicensingCatalog>((method, _) => throw new NotSupportedException(method)),
-                    TimeProvider.System),
-                Microsoft.Extensions.Options.Options.Create(new VideoOptions()), Unit, TimeProvider.System);
+                space, storageAlerts, Microsoft.Extensions.Options.Options.Create(new VideoOptions()), Unit, TimeProvider.System);
+        }
     }
 
     private static T Stub<T>(Func<string, object?[]?, object?> call) where T : class

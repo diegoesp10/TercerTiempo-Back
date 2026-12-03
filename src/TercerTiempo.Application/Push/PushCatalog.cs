@@ -63,12 +63,14 @@ public static class PushKinds
         "Cuando el comité de competición pone partidos de sanción.");
     private static readonly Entry InjuryProposal = new(AlertKind.InjuryProposal, "Posibles lesiones",
         "Cuando la crónica de un partido cuenta que un jugador de la plantilla se lesionó.");
+    private static readonly Entry VideoStorageLow = new(AlertKind.VideoStorageLow, "Espacio de vídeo",
+        "Cuando los vídeos del club pasan del 80 % o del 95 % de su espacio, o un vídeo no cabe.");
 
     public static IReadOnlyList<Entry> For(AccountType? type) => type switch
     {
         AccountType.Player => [MatchCallUp, MatchNotCalledUp, TrainingCall, LeagueSuspension, PassReceived, PassRequestAnswered, LicenseExpiring],
         AccountType.Coach => [TrainingAbsence, CallUpDue, CallUpShort, InjuryProposal, LeagueSuspension, PassReceived, PassRequestAnswered, LicenseExpiring],
-        AccountType.Club => [PassRequest, TrainingAbsence, CallUpDue, CallUpShort, InjuryProposal, LeagueSuspension, PassReceived, PassRequestAnswered, LicenseExpiring],
+        AccountType.Club => [PassRequest, TrainingAbsence, CallUpDue, CallUpShort, InjuryProposal, LeagueSuspension, PassReceived, PassRequestAnswered, LicenseExpiring, VideoStorageLow],
         _ => [],
     };
 }

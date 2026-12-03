@@ -168,6 +168,7 @@ internal sealed class BeginVideoUploadHandler(
     IVideoStorage storage,
     ILicenseGate gate,
     ClubVideoSpace space,
+    VideoStorageAlerts storageAlerts,
     IOptions<VideoOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<BeginVideoUploadCommand, VideoUploadDto>
@@ -180,7 +181,7 @@ internal sealed class BeginVideoUploadHandler(
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, command.Part, videos, cancellationToken);
         await VideoUploads.PurgeExpiredAsync(uploader.CoachId, uploader.ClubId, uploads, storage, clock, cancellationToken);
         // El vídeo entero tiene que caber en el espacio del club; desde ahora su tamaño queda reservado.
-        await ClubVideoSpaceGuard.EnsureRoomAsync(squad, command.SizeBytes, clubs, gate, space, cancellationToken);
+        var room = await ClubVideoSpaceGuard.EnsureRoomAsync(squad, command.SizeBytes, clubs, gate, space, storageAlerts, unitOfWork, cancellationToken);
 
         var settings = options.Value;
 
@@ -192,6 +193,7 @@ internal sealed class BeginVideoUploadHandler(
             command.SizeBytes, settings.ChunkSizeBytes, storageKey, clock.GetUtcNow(), TimeSpan.FromHours(settings.UploadExpiryHours), uploader.ClubId);
 
         uploads.Add(session);
+        await storageAlerts.SyncAsync(room.Club, room.SpaceAfter, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return VideoUploads.ToDto(session);

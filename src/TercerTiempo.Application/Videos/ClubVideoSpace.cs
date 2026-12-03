@@ -148,9 +148,17 @@ internal sealed class ClubVideoSpace(IMatchVideoStore videos, IVideoUploadStore 
     public async Task EnsureRoomAsync(Club club, AccountLicense license, long sizeBytes, CancellationToken cancellationToken)
     {
         var space = await DescribeAsync(club, license, cancellationToken);
-        if (sizeBytes > space.FreeBytes)
-            throw new ConflictException(
-                ErrorCode.VideoClubStorageFull, StorageUnits.Text(sizeBytes), StorageUnits.Text(space.FreeBytes), StorageUnits.Text(space.LimitBytes));
+        if (sizeBytes > space.FreeBytes) throw Full(sizeBytes, space);
+    }
+
+    public static ConflictException Full(long sizeBytes, ClubStorageDto space) =>
+        new(ErrorCode.VideoClubStorageFull, StorageUnits.Text(sizeBytes), StorageUnits.Text(space.FreeBytes), StorageUnits.Text(space.LimitBytes));
+
+    // El espacio contando ya un vídeo que se acaba de aceptar (su subida reserva su tamaño desde que empieza).
+    public static ClubStorageDto With(ClubStorageDto space, long addedBytes)
+    {
+        var used = space.UsedBytes + addedBytes;
+        return space with { UsedBytes = used, FreeBytes = Math.Max(0, space.LimitBytes - used), Full = used >= space.LimitBytes };
     }
 
     // Reducir el espacio: lo que ya ocupa el club tiene que caber en lo que quedaría.
@@ -165,16 +173,29 @@ internal sealed class ClubVideoSpace(IMatchVideoStore videos, IVideoUploadStore 
     public static IReadOnlyCollection<Guid> TeamIds(Club club) => club.Teams.Select(t => t.TeamId).Distinct().ToList();
 }
 
+// El club de un vídeo que se acaba de aceptar y su espacio contando ya ese vídeo: con eso, quien lo guarda pone al día los
+// avisos de espacio en el mismo guardado.
+internal sealed record ClubVideoRoom(Club Club, ClubStorageDto SpaceAfter);
+
 internal static class ClubVideoSpaceGuard
 {
-    // Antes de aceptar un vídeo de una plantilla: el club de su equipo, con su licencia, tiene que tener sitio.
-    public static async Task EnsureRoomAsync(
-        Squad squad, long sizeBytes, IClubStore clubs, ILicenseGate gate, ClubVideoSpace space, CancellationToken cancellationToken)
+    // Antes de aceptar un vídeo de una plantilla: el club de su equipo, con su licencia, tiene que tener sitio. Si no lo
+    // tiene, se avisa al club (es quien puede ampliarlo, aunque suba su cuerpo técnico) antes de rechazarlo.
+    public static async Task<ClubVideoRoom> EnsureRoomAsync(
+        Squad squad, long sizeBytes, IClubStore clubs, ILicenseGate gate, ClubVideoSpace space, VideoStorageAlerts storageAlerts,
+        IUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
         var club = await clubs.GetByTeamAsync(squad.TeamId, cancellationToken)
             ?? throw new ConflictException(ErrorCode.VideoClubRequired);
         var license = await gate.EnsureForClubAsync(club, cancellationToken);
-        await space.EnsureRoomAsync(club, license, sizeBytes, cancellationToken);
+        var summary = await space.DescribeAsync(club, license, cancellationToken);
+        if (sizeBytes > summary.FreeBytes)
+        {
+            await storageAlerts.RefusedAsync(club, summary, sizeBytes, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            throw ClubVideoSpace.Full(sizeBytes, summary);
+        }
+        return new ClubVideoRoom(club, ClubVideoSpace.With(summary, sizeBytes));
     }
 }
 

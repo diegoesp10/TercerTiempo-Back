@@ -52,6 +52,7 @@ internal sealed class UploadMatchVideoHandler(
     IVideoProcessingSignal processing,
     ILicenseGate gate,
     ClubVideoSpace space,
+    VideoStorageAlerts storageAlerts,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<UploadMatchVideoCommand, MatchVideoDto>
 {
@@ -63,7 +64,7 @@ internal sealed class UploadMatchVideoHandler(
         var match = await VideoUploads.MatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
 
         await VideoUploads.EnsurePartAvailableAsync(squad, match.Id, command.Part, videos, cancellationToken);
-        await ClubVideoSpaceGuard.EnsureRoomAsync(squad, command.File.Length, clubs, gate, space, cancellationToken);
+        var room = await ClubVideoSpaceGuard.EnsureRoomAsync(squad, command.File.Length, clubs, gate, space, storageAlerts, unitOfWork, cancellationToken);
 
         var title = await MatchVideoNames.TitleAsync(match, command.Part, teams, cancellationToken);
         var name = await VideoObjectNames.ForAsync(squad.TeamId, match, command.Part, MatchVideoNames.Extension(command.File.FileName, command.File.ContentType), clubs, teams, cancellationToken);
@@ -75,6 +76,7 @@ internal sealed class UploadMatchVideoHandler(
             clock.GetUtcNow(), uploader.ClubId);
 
         videos.Add(video);
+        await storageAlerts.SyncAsync(room.Club, room.SpaceAfter, cancellationToken);
         await VideoUploads.SaveOrDiscardAsync(unitOfWork, storage, storageKey, cancellationToken);
         processing.Wake();
 
@@ -100,6 +102,7 @@ internal sealed class DeleteVideoHandler(
     IMatchVideoViewStore views,
     IVideoStorage storage,
     IVideoProcessingSignal processing,
+    VideoStorageAlerts storageAlerts,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<DeleteVideoCommand, bool>
 {
@@ -127,6 +130,13 @@ internal sealed class DeleteVideoHandler(
         // volvería a intentarlo y recibiría «no encontrado»); queda un sobrante en el bucket, que la revisión del almacén
         // del administrador encuentra.
         await BestEffortAsync(() => storage.DeleteAsync(video.StorageKey, CancellationToken.None));
+        // Con menos ocupado, el aviso de poco espacio del club puede dejar de aplicar (si falla, lo pone al día el trabajo
+        // de los avisos).
+        await BestEffortAsync(async () =>
+        {
+            await storageAlerts.SyncTeamAsync(video.TeamId, CancellationToken.None);
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        });
 
         return true;
     }

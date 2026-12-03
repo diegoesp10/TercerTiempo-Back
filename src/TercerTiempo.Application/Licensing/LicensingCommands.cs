@@ -708,6 +708,7 @@ internal sealed class ChangeStoragePacksHandler(
     ILicensePaymentGateway gateway,
     LicenseDescriber describer,
     ClubVideoSpace videoSpace,
+    VideoStorageAlerts storageAlerts,
     ILicensingCatalog catalog,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<ChangeStoragePacksCommand, ClubLicenseDto>
@@ -727,6 +728,8 @@ internal sealed class ChangeStoragePacksHandler(
         if (license.SubscriptionRef is { } subscription)
             await gateway.ChangeStoragePacksAsync(
                 new StoragePacksChange(license.Id, subscription, license.RenewalStoragePacks, chargeNow, license.ValidUntil), cancellationToken);
+        // Con otro espacio, los avisos de poco espacio se recalculan: al ampliar se resuelven y al reducir pueden volver.
+        await storageAlerts.SyncAsync(club, license, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await describer.DescribeAsync(license, cancellationToken);
     }

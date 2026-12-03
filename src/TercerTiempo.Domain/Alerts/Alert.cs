@@ -48,6 +48,11 @@ public enum AlertKind
     // Para la cuenta a la que el club o su cuerpo técnico mandan un pase sin que lo haya pedido: le espera en «Mis pases»,
     // en «Por canjear», y solo ella puede canjearlo.
     PassReceived = 13,
+
+    // Para el club, que es quien puede ampliarlo: sus vídeos han pasado del 80 % o del 95 % de su espacio de vídeo, o un
+    // vídeo no ha cabido. Se resuelve al bajar de ese nivel (se borran vídeos, se comprime uno, caduca una subida) o al
+    // cambiar el espacio.
+    VideoStorageLow = 14,
 }
 
 // Aviso dentro de la app: la campanita del panel. Cada aviso tiene un solo destinatario: una cuenta de club, un jugador
