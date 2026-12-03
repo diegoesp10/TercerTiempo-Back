@@ -16,6 +16,7 @@
 *.ps1
 compose*.yaml
 # El analizador de vídeo (Python + GPU) no va en estas imágenes: su entorno, sus modelos y sus salidas pesan varios GB
-# y, si entran en el contexto, la construcción se queda minutos enviándolos.
-src/Atilen.Analisis
+# y, si entran en el contexto, la construcción se queda minutos enviándolos. También la carpeta vieja
+# (src/TercerTiempo.Analisis), donde queda el .venv de antes del cambio de nombre hasta que se borre.
+src/*.Analisis
 runs
