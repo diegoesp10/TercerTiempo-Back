@@ -837,3 +837,100 @@ Authorization: Bearer {{adminToken}}
 ### Administrador: lanzar ya un trabajo (football-data, official-sheets…; los nombres, en GET /api/admin/jobs)
 POST {{baseUrl}}/api/admin/jobs/football-data/run
 Authorization: Bearer {{adminToken}}
+
+# --- Cambio de horario de un partido (cuenta del club o técnico vigente de uno de los dos equipos, con licencia) ---
+@rescheduleId = PEGA_AQUI_EL_ACTIVE_ID_DE_GET_RESCHEDULE
+@proposalId = PEGA_AQUI_EL_ACTIVE_CURRENTPROPOSAL_ID_DE_GET_RESCHEDULE
+@territoryId = PEGA_AQUI_EL_TERRITORYID_DE_GET_FEDERATION_CONTACTS
+
+### Cambio de horario: la solicitud abierta con su conversación, las anteriores y si se puede pedir una
+GET {{baseUrl}}/api/matches/{{matchId}}/reschedule
+Authorization: Bearer {{token}}
+
+### Cambio de horario: su huella (para seguirlo en directo)
+GET {{baseUrl}}/api/matches/{{matchId}}/reschedule/stamp
+Authorization: Bearer {{token}}
+
+### Cambio de horario: pedirlo con la primera propuesta (hora de España con su desfase); avisa al otro equipo
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "kickoffAt": "2026-12-20T12:00:00+01:00",
+  "message": "Tenemos varios lesionados ese fin de semana"
+}
+
+### Cambio de horario: proponer otra fecha y hora (contrapropuesta o cambio de la propia)
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/proposals
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "kickoffAt": "2026-12-20T17:00:00+01:00",
+  "message": "Mejor por la tarde"
+}
+
+### Cambio de horario: aceptar la propuesta del otro equipo (si el ámbito tiene correo de la federación, se le manda)
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/accept
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "proposalId": "{{proposalId}}",
+  "confirmed": true
+}
+
+### Cambio de horario: escribir al otro equipo (nunca va a la federación)
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "text": "Lo consultamos con la plantilla y os decimos"
+}
+
+### Cambio de horario: retirarla (quien la pidió) o rechazarla (el otro equipo)
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/end
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "message": "Nos viene imposible"
+}
+
+### Cambio de horario: anular el acuerdo antes de que la federación lo aplique
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/cancel
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "message": null,
+  "confirmed": true
+}
+
+### Cambio de horario: mandar ahora el acuerdo a la federación (si al aceptarlo no se pudo)
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/send
+Authorization: Bearer {{token}}
+
+### Cambio de horario: apuntar que un club lo ha presentado a mano en la federación
+POST {{baseUrl}}/api/matches/{{matchId}}/reschedule/{{rescheduleId}}/presented
+Authorization: Bearer {{token}}
+
+### Mis cambios de horario (club o técnico): abiertos y cerrados en los últimos 14 días
+GET {{baseUrl}}/api/reschedules/mine
+Authorization: Bearer {{token}}
+
+### Administrador: correos de la federación por ámbito
+GET {{baseUrl}}/api/admin/federation-contacts
+Authorization: Bearer {{adminToken}}
+
+### Administrador: poner (o, con email vacío, quitar) el correo de la federación de un ámbito
+PUT {{baseUrl}}/api/admin/federation-contacts/{{territoryId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "email": "competicion@federacion.example",
+  "name": "Comité de Competición"
+}

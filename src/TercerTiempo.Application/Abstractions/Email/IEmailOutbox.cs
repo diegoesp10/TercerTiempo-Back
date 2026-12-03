@@ -1,7 +1,8 @@
 namespace TercerTiempo.Application.Abstractions.Email;
 
-// Un correo para una persona, en texto y en HTML: cada programa de correo enseña el que puede.
-public sealed record EmailMessage(string To, string Subject, string Text, string Html);
+// Un correo para una persona, en texto y en HTML: cada programa de correo enseña el que puede. ReplyTo, a quién van las
+// respuestas (el acuerdo de un cambio de horario se contesta a los dos clubes, no a la app).
+public sealed record EmailMessage(string To, string Subject, string Text, string Html, IReadOnlyList<string>? ReplyTo = null);
 
 // Los correos salen por detrás, en orden y con reintentos: quien los pide no espera al servidor de correo, y una petición
 // tarda lo mismo mande un correo o no (pedir el enlace de una contraseña nueva no dice así si la cuenta existe).

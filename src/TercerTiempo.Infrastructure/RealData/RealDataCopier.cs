@@ -167,6 +167,9 @@ internal sealed class RealDataCopier(
             // Lo mismo con las lesiones que cuentan las crónicas: las propuestas salen ya.
             if (changed.Any(c => c.Table is "MatchInjuryMentions"))
                 scope.ServiceProvider.GetRequiredService<JobScheduler>().Launch(JobNames.InjuryProposals);
+            // Un partido con fecha nueva puede ser un cambio de horario que la federación acaba de aplicar.
+            if (changed.Any(c => c.Table is "Matches"))
+                scope.ServiceProvider.GetRequiredService<JobScheduler>().Launch(JobNames.MatchReschedules);
         }
         logger.LogInformation("Datos reales copiados: {Changes}", string.Join(", ", changed.Select(c => $"{c.Table} +{c.Inserted} ~{c.Updated} -{c.Deleted}")));
 

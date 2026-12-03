@@ -32,6 +32,11 @@ public static class DependencyInjection
         services.AddScoped<Attendance.BoxOfficeAccess>();
         services.AddScoped<Attendance.HomeFixtures>();
         services.AddScoped<Attendance.BoxOfficeView>();
+        services.AddScoped<Reschedules.RescheduleAccess>();
+        services.AddScoped<Reschedules.RescheduleFederations>();
+        services.AddScoped<Reschedules.RescheduleView>();
+        services.AddScoped<Reschedules.RescheduleNotices>();
+        services.AddScoped<Reschedules.RescheduleWork>();
         services.AddScoped<Personal.FollowCards>();
         services.AddScoped<Licensing.ILicenseGate, Licensing.LicenseGate>();
         services.AddSingleton<Licensing.LicensingCatalogCache>();

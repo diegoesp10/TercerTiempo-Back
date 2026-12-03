@@ -35,6 +35,9 @@ public static class JobNames
     // Recordatorios de la convocatoria del próximo partido que sigue sin enviar (no llama a nada de fuera).
     public const string CallUpReminders = "callup-reminders";
 
+    // Cambios de horario de los partidos, al día con el calendario: aplicados o caducados, con su aviso (no llama a nada de fuera).
+    public const string MatchReschedules = "match-reschedules";
+
     // Cobros de los clubes con lo ganado con los pases: llegados al banco, devueltos, reintentos y cobros automáticos.
     public const string PassPayouts = "pass-payouts";
 

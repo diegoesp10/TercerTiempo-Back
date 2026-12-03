@@ -3177,6 +3177,126 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "club_agenda.license_required",
                             Language = "es",
                             Message = "La agenda del club necesita la licencia del club vigente. Los entrenamientos y partidos se conservan: renueva la licencia para volver a verlos."
+                        },
+                        new
+                        {
+                            Code = "reschedule.not_found",
+                            Language = "es",
+                            Message = "Esa solicitud de cambio de horario no existe o no es de este partido."
+                        },
+                        new
+                        {
+                            Code = "reschedule.not_allowed",
+                            Language = "es",
+                            Message = "Los cambios de horario los piden y los contestan la cuenta del club o un técnico con licencia de uno de los dos equipos del partido."
+                        },
+                        new
+                        {
+                            Code = "reschedule.license_required",
+                            Language = "es",
+                            Message = "Pedir o contestar un cambio de horario necesita la licencia de tu club vigente."
+                        },
+                        new
+                        {
+                            Code = "reschedule.other_team_unavailable",
+                            Language = "es",
+                            Message = "{0} no tiene una cuenta de club con licencia en Tercer Tiempo: el cambio de horario tendrás que hablarlo con ellos por otra vía."
+                        },
+                        new
+                        {
+                            Code = "reschedule.match_not_upcoming",
+                            Language = "es",
+                            Message = "Solo se puede pedir un cambio de horario de un partido que todavía no ha empezado, o que está aplazado."
+                        },
+                        new
+                        {
+                            Code = "reschedule.already_open",
+                            Language = "es",
+                            Message = "Este partido ya tiene una solicitud de cambio de horario abierta: contéstala o ciérrala antes de abrir otra."
+                        },
+                        new
+                        {
+                            Code = "reschedule.time_in_past",
+                            Language = "es",
+                            Message = "La fecha y la hora nuevas tienen que ser posteriores a este momento."
+                        },
+                        new
+                        {
+                            Code = "reschedule.time_too_far",
+                            Language = "es",
+                            Message = "La fecha nueva no puede estar a más de {0} días."
+                        },
+                        new
+                        {
+                            Code = "reschedule.same_time",
+                            Language = "es",
+                            Message = "Esa es la fecha y la hora que ya tiene el partido."
+                        },
+                        new
+                        {
+                            Code = "reschedule.closed",
+                            Language = "es",
+                            Message = "Esta solicitud de cambio de horario ya está cerrada."
+                        },
+                        new
+                        {
+                            Code = "reschedule.already_agreed",
+                            Language = "es",
+                            Message = "Esta solicitud ya tiene acuerdo: si hay que cambiarlo, anula el acuerdo y abre otra."
+                        },
+                        new
+                        {
+                            Code = "reschedule.not_agreed",
+                            Language = "es",
+                            Message = "Esta solicitud de cambio de horario no tiene un acuerdo pendiente de la federación."
+                        },
+                        new
+                        {
+                            Code = "reschedule.own_proposal",
+                            Language = "es",
+                            Message = "Esa propuesta es de tu equipo: la tiene que aceptar el otro equipo."
+                        },
+                        new
+                        {
+                            Code = "reschedule.proposal_changed",
+                            Language = "es",
+                            Message = "La propuesta ha cambiado mientras la mirabas: revisa la nueva antes de aceptarla."
+                        },
+                        new
+                        {
+                            Code = "reschedule.proposal_past",
+                            Language = "es",
+                            Message = "La hora de esa propuesta ya ha pasado: propón otra."
+                        },
+                        new
+                        {
+                            Code = "reschedule.already_sent",
+                            Language = "es",
+                            Message = "Este acuerdo ya se ha enviado a la federación."
+                        },
+                        new
+                        {
+                            Code = "reschedule.federation_unavailable",
+                            Language = "es",
+                            Message = "La app no puede mandar ahora el acuerdo a la federación (sin correo de la federación para esta liga o sin envío de correo): imprímelo y preséntalo tú."
+                        },
+                        new
+                        {
+                            Code = "reschedule.not_confirmed",
+                            Language = "es",
+                            Message = "Confirma que lo aceptas: el acuerdo se manda a la federación."
+                        },
+                        new
+                        {
+                            Code = "reschedule.text_not_allowed",
+                            Language = "es",
+                            Message = "No se permiten palabras malsonantes ni insultos ({0}): escribe con respeto al otro equipo."
+                        },
+                        new
+                        {
+                            Code = "federation_contact.territory_not_found",
+                            Language = "es",
+                            Message = "Ese ámbito no existe."
                         });
                 });
 
@@ -8009,6 +8129,155 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.ToTable("RefereeRatings", (string)null);
                 });
 
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.FederationContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid>("TerritoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TerritoryId")
+                        .IsUnique();
+
+                    b.ToTable("FederationContacts", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.MatchReschedule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("AgreedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("AgreedKickoffAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("FederationSentAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("FederationSentTo")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("MatchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("OriginalKickoffAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("RequestedByTeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RespondingTeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MatchId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MatchReschedules_MatchId_Open")
+                        .HasFilter("[Status] IN ('Negotiating', 'Agreed')");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("MatchId", "CreatedAt");
+
+                    b.HasIndex("RequestedByTeamId", "Status");
+
+                    b.HasIndex("RespondingTeamId", "Status");
+
+                    b.ToTable("MatchReschedules", (string)null);
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.RescheduleEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AuthorName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("AuthorStaffRole")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("ClubId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CoachId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("KickoffAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("RescheduleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TeamId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RescheduleId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("MatchRescheduleEntries", (string)null);
+                });
+
             modelBuilder.Entity("TercerTiempo.Domain.Sanctions.CommitteeResolution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10953,6 +11222,45 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.FederationContact", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Competitions.Territory", null)
+                        .WithMany()
+                        .HasForeignKey("TerritoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.MatchReschedule", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Matches.Match", null)
+                        .WithMany()
+                        .HasForeignKey("MatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TercerTiempo.Domain.Teams.Team", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TercerTiempo.Domain.Teams.Team", null)
+                        .WithMany()
+                        .HasForeignKey("RespondingTeamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.RescheduleEntry", b =>
+                {
+                    b.HasOne("TercerTiempo.Domain.Reschedules.MatchReschedule", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("RescheduleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TercerTiempo.Domain.Sanctions.CommitteeResolution", b =>
                 {
                     b.HasOne("TercerTiempo.Domain.Competitions.Season", null)
@@ -11689,6 +11997,11 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Navigation("Lines");
 
                     b.Navigation("Staff");
+                });
+
+            modelBuilder.Entity("TercerTiempo.Domain.Reschedules.MatchReschedule", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("TercerTiempo.Domain.Sanctions.CommitteeResolution", b =>

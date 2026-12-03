@@ -125,6 +125,7 @@ public static class DependencyInjection
         services.AddHostedService<TercerTiempo.Infrastructure.MatchReports.MatchReportsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.MatchReports.InjuryProposalsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Alerts.CallUpRemindersWorker>();
+        services.AddHostedService<TercerTiempo.Infrastructure.Alerts.MatchReschedulesWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Passes.PassPayoutsWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.FootballData.LeagueZonesWorker>();
         services.AddHostedService<TercerTiempo.Infrastructure.Grounds.GroundsWorker>();
@@ -226,6 +227,8 @@ public static class DependencyInjection
         services.AddScoped<TercerTiempo.Domain.Passes.IPassTransactionStore, PassTransactionStore>();
         services.AddScoped<TercerTiempo.Domain.Attendance.IMatchAttendanceStore, MatchAttendanceStore>();
         services.AddScoped<TercerTiempo.Domain.Attendance.IOwnMatchStore, OwnMatchStore>();
+        services.AddScoped<TercerTiempo.Domain.Reschedules.IMatchRescheduleStore, MatchRescheduleStore>();
+        services.AddScoped<TercerTiempo.Domain.Reschedules.IFederationContactStore, FederationContactStore>();
         services.AddScoped<ILicenseStore, LicenseStore>();
         services.AddScoped<TercerTiempo.Domain.Alerts.IAlertStore, TercerTiempo.Infrastructure.Alerts.AlertStore>();
         services.AddScoped<TercerTiempo.Domain.Referees.IRefereeStore, TercerTiempo.Infrastructure.Referees.RefereeStore>();
@@ -279,6 +282,7 @@ public static class DependencyInjection
 
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IAdminSecondFactor, AdminSecondFactor>();
+        services.AddScoped<IAccountEmails, AccountEmails>();
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddScoped<IAuthSessions, AuthSessions>();
     }

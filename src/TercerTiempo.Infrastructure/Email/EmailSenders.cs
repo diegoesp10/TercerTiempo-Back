@@ -27,6 +27,9 @@ internal static class EmailComposer
         var message = new MimeMessage();
         message.From.Add(from);
         message.To.Add(to);
+        foreach (var reply in email.ReplyTo ?? [])
+            if (MailboxAddress.TryParse(reply, out var address) && !string.IsNullOrEmpty(address.Domain))
+                message.ReplyTo.Add(address);
         message.Subject = email.Subject;
         message.Date = now;
         message.MessageId = MimeUtils.GenerateMessageId(from.Domain);

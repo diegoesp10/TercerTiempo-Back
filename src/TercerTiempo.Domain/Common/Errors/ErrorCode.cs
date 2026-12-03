@@ -457,4 +457,26 @@ public static class ErrorCode
 
     // Agenda de todo el club
     public const string ClubAgendaLicenseRequired = "club_agenda.license_required";
+
+    // Cambios de horario de los partidos
+    public const string RescheduleNotFound = "reschedule.not_found";
+    public const string RescheduleNotAllowed = "reschedule.not_allowed";
+    public const string RescheduleLicenseRequired = "reschedule.license_required";
+    public const string RescheduleOtherTeamUnavailable = "reschedule.other_team_unavailable";
+    public const string RescheduleMatchNotUpcoming = "reschedule.match_not_upcoming";
+    public const string RescheduleAlreadyOpen = "reschedule.already_open";
+    public const string RescheduleTimeInPast = "reschedule.time_in_past";
+    public const string RescheduleTimeTooFar = "reschedule.time_too_far";
+    public const string RescheduleSameTime = "reschedule.same_time";
+    public const string RescheduleClosed = "reschedule.closed";
+    public const string RescheduleAlreadyAgreed = "reschedule.already_agreed";
+    public const string RescheduleNotAgreed = "reschedule.not_agreed";
+    public const string RescheduleOwnProposal = "reschedule.own_proposal";
+    public const string RescheduleProposalChanged = "reschedule.proposal_changed";
+    public const string RescheduleProposalPast = "reschedule.proposal_past";
+    public const string RescheduleAlreadySent = "reschedule.already_sent";
+    public const string RescheduleFederationUnavailable = "reschedule.federation_unavailable";
+    public const string RescheduleNotConfirmed = "reschedule.not_confirmed";
+    public const string RescheduleTextNotAllowed = "reschedule.text_not_allowed";
+    public const string FederationContactTerritoryNotFound = "federation_contact.territory_not_found";
 }

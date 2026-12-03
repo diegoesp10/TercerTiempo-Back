@@ -155,6 +155,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             throw new ConflictException(ErrorCode.RefereeAlreadyRated, "ese árbitro");
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }
+            && ex.Entries.Any(e => e.Entity is Domain.Reschedules.MatchReschedule { IsOpen: true } && e.State == EntityState.Added))
+        {
+            // Los dos equipos abrieron a la vez una solicitud de cambio de horario del mismo partido: vale la primera.
+            throw new ConflictException(ErrorCode.RescheduleAlreadyOpen);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }
             && !ex.Entries.Any(e => e.Entity is Licensing.PaymentEvent))
         {
             // Dos peticiones crearon a la vez lo que solo puede existir una vez (el primer borrador de una convocatoria,

@@ -358,6 +358,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/squads/{id}/callups` | **Convocatorias** de la plantilla con sus recuentos (los borradores, solo para el cuerpo técnico y el club) |
 | GET / PUT | `/api/squads/{id}/matches/{matchId}/callup` | La convocatoria de un partido: quién va, cita y notas; `publish` la publica y avisa a toda la plantilla (al que va y al que no); después solo se avisa a quien le cambia. `…/callup/stamp` es su huella ligera, para seguirla en directo |
 | POST | `/api/squads/{id}/matches/{matchId}/callup/resend` | Reenvía la convocatoria enviada a los jugadores con cuenta que aún no la han abierto |
+| GET / POST | `/api/matches/{matchId}/reschedule[/stamp]` | **Cambio de horario** de un partido (la cuenta del club o un técnico vigente de uno de los dos equipos; el administrador solo lee): la solicitud abierta con su conversación, las anteriores y si se puede pedir una; `POST` la abre con la primera propuesta. `…/stamp`, su huella. Ver *Cambios de horario* |
+| POST | `/api/matches/{matchId}/reschedule/{rescheduleId}/proposals`, `/accept`, `/end`, `/cancel`, `/messages`, `/send`, `/presented` | Proponer otra fecha y hora, aceptar la del otro equipo (`confirmed: true`; si su ámbito tiene correo de la federación, se le manda), retirarla o rechazarla, anular el acuerdo, escribir al otro equipo, mandar el acuerdo a la federación y apuntar que se ha presentado a mano |
+| GET | `/api/reschedules/mine` | Cambios de horario de los equipos del club o del técnico: los abiertos y los cerrados en los últimos 14 días, primero los que esperan su respuesta |
+| GET / PUT | `/api/admin/federation-contacts[/{territoryId}]` | Administración: el correo de la federación de cada ámbito, al que van los cambios de horario acordados (vacío lo quita) |
 | GET | `/api/players/me/trainings`, `/api/players/me/trainings/attendance` | Jugador: sus próximos entrenamientos con su estado de asistencia / los que ha hecho, de una temporada o de todas |
 | PUT | `/api/players/me/trainings/{sessionId}/absence` | Jugador: avisa de que no va (`willMiss`, motivo) o de que al final sí, antes de que empiece; el cuerpo técnico y el club reciben el aviso |
 | GET | `/api/players/me/callups` | Jugador: las convocatorias publicadas que le tocan (las de los partidos que quedan y la última semana) |
@@ -607,6 +611,36 @@ de cada una) y marca cada evento con su equipo y su plantilla. Un partido entre 
 Los equipos sin plantilla abierta salen en `teams` con `squadId` nulo. Solo la cuenta de club y con su licencia vigente
 (403 `club_agenda.license_required`). No incluye la Agenda propia de cada entrenador (sus herramientas personales).
 
+## Cambios de horario
+
+Un partido que aún no ha empezado (o aplazado) puede pedir otra fecha y hora: `MatchReschedule` (Domain/Reschedules)
+guarda la solicitud con su conversación (`RescheduleEntry`: propuestas con su fecha, mensajes, decisiones y lo que pasa
+solo), y un partido tiene como mucho una abierta (en negociación o con acuerdo sin aplicar; índice único filtrado
+`IX_MatchReschedules_MatchId_Open`, 409 `reschedule.already_open` si dos la abren a la vez). Hablan en nombre de su equipo
+la cuenta del club que lo gestiona y los técnicos vigentes de su plantilla, con la licencia del club vigente
+(`RescheduleAccess`; nunca los jugadores, y el administrador solo lee); para abrirla, el otro equipo tiene que tener
+también club con licencia en la app (`reschedule.other_team_unavailable`).
+
+- **Negociación**: la última propuesta es la que vale y la tiene que aceptar el otro equipo (`reschedule.own_proposal`;
+  si ha llegado otra mientras la miraba, 409 `reschedule.proposal_changed`). El que la pidió la retira y el otro la
+  rechaza (`end`). Cada línea avisa con un `Alert` `MatchReschedule` (que sale también como notificación push,
+  categoría «Cambios de horario»): las propuestas y los mensajes, al otro equipo; lo demás, a los dos menos a quien lo
+  hizo; cada aviso nuevo resuelve el anterior de esa solicitud. Los mensajes se moderan como los comentarios.
+- **Acuerdo**: al aceptar, si el ámbito de la liga tiene correo (`FederationContact`, uno por `Territory`, desde la
+  administración) y hay envío de correo, se encola después de guardar el acuerdo para la federación
+  (`RescheduleEmails.Agreement`: el partido, la fecha que tenía, la acordada y quién la propuso y la aceptó, con
+  `Reply-To` a los correos de las cuentas de los dos clubes) y una copia para cada club; nunca los mensajes. Sin correo,
+  `send` lo manda después (409 `reschedule.federation_unavailable` si sigue sin poder) o un club apunta que lo ha
+  presentado a mano (`presented`; el frontal saca el PDF). Hasta que la federación lo aplique, cualquiera de los dos lo
+  puede anular.
+- **La fecha del partido no se toca**: manda el calendario de la liga. `MatchReschedule.Refresh` pasa la solicitud a
+  `Applied` cuando el partido tiene la hora acordada (±1 min) y a `Expired` si empieza, se juega o se cancela, si llega
+  la hora que tenía sin acuerdo o si pasan 3 horas de la acordada sin publicarse. Lo hacen el trabajo
+  `match-reschedules` (cada 30 min, y también cuando `real-data` trae partidos cambiados) y cada acción antes de
+  aplicarse; al leer, `StatusFor` lo calcula sin guardar (las consultas no escriben).
+- Concurrencia: `MatchReschedules` lleva `rowversion` (dos personas contestando a la vez: la segunda recibe 409 y
+  recarga).
+
 ## Ligas, grupos y proveedor de datos
 
 Cada **competición** es una liga concreta (categoría + grupo) con su nivel y su propia temporada activa:
@@ -714,6 +748,7 @@ Todo lo que se hace solo son trabajos (`Infrastructure/Jobs/JobScheduler.cs`):
 | `committee-sanctions` | 3 horas | Sanciones del comité de competición en asturfutbol.es: una petición por grupo, solo si tiene una jornada jugada sin publicar (o una vez por semana) |
 | `match-reports` | 1 hora | Crónicas de futbolasturiano.es de los partidos con el acta cerrada, para encontrar lesionados; solo se guardan esas frases |
 | `suspension-alerts`, `injury-proposals`, `callup-reminders`, `injury-carry-over` | 1 hora | Avisos de sanciones, posibles lesiones, convocatoria sin enviar el día antes y lesiones abiertas a la temporada nueva; solo leen la base del entorno |
+| `match-reschedules` | 30 min | Pone al día los cambios de horario abiertos con el calendario de la liga (aplicados o sin aplicar; ver *Cambios de horario*) |
 | `license-alerts` | 6 horas | Aviso al club cuando su licencia va a acabar sin renovarse y cuando sus vídeos pasan del 80 % o del 95 % del espacio |
 | `license-renewals` | 1 día | Solo con la pasarela simulada: cobra (sin cobro real) las renovaciones que tocan |
 | `pass-payouts` | 5 min | Cobros de los clubes (ver *Licencias, pases y cobros*) |
@@ -1415,7 +1450,8 @@ comprueba que todo `ErrorCode` tiene mensaje.
 
 ## Correo
 
-Lo que la app manda por correo (hoy, el enlace para poner una contraseña nueva y el aviso de que ha cambiado) se
+Lo que la app manda por correo (el enlace para poner una contraseña nueva, el aviso de que ha cambiado y los cambios de
+horario acordados, a la federación con copia a los dos clubes y con `Reply-To` a ellos) se
 encola con `IEmailOutbox` (Application) y sale por detrás: quien lo pide no espera al servidor de correo. La cola
 (`EmailOutbox`, `Infrastructure/Email`) es un canal en memoria de `Email:QueueCapacity` (500) correos; la vacía
 `EmailOutboxWorker`, solo en la API, de uno en uno. Un fallo pasajero (el servidor no responde, un 4xx) se reintenta a
@@ -1504,7 +1540,7 @@ reincidencia reciente (5 min, 30 min, 1 día) y, pasado el último escalón, el 
 tras `StrikeMemoryHours` sin incidencias vuelve al primer escalón. Mientras dura el bloqueo responde **429** con
 `Retry-After` y ProblemDetails (`throttle.too_many_requests` / `throttle.banned`). Las rutas de `ExemptRoutes` no
 cuentan para el límite por endpoint (sí para el de la IP): en la API, escudos, fotos, recortes del análisis y las
-huellas y el avance que la web consulta cada pocos segundos (`…/callup/stamp`, `…/video-analysis/stamp`,
+huellas y el avance que la web consulta cada pocos segundos (`…/callup/stamp`, `…/reschedule/stamp`, `…/video-analysis/stamp`,
 `…/videos/progress`, `…/box-office/stamp`) y los toques de la taquilla en directo (`…/box-office/entries` y
 `/api/box-office/{token}/entries`, también la huella del enlace de la puerta); en el servicio de vídeo, los trozos de una subida, la reproducción y la descarga. La IP es la que
 deja `UseForwardedHeaders` con
