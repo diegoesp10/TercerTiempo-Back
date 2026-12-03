@@ -16,7 +16,9 @@ public sealed record TeamSummaryDto(
     string CompetitionName,
     int? Position,
     int? Played,
-    int? Points);
+    int? Points,
+    [property: System.ComponentModel.Description("Desde cuándo está verificado en Tercer Tiempo el club del equipo; null si el equipo no es de un club con cuenta verificada.")]
+    DateTimeOffset? ClubVerifiedAt = null);
 
 public sealed record TeamDetailDto(
     Guid Id,
@@ -33,7 +35,9 @@ public sealed record TeamDetailDto(
     [property: System.ComponentModel.Description("Cuerpo técnico de la temporada según las actas oficiales (público); null si el equipo no tiene temporada.")]
     GetTeam.TeamStaffDto? Staff = null,
     [property: System.ComponentModel.Description("Página del equipo en la web que facilita calendario, resultados y plantilla (futbolasturiano.es); null si no viene de ella.")]
-    string? SourceUrl = null);
+    string? SourceUrl = null,
+    [property: System.ComponentModel.Description("Desde cuándo está verificado en Tercer Tiempo el club del equipo; null si el equipo no es de un club con cuenta verificada.")]
+    DateTimeOffset? ClubVerifiedAt = null);
 
 public sealed record TeamProfileDto(
     string? OfficialName,

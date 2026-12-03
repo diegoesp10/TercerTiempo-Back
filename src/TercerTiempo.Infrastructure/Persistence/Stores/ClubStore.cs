@@ -51,8 +51,8 @@ internal sealed class ClubStore(AppDbContext db) : IClubStore
     public Task<Club?> GetByNormalizedNameAsync(string normalizedName, CancellationToken cancellationToken = default) =>
         db.Clubs.FirstOrDefaultAsync(c => c.NormalizedName == normalizedName, cancellationToken);
 
-    public async Task<IReadOnlyList<string>> GetRegisteredNamesAsync(CancellationToken cancellationToken = default) =>
-        await db.Clubs.Select(c => c.NormalizedName).ToListAsync(cancellationToken);
+    public async Task<IReadOnlyDictionary<string, DateTimeOffset?>> GetRegisteredAsync(CancellationToken cancellationToken = default) =>
+        await db.Clubs.AsNoTracking().ToDictionaryAsync(c => c.NormalizedName, c => c.VerifiedAt, cancellationToken);
 
     public async Task<Club?> GetByTeamAsync(Guid teamId, CancellationToken cancellationToken = default)
     {
@@ -61,6 +61,17 @@ internal sealed class ClubStore(AppDbContext db) : IClubStore
         var club = await db.Clubs.FirstOrDefaultAsync(c => c.Teams.Any(t => t.TeamId == teamId), cancellationToken);
         if (club is not null) _readById.TryAdd(club.Id, club);
         return _readByTeam[teamId] = club;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetVerifiedSinceByTeamAsync(IEnumerable<Guid> teamIds, CancellationToken cancellationToken = default)
+    {
+        var list = teamIds.Distinct().ToList();
+        if (list.Count == 0) return new Dictionary<Guid, DateTimeOffset>();
+        var rows = await db.Clubs.AsNoTracking()
+            .Where(c => c.VerifiedAt != null)
+            .SelectMany(c => c.Teams.Where(t => list.Contains(t.TeamId)).Select(t => new { t.TeamId, VerifiedAt = c.VerifiedAt!.Value }))
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.TeamId, r => r.VerifiedAt);
     }
 
     public void Add(Club club) => db.Clubs.Add(club);

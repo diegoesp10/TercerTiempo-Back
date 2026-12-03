@@ -15,7 +15,9 @@ public sealed record ClubCatalogDto(
     bool Registered,
     IReadOnlyList<ClubCatalogTeamDto> Teams,
     [property: Description("Escudo del primer equipo del club.")]
-    string? CrestUrl = null);
+    string? CrestUrl = null,
+    [property: Description("Desde cuándo está verificado el club en Tercer Tiempo; null si no tiene cuenta o no está verificado.")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record ClubCatalogTeamDto(Guid Id, string Name, string? CompetitionName);
 
@@ -28,7 +30,7 @@ internal sealed class GetClubCatalogHandler(AccountStores stores) : IQueryHandle
     public async Task<IReadOnlyList<ClubCatalogDto>> Handle(GetClubCatalogQuery query, CancellationToken cancellationToken)
     {
         var catalog = await ClubCatalog.LoadAsync(stores, cancellationToken);
-        var registered = (await stores.Clubs.GetRegisteredNamesAsync(cancellationToken)).ToHashSet();
+        var registered = await stores.Clubs.GetRegisteredAsync(cancellationToken);
         var search = NameNormalizer.Normalize(query.Search);
 
         return catalog
@@ -37,9 +39,10 @@ internal sealed class GetClubCatalogHandler(AccountStores stores) : IQueryHandle
                 || entry.Teams.Any(t => NameNormalizer.Normalize(t.Team.Name).Contains(search)))
             .Select(entry => new ClubCatalogDto(
                 entry.Name,
-                registered.Contains(entry.NormalizedName),
+                registered.ContainsKey(entry.NormalizedName),
                 entry.Teams.Select(t => new ClubCatalogTeamDto(t.Team.Id, t.Team.Name, t.CompetitionName)).ToList(),
-                entry.Teams[0].Team.CrestLink()))
+                entry.Teams[0].Team.CrestLink(),
+                registered.GetValueOrDefault(entry.NormalizedName)))
             .ToList();
     }
 }

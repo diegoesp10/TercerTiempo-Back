@@ -838,6 +838,22 @@ Authorization: Bearer {{adminToken}}
 POST {{baseUrl}}/api/admin/jobs/football-data/run
 Authorization: Bearer {{adminToken}}
 
+# --- Verificación de los clubes (insignia de club verificado) ---
+@adminClubId = PEGA_AQUI_UN_ID_DE_GET_ADMIN_CLUBS
+
+### Administrador: clubes con cuenta y desde cuándo están verificados
+GET {{baseUrl}}/api/admin/clubs
+Authorization: Bearer {{adminToken}}
+
+### Administrador: verificar un club (false le quita la verificación; si ya lo estaba, conserva la fecha)
+PUT {{baseUrl}}/api/admin/clubs/{{adminClubId}}/verification
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "verified": true
+}
+
 # --- Cambio de horario de un partido (cuenta del club o técnico vigente de uno de los dos equipos, con licencia) ---
 @rescheduleId = PEGA_AQUI_EL_ACTIVE_ID_DE_GET_RESCHEDULE
 @proposalId = PEGA_AQUI_EL_ACTIVE_CURRENTPROPOSAL_ID_DE_GET_RESCHEDULE

@@ -58,6 +58,7 @@ internal sealed class SearchDoc
     public string? Meta { get; init; }
     public DateTimeOffset? Date { get; init; }
     public IReadOnlyList<string> Badges { get; init; } = [];
+    public DateTimeOffset? VerifiedAt { get; init; }
     public double Prior { get; init; }
     public required string NormalizedTitle { get; init; }
     // Palabras por campo. En los partidos, 0 = local y 1 = visitante (los dos con el peso del nombre) y 2 = la liga.
@@ -129,7 +130,9 @@ internal sealed class SearchIndex
                 Subtitle = competition is null ? "Sin liga en curso"
                     : Join(competition.Name, t.Position is { } p ? $"{p}º con {t.Points ?? 0} puntos" : null),
                 Link = $"/equipos/{t.Id}", ImageUrl = t.CrestUrl, ImageKind = "crest",
-                Badges = club is null ? [] : ["Club en Tercer Tiempo"],
+                // El club verificado lleva su insignia; el que tiene cuenta sin verificar, solo la etiqueta.
+                Badges = club is null || club.VerifiedAt is not null ? [] : ["Club en Tercer Tiempo"],
+                VerifiedAt = club?.VerifiedAt,
                 Prior = competition is null ? 0.4 : 1.0,
                 Fields = [SearchText.Tokens(t.Name), SearchText.Tokens(t.ShortName), SearchText.WithOrdinals(SearchText.Tokens(competition?.Name))],
                 TeamId = t.Id,
@@ -147,6 +150,7 @@ internal sealed class SearchIndex
                 Subtitle = clubTeams.Count == 1 ? "Club con cuenta · 1 equipo" : $"Club con cuenta · {clubTeams.Count} equipos: {string.Join(", ", clubTeams.Select(t => t.Name))}",
                 Link = $"/equipos/{first.Id}", ImageUrl = clubTeams.Select(t => t.CrestUrl).FirstOrDefault(u => u is not null), ImageKind = "crest",
                 Prior = 0.8,
+                VerifiedAt = c.VerifiedAt,
                 Fields = [SearchText.Tokens(c.Name), SearchText.Tokens(string.Join(' ', clubTeams.Select(t => t.Name))), []],
                 TeamId = first.Id,
             });

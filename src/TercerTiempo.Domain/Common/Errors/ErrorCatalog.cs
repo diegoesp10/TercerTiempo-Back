@@ -133,6 +133,7 @@ public static class ErrorCatalog
         (ErrorCode.ClubCrestTooLarge, "El escudo no puede superar los 2 MB."),
         (ErrorCode.ClubCrestFormat, "Formato no admitido: usa PNG, JPG, WebP, SVG o GIF."),
         (ErrorCode.ClubRosterOwnTeamsOnly, "Solo puedes editar la plantilla de los equipos de tu club."),
+        (ErrorCode.ClubNotFound, "El club '{0}' no existe."),
         (ErrorCode.RosterEntryNotFound, "La ficha '{0}' no existe."),
         (ErrorCode.RosterEntryDuplicateName, "Ya hay una ficha con ese nombre en la plantilla."),
         (ErrorCode.RosterPhotoInvalid, "La foto tiene que ser una imagen de hasta 2 MB."),

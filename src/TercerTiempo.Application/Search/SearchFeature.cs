@@ -27,7 +27,9 @@ public sealed record SearchItemDto(
     string? Meta,
     DateTimeOffset? Date,
     IReadOnlyList<string> Badges,
-    double Score);
+    double Score,
+    [property: Description("Clubes y equipos: desde cuándo está verificado el club en Tercer Tiempo (null si no lo está o no es un club ni un equipo).")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record SearchGroupDto(string Type, string Label, int Total, IReadOnlyList<SearchItemDto> Items);
 
@@ -204,5 +206,5 @@ internal sealed class SearchHandler(
 
     private static SearchItemDto ToDto(SearchHit hit) => new(
         hit.Doc.Type, hit.Doc.Id, hit.Doc.Title, hit.Doc.Subtitle, hit.Link, hit.Doc.ImageUrl, hit.Doc.ImageKind,
-        hit.Doc.SecondaryImageUrl, hit.Doc.Meta, hit.Doc.Date, hit.Badges, hit.Score);
+        hit.Doc.SecondaryImageUrl, hit.Doc.Meta, hit.Doc.Date, hit.Badges, hit.Score, hit.Doc.VerifiedAt);
 }

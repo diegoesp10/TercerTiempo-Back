@@ -433,6 +433,9 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<int>("VideoPassPriceCents")
                         .HasColumnType("int");
 
@@ -1371,6 +1374,12 @@ namespace TercerTiempo.Infrastructure.Persistence.Migrations
                             Code = "club.roster_own_teams_only",
                             Language = "es",
                             Message = "Solo puedes editar la plantilla de los equipos de tu club."
+                        },
+                        new
+                        {
+                            Code = "club.not_found",
+                            Language = "es",
+                            Message = "El club '{0}' no existe."
                         },
                         new
                         {

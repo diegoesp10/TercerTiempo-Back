@@ -214,6 +214,17 @@ internal static class AdminEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet("/clubs", (IAdminRepository admin, CancellationToken ct) => admin.GetClubsAsync(ct))
+            .WithName("GetAdminClubs")
+            .WithSummary("Clubes con cuenta y su verificación")
+            .WithDescription("Todos los clubes dados de alta, por nombre, con sus equipos, la fecha de alta y desde cuándo están verificados (verifiedAt; null si no lo están). Un club que entra con la invitación hecha para él queda verificado al darse de alta. Solo administradores.");
+
+        group.MapPut("/clubs/{id:guid}/verification", (Guid id, ClubVerificationRequest request, IAdminRepository admin, CancellationToken ct) => admin.SetClubVerificationAsync(id, request.Verified, ct))
+            .WithName("SetClubVerification")
+            .WithSummary("Verificar un club o quitarle la verificación")
+            .WithDescription("verified: true lo verifica desde ahora (si ya lo estaba, conserva su fecha); false le quita la insignia de verificado que sale junto a su nombre en el buscador, en Equipos y en la ficha de sus equipos. Solo administradores.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/teams/{teamId:guid}/crest", (Guid teamId, ImportCrestRequest request, IAdminRepository admin, CancellationToken ct) => admin.ImportTeamCrestAsync(teamId, request.Url, ct))
             .WithName("ImportTeamCrest")
             .WithSummary("Importar el escudo de un equipo desde una URL")
@@ -229,3 +240,5 @@ internal static class AdminEndpoints
 internal sealed record SimulateLicenseEventRequest(TercerTiempo.Application.Licensing.SimulatedLicenseEvent Event);
 
 internal sealed record SimulateLicenseEventResponse(string Summary);
+
+internal sealed record ClubVerificationRequest(bool Verified);

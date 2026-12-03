@@ -149,6 +149,8 @@ internal sealed class RegisterHandler(
 
                 default:
                     var club = Club.Register(userId, clubEntry!.Name, now);
+                    // La invitación la hizo el administrador para este club y solo vale para él: queda verificado.
+                    if (clubInvitation?.TeamId is not null) club.Verify(now);
                     foreach (var team in clubEntry.Teams)
                     {
                         if (await stores.Clubs.GetByTeamAsync(team.Team.Id, cancellationToken) is null)

@@ -1,5 +1,6 @@
 using TercerTiempo.Application.Abstractions.Messaging;
 using TercerTiempo.Application.Common;
+using TercerTiempo.Domain.Clubs;
 using TercerTiempo.Domain.Competitions;
 using TercerTiempo.Domain.Standings;
 using TercerTiempo.Domain.Teams;
@@ -13,6 +14,7 @@ internal sealed class ListTeamsHandler(
     ICompetitionStore competitions,
     IStandingStore standings,
     ITeamStore teams,
+    IClubStore clubs,
     Seasons.ISeasonContext seasons) : IQueryHandler<ListTeamsQuery, IReadOnlyList<TeamSummaryDto>>
 {
     public async Task<IReadOnlyList<TeamSummaryDto>> Handle(ListTeamsQuery query, CancellationToken cancellationToken)
@@ -25,6 +27,7 @@ internal sealed class ListTeamsHandler(
 
         var table = (await standings.GetBySeasonAsync(season.Id, cancellationToken)).ToDictionary(s => s.TeamId);
         var seasonTeams = await teams.GetBySeasonAsync(season.Id, cancellationToken);
+        var verified = await clubs.GetVerifiedSinceByTeamAsync(seasonTeams.Select(t => t.Id), cancellationToken);
 
         return seasonTeams
             .Select(team =>
@@ -33,7 +36,8 @@ internal sealed class ListTeamsHandler(
                 return new TeamSummaryDto(
                     team.Id, team.Name, team.ShortName, team.CrestLink(),
                     competition.Id, competition.Name,
-                    standing?.Position, standing?.Played, standing?.Points);
+                    standing?.Position, standing?.Played, standing?.Points,
+                    verified.TryGetValue(team.Id, out var since) ? since : null);
             })
             .OrderBy(t => t.Position ?? int.MaxValue)
             .ThenBy(t => t.Name)

@@ -41,5 +41,9 @@ public interface IAdminRepository
     Task<IReadOnlyList<InvitationClubDto>> SearchInvitationClubsAsync(string? query, CancellationToken cancellationToken = default);
     Task<ClubInvitationDto> CreateClubInvitationAsync(CreateClubInvitationCommand command, CancellationToken cancellationToken = default);
     Task<ClubInvitationDto> RevokeClubInvitationAsync(Guid id, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TercerTiempo.Application.Clubs.Verification.AdminClubDto>> GetClubsAsync(CancellationToken cancellationToken = default);
+
+    Task<TercerTiempo.Application.Clubs.Verification.AdminClubDto> SetClubVerificationAsync(Guid clubId, bool verified, CancellationToken cancellationToken = default);
     Task<TeamCrestImportDto> ImportTeamCrestAsync(Guid teamId, string url, CancellationToken cancellationToken = default);
 }

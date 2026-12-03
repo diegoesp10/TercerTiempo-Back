@@ -12,6 +12,11 @@ public sealed class Club : AggregateRoot
     public string NormalizedName { get; private set; } = string.Empty;
     public DateTimeOffset RegisteredAt { get; private set; }
 
+    // Tercer Tiempo ha comprobado que la cuenta es del club: al darse de alta con la invitación que el administrador hizo
+    // para ese club o cuando el administrador lo verifica a mano. Sale con una insignia junto a su nombre.
+    public DateTimeOffset? VerifiedAt { get; private set; }
+    public bool IsVerified => VerifiedAt is not null;
+
     // Precios generales de los pases de sus partidos (acta interna y vídeo); cada partido puede tener el suyo.
     public int SheetPassPriceCents { get; private set; }
     public int VideoPassPriceCents { get; private set; }
@@ -40,6 +45,11 @@ public sealed class Club : AggregateRoot
         Name = trimmed;
         NormalizedName = NameNormalizer.Normalize(trimmed);
     }
+
+    // Volver a verificarlo no cambia la fecha: la insignia dice desde cuándo.
+    public void Verify(DateTimeOffset now) => VerifiedAt ??= now;
+
+    public void RevokeVerification() => VerifiedAt = null;
 
     public void SetPassPrices(int sheetPriceCents, int videoPriceCents)
     {

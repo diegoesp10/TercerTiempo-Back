@@ -151,7 +151,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   (`PUT /api/clubs/me/teams/{teamId}/pitch`) y las usa el analizador de vídeo en los partidos que se juegan en ese campo.
 - **Club**: solo puede haber una cuenta por club (`NormalizedName` único) y, en la beta cerrada
   (`Registration:ClubInviteRequired`), solo se da de alta con una invitación del administrador (`ClubInvitation`), que
-  fija para qué club es. Al darse de alta elige su nombre del
+  fija para qué club es. El club que entra con esa invitación queda **verificado** (`Club.VerifiedAt`, la fecha del
+  alta); el administrador puede verificar a mano o quitar la verificación (`/api/admin/clubs`). Desde cuándo está
+  verificado sale con su nombre en el buscador, en la lista y la ficha de sus equipos (`clubVerifiedAt`), en el
+  catálogo y en su panel, y el frontal lo enseña con una insignia. Al darse de alta elige su nombre del
   **catálogo de clubes** (`GET /api/clubs/catalog`, `ClubCatalog`: los equipos del proveedor agrupados por las palabras
   significativas del nombre, primer equipo + filiales) y quedan vinculados todos sus equipos (`ClubTeam`; un equipo solo
   puede pertenecer a un club), que cubre su licencia. Puede añadir un filial que aparezca después, solo del mismo club
@@ -306,8 +309,8 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/auth/password/reset` | Sin sesión, con el token: la contraseña nueva dos veces (`newPassword`, `confirmNewPassword`) con las reglas del alta. Gasta el enlace (cambia la `SecurityStamp`), desbloquea la cuenta, cuenta como cambio de contraseña (el siguiente desde la cuenta, a las 24 horas), cierra todas sus sesiones (`AuthSessions` y la gente en sesión) y no abre ninguna; al correo llega el aviso del cambio. No toca la cookie de este navegador, que puede ser de otra cuenta. 204; 409 si el enlace ya no vale; 20 intentos cada 15 minutos por IP, contando los de `/reset/check` |
 | GET | `/api/auth/me` | Cuenta autenticada: jugador con su plantilla; técnico con sus plantillas y nombramientos; club con sus equipos y nombramientos. Es también la comprobación de la sesión guardada: sin una sesión de cuenta que valga responde 204, nunca 401 |
 | POST | `/api/admin/teams/{id}/crest` | Administrador: importar desde una URL (`{ "url": ... }`) el escudo de un equipo, pensado para los que no lo tienen (nunca de asturfutbol.es; png, jpg, gif, webp o svg, hasta 2 MB) |
-| GET | `/api/clubs/catalog?search=` | Catálogo de clubes del proveedor (equipos agrupados, si ya tienen cuenta); de aquí sale el nombre del alta. Público |
-| GET | `/api/clubs/me` | El club: equipos vinculados (y los filiales que puede añadir) y nombramientos (el código solo mientras está pendiente) |
+| GET | `/api/clubs/catalog?search=` | Catálogo de clubes del proveedor (equipos agrupados, si ya tienen cuenta y desde cuándo están verificados); de aquí sale el nombre del alta. Público |
+| GET | `/api/clubs/me` | El club: equipos vinculados (y los filiales que puede añadir), nombramientos (el código solo mientras está pendiente) y desde cuándo está verificado (`verifiedAt`) |
 | POST / DELETE | `/api/clubs/me/teams[/{teamId}]` | Añadir a la licencia del club un filial que aparece después (solo del mismo club del catálogo: si no, 422 `club.team_not_filial`) / quitarlo |
 | POST | `/api/clubs/me/teams/{teamId}/squad` | El club abre la plantilla de su equipo en una temporada (la crea con las fichas publicadas si no existe), para consultarla |
 | PUT | `/api/clubs/me/teams/{teamId}/crest` | El club cambia el escudo de uno de sus equipos (multipart `file`, hasta 2 MB) |
@@ -392,7 +395,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/seasons` | Temporadas de la app, con la actual marcada (la elegida viaja en `X-Season`) |
 | GET | `/api/competitions` | Ligas disponibles por ámbito, nivel, categoría y grupo, con su temporada |
 | GET | `/api/competitions/{id}/matchdays/current`, `/api/competitions/{id}/matchdays/{n}` | Partidos de la jornada en curso (o la próxima) o de cualquier otra, con la lista de jornadas y sus fechas |
-| GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario |
+| GET | `/api/teams?competitionId=`, `/api/teams/{id}`, `/api/teams/{id}/matches` | Equipos de una liga, ficha con plantilla publicada y estado de su plantilla en la plataforma, calendario; la lista y la ficha llevan `clubVerifiedAt` (desde cuándo está verificado el club del equipo, null si no lo está) |
 | GET | `/api/teams/{id}/roster/{entryId}`, `…/roster/{entryId}/photo` | Ficha de un jugador de la plantilla publicada con sus partidos según las actas oficiales (el perfil completo, solo para su club y su plantilla o si es público) y la foto que le puso el club |
 | GET | `/api/teams/{id}/crest` | Escudo guardado; `crestUrl` apunta aquí cuando existe y, con `size`, da una miniatura PNG de 64, 128 o 192 px sin el fondo blanco pintado alrededor. Público |
 | GET | `/api/matches/{id}` | Detalle con el acta interna de cada plantilla y sus datos del equipo: los ven los de dentro con licencia y quien tenga un pase del acta de ese partido, este sin las notas del cuerpo técnico; si no, llega vacía con `visible = false` |
@@ -403,7 +406,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/league/predictions`, `/api/league/predictions/evolution` | Previsor de resultados de una liga (campeón, ascenso, promoción, descenso y cada puesto, por simulación) y su evolución jornada a jornada. Público |
 | GET | `/api/referees/categories[/{category}]`, `/api/referees/{refereeId}`, `/api/referees/pending` | Árbitros por categoría, ficha de un árbitro con sus notas y equipos arbitrales que la cuenta tiene por puntuar |
 | GET / PUT / POST | `/api/matches/{id}/officials`, `…/officials/{refereeId}/rating`, `…/officials/no-vote` | Equipo arbitral de un partido / puntuar a uno (0-10, comentario opcional) o «No votado», en nombre del club o del cuerpo técnico; `POST /api/referees/comments/check` comprueba antes el comentario |
-| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver |
+| GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver; clubes y equipos de un club verificado llevan `verifiedAt` (los de un club sin verificar, la etiqueta «Club en Tercer Tiempo») |
 | GET / POST | `/api/cookies`, `/api/cookies/consent`, `/api/analytics/events` | Cookies y analítica propia (ver *Cookies y analítica propia*) |
 | GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga; con `sendTo`, mandado a una cuenta), ver los generados y revocar. Ver *Licencias, pases y cobros* |
 | GET | `/api/squads/{id}/pass-recipients?q=` | Club o cuerpo técnico: a qué cuenta puede mandar un pase de esa plantilla (desde 2 letras; hasta 20). Ver *Pases* |
@@ -440,6 +443,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | PUT | `/api/admin/seasons/{seasonYearId}/current` | Cambiar la temporada actual |
 | GET / POST / PUT / DELETE | `/api/admin/injury-types[/{code}]`, `/api/admin/body-sites[/{code}]` | Catálogos de tipos de lesión y de sitios del cuerpo; lo que ya usa alguna lesión no se borra (409), se retira (`active = false`) |
 | GET / POST | `/api/admin/club-invitations[/clubs, /{id}/revoke]` | Invitaciones de un solo uso para que un club se dé de alta en la beta cerrada (`Registration:ClubInviteRequired`): buscar el club, crearla y anularla |
+| GET / PUT | `/api/admin/clubs`, `/api/admin/clubs/{id}/verification` | Clubes con cuenta y desde cuándo están verificados; `{ "verified": true }` lo verifica (si ya lo estaba, conserva la fecha) y `false` le quita la insignia |
 | GET / PUT / POST | `/api/admin/licenses`, `/api/admin/licensing-settings`, `/api/admin/licenses/{licenseId}/simulate` | Licencias y cobros de todos los clubes con su resumen; precios y prueba de las licencias; simular un aviso de la pasarela (solo con la simulada) |
 | GET / POST | `/api/admin/payment-events`, `/api/admin/payment-events/{id}/retry` | Cola de avisos de la pasarela (pendiente, procesado, ignorado o fallido) y reintentar uno |
 | GET | `/api/admin/pass-history`, `/api/admin/pass-transactions`, `/api/admin/pass-earnings` | Histórico de pases, libro de movimientos del dinero de los pases (ventas, cobros y devoluciones con el saldo de cada club) y ventas por club |

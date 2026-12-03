@@ -13,9 +13,13 @@ public interface IClubStore
 
     Task<Club?> GetByNormalizedNameAsync(string normalizedName, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<string>> GetRegisteredNamesAsync(CancellationToken cancellationToken = default);
+    // Nombre normalizado de cada club con cuenta y desde cuándo está verificado (null si no lo está).
+    Task<IReadOnlyDictionary<string, DateTimeOffset?>> GetRegisteredAsync(CancellationToken cancellationToken = default);
 
     Task<Club?> GetByTeamAsync(Guid teamId, CancellationToken cancellationToken = default);
+
+    // De esos equipos, los que son de un club verificado, con la fecha en que se verificó.
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> GetVerifiedSinceByTeamAsync(IEnumerable<Guid> teamIds, CancellationToken cancellationToken = default);
 
     void Add(Club club);
 }

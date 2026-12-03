@@ -31,7 +31,8 @@ public sealed record CorpusCompetition(
 // CompetitionId: la liga en la que juega esta temporada (null si no aparece en ninguna en curso).
 public sealed record CorpusTeam(Guid Id, string Name, string ShortName, string? CrestUrl, Guid? CompetitionId, int? Position, int? Points);
 
-public sealed record CorpusClub(Guid Id, string Name, IReadOnlyList<Guid> TeamIds);
+// VerifiedAt: desde cuándo está verificado el club (null si no lo está).
+public sealed record CorpusClub(Guid Id, string Name, IReadOnlyList<Guid> TeamIds, DateTimeOffset? VerifiedAt = null);
 
 // Category y Assistant: la categoría y la función en que más ha pitado.
 public sealed record CorpusReferee(Guid Id, string Name, int Matches, string? Category = null, bool Assistant = false);

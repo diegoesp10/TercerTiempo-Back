@@ -17,7 +17,9 @@ public sealed record ClubDto(
     IReadOnlyList<ClubTeamDto> Teams,
     IReadOnlyList<AppointmentDto> Appointments,
     [property: Description("Filiales del club (mismo club del catálogo) que aún no están vinculados y se pueden añadir a la licencia. Solo en GET /api/clubs/me y al vincular o desvincular.")]
-    IReadOnlyList<ClubFilialDto> AvailableFilials);
+    IReadOnlyList<ClubFilialDto> AvailableFilials,
+    [property: Description("Desde cuándo está verificado el club en Tercer Tiempo (insignia junto a su nombre); null si no lo está.")]
+    DateTimeOffset? VerifiedAt = null);
 
 public sealed record ClubFilialDto(Guid TeamId, string TeamName, string? TeamCrestUrl, string? CompetitionName);
 
@@ -120,7 +122,7 @@ internal static class ClubMapper
                 today))
             .ToList();
 
-        return new ClubDto(club.Id, club.Name, teamsDto, appointmentsDto, withFilials ? await AvailableFilialsAsync(club, stores, cancellationToken) : []);
+        return new ClubDto(club.Id, club.Name, teamsDto, appointmentsDto, withFilials ? await AvailableFilialsAsync(club, stores, cancellationToken) : [], club.VerifiedAt);
     }
 
     private static async Task<IReadOnlyList<ClubFilialDto>> AvailableFilialsAsync(Club club, AccountStores stores, CancellationToken cancellationToken)

@@ -30,7 +30,7 @@ public class SearchIndexTests
             new CorpusTeam(Caudal, "Caudal Deportivo", "CAU", null, null, null, null),
             new CorpusTeam(CaudalB, "Caudal Deportivo 'B'", "CAU", null, null, null, null),
         ],
-        [new CorpusClub(Guid.NewGuid(), "TSK Roces", [Roces])],
+        [new CorpusClub(Guid.NewGuid(), "TSK Roces", [Roces], RocesVerifiedAt), new CorpusClub(Guid.NewGuid(), "Nalón CF", [Nalon])],
         [
             new CorpusPlayer(PepeEntry, Roces, "José Fernández Álvarez", Position.Forward, null),
             new CorpusPlayer(Guid.NewGuid(), Vallobin, "Pedro García", Position.Goalkeeper, null),
@@ -50,10 +50,26 @@ public class SearchIndexTests
             ]),
         ]), Now);
 
+    private static readonly DateTimeOffset RocesVerifiedAt = new(2026, 3, 14, 9, 30, 0, TimeSpan.Zero);
     private static readonly Guid Sara = Guid.NewGuid();
     private static readonly Guid Xurde = Guid.NewGuid();
     private static readonly Guid Laura = Guid.NewGuid();
     private static readonly Guid Inigo = Guid.NewGuid();
+
+    [Fact]
+    public void A_verified_club_and_its_teams_carry_the_date_and_an_unverified_one_only_the_label()
+    {
+        var hits = Index().Search("roces", Stranger, null).Hits;
+        var club = Assert.Single(hits, h => h.Doc.Type == SearchTypes.Club);
+        var team = Assert.Single(hits, h => h.Doc.Type == SearchTypes.Team);
+        Assert.Equal((RocesVerifiedAt, RocesVerifiedAt), (club.Doc.VerifiedAt, team.Doc.VerifiedAt));
+        Assert.DoesNotContain("Club en Tercer Tiempo", team.Badges);
+
+        var nalon = Assert.Single(Index().Search("nalon", Stranger, SearchTypes.Team).Hits);
+        Assert.Null(nalon.Doc.VerifiedAt);
+        Assert.Contains("Club en Tercer Tiempo", nalon.Badges);
+        Assert.Null(Assert.Single(Index().Search("caudal deportivo b", Stranger, SearchTypes.Team).Hits).Doc.VerifiedAt);
+    }
 
     [Fact]
     public void Coaches_are_found_by_name_with_their_role_and_current_team()

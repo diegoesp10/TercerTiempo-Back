@@ -61,6 +61,8 @@ public class ClubInvitationBindingTests
         Assert.Equal("Caudal Deportivo", club.Name);
         Assert.Equal(new[] { _caudal.Id, _caudalB.Id }.ToHashSet(), club.Teams.Select(t => t.TeamId).ToHashSet());
         Assert.Equal(club.Id, invitation.ClubId);
+        // La invitación era para este club: entra verificado.
+        Assert.True(club.IsVerified);
 
         await Assert.ThrowsAsync<NotFoundException>(() => new GetClubInvitationHandler(Stores(), Invitations()).Handle(new GetClubInvitationQuery(invitation.Code), default));
     }
@@ -77,6 +79,32 @@ public class ClubInvitationBindingTests
         await Assert.ThrowsAsync<ConflictException>(() => create.Handle(new CreateClubInvitationCommand(null, 30, _barcia.Id), default));
         await Assert.ThrowsAsync<NotFoundException>(() => create.Handle(new CreateClubInvitationCommand(null, 30, Guid.NewGuid()), default));
         Assert.False(new CreateClubInvitationValidator().Validate(new CreateClubInvitationCommand("Barcia", 30, null)).IsValid);
+    }
+
+    [Fact]
+    public async Task The_admin_verifies_a_club_keeps_its_date_and_can_take_it_away()
+    {
+        var club = Club.Register(Guid.NewGuid(), "Barcia CF", DateTimeOffset.UtcNow);
+        club.AddTeam(_barcia.Id, DateTimeOffset.UtcNow);
+        _clubs.Add(club);
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 3, 10, 0, 0, TimeSpan.Zero));
+        var stores = Stores();
+        var set = new TercerTiempo.Application.Clubs.Verification.SetClubVerificationHandler(
+            stores.Clubs, stores.Teams, Stub<IUnitOfWork>((_, _) => Task.FromResult(1)), clock);
+        var verify = new TercerTiempo.Application.Clubs.Verification.SetClubVerificationCommand(club.Id, true);
+
+        var verified = await set.Handle(verify, default);
+        Assert.Equal(clock.GetUtcNow(), verified.VerifiedAt);
+        Assert.Equal(_barcia.Id, verified.TeamId);
+        Assert.Equal(["Barcia CF"], verified.TeamNames);
+
+        // Volver a verificarlo no cambia desde cuándo lo está.
+        clock.Now = clock.Now.AddDays(10);
+        Assert.Equal(verified.VerifiedAt, (await set.Handle(verify, default)).VerifiedAt);
+
+        Assert.Null((await set.Handle(verify with { Verified = false }, default)).VerifiedAt);
+        Assert.False(club.IsVerified);
+        await Assert.ThrowsAsync<NotFoundException>(() => set.Handle(verify with { ClubId = Guid.NewGuid() }, default));
     }
 
     [Fact]
@@ -201,6 +229,12 @@ public class ClubInvitationBindingTests
         nameof(IClubInvitationStore.Add) => Run(() => _invitations.Add((ClubInvitation)args![0]!)),
         _ => throw new NotSupportedException(method),
     });
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     private static object? Run(Action action) { action(); return null; }
 

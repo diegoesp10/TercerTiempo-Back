@@ -74,7 +74,7 @@ internal sealed class SearchCorpusSource(AppDbContext db) : ISearchCorpusSource
             .Select(m => new CorpusMatch(m.Id, current[m.SeasonId].Id, m.Matchday, m.HomeTeamId, m.AwayTeamId, m.KickoffAt, m.Status, m.Score?.Home, m.Score?.Away))
             .ToList();
 
-        var corpusClubs = clubs.Select(c => new CorpusClub(c.Id, c.Name, c.Teams.OrderBy(t => t.AddedAt).Select(t => t.TeamId).ToList())).ToList();
+        var corpusClubs = clubs.Select(c => new CorpusClub(c.Id, c.Name, c.Teams.OrderBy(t => t.AddedAt).Select(t => t.TeamId).ToList(), c.VerifiedAt)).ToList();
 
         var corpusSquads = squads.Select(s => new CorpusSquad(
             s.Id, s.TeamId, seasonLabels.GetValueOrDefault(s.SeasonId, ""),
