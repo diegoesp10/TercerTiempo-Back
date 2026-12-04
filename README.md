@@ -956,7 +956,7 @@ evita choques y que se adivine el nombre.
   `.env` del entorno, que `compose.yaml` pasa solo al contenedor de vídeo (la API no la tiene ni la necesita).
   Sin ella, o con el bucket vacío, el servicio de vídeo no arranca (`AddVideoStorageCheck`, solo en ese proceso), y
   `Start-Docker.ps1` lo dice antes de construir nada si el `.env` no la trae.
-- **Un bucket de pruebas para tres entornos**: Development, FakeDatos y Pilot usan `tercertiempo-videos-pruebas`, cada
+- **Un bucket de pruebas para tres entornos**: Development, FakeDatos y Pilot usan `atilen-videos-pruebas`, cada
   uno en su carpeta (`R2:Prefix` = `development`, `fakedatos`, `pilot`). Cada entorno solo crea, lee, lista y borra
   dentro de la suya (una clave de fuera da error), así que la revisión del almacén de uno nunca toma por sobrantes los
   vídeos de otro. Production tendrá su propio bucket, sin carpeta; hasta crearlo, su `R2:Bucket` va vacío y el servicio

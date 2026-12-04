@@ -195,7 +195,7 @@ public class EnvironmentSettingsTests
     {
         var storage = Load(environment, VideoService).GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>()!;
 
-        Assert.Equal("tercertiempo-videos-pruebas", storage.R2.Bucket);
+        Assert.Equal("atilen-videos-pruebas", storage.R2.Bucket);
         Assert.Equal(prefix, storage.R2.KeyPrefix());
         Assert.Matches("^[0-9a-f]{32}$", storage.R2.AccountId);
         Assert.Equal("", storage.R2.AccessKeyId + storage.R2.SecretAccessKey);
@@ -206,7 +206,7 @@ public class EnvironmentSettingsTests
     {
         var storage = Load("Production", VideoService).GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>()!;
 
-        Assert.NotEqual("tercertiempo-videos-pruebas", storage.R2.Bucket);
+        Assert.NotEqual("atilen-videos-pruebas", storage.R2.Bucket);
         Assert.Equal("", storage.R2.AccessKeyId + storage.R2.SecretAccessKey);
         Assert.Contains("Bucket", storage.Problem(16));
     }
