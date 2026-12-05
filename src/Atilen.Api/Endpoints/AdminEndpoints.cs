@@ -180,6 +180,17 @@ internal static class AdminEndpoints
             .WithSummary("Licencias y cobros de todos los clubes")
             .WithDescription("Cada licencia con su estado de cobro (trial, trial-plan, active, grace, unpaid, cancelled, trial-ended), si da acceso, los técnicos y las ampliaciones del espacio de vídeo contratados, el espacio del club y lo que ocupan sus vídeos, la próxima renovación y su importe, lo que debe y desde cuándo, y lo cobrado; un resumen (en prueba, al día, en gracia, impagadas, lo que se debe, lo cobrado y el ingreso mensual recurrente) y los últimos pagos. Solo administradores.");
 
+        group.MapGet("/email", (IAdminRepository admin, CancellationToken ct) => admin.GetEmailSetupAsync(ct))
+            .WithName("GetAdminEmailSetup")
+            .WithSummary("Cómo está configurado el envío de correo")
+            .WithDescription("Modo (folder: no sale ninguno; test: solo a la lista de pruebas; live: a todos), servidor, remitente, a dónde van las respuestas, la lista de pruebas, si hay usuario del servidor (nunca la contraseña) y, si no puede salir ningún correo, por qué. Solo administradores.");
+
+        group.MapPost("/email/test", (SendTestEmailsCommand command, IAdminRepository admin, CancellationToken ct) => admin.SendTestEmailsAsync(command, ct))
+            .WithName("SendAdminTestEmails")
+            .WithSummary("Mandar un ejemplo de cada correo de la app")
+            .WithDescription("Manda en el momento, sin la cola ni reintentos, un ejemplo de cada correo (verificar la cuenta, contraseña nueva, contraseña cambiada y cambio de horario a la federación) a la dirección dada, con «Prueba ·» delante del asunto y enlaces que no valen. Devuelve qué ha pasado con cada uno: aceptado por el servidor, guardado en la carpeta (en pruebas, si la dirección no está en la lista) o el fallo. 400 si la dirección no es válida. Solo administradores.")
+            .ProducesValidationProblem();
+
         group.MapGet("/licensing-settings", (IAdminRepository admin, CancellationToken ct) => admin.GetLicensingSettingsAsync(ct))
             .WithName("GetLicensingSettings")
             .WithSummary("Precios y prueba de las licencias")

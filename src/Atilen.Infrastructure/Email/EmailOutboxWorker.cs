@@ -83,26 +83,42 @@ internal sealed class EmailOutboxWorker(
         _ => true,
     };
 
-    // Sin el texto del servidor, que a veces repite la dirección del destinatario.
-    private static string Describe(Exception error) => error switch
-    {
-        SmtpCommandException command => $"{command.ErrorCode}, {(int)command.StatusCode}",
-        SmtpProtocolException => "el servidor ha respondido algo inesperado",
-        AuthenticationException => "el servidor no acepta el usuario o la contraseña de Email:Smtp",
-        SslHandshakeException => "no se ha podido cifrar la conexión con el servidor",
-        _ => $"{error.GetType().Name}: {error.Message}",
-    };
+    private static string Describe(Exception error) => EmailErrors.Describe(error);
 
     private void LogSetup()
     {
         var settings = options.Value;
+        var folder = Path.GetFullPath(settings.Folder);
         if (outbox.Problem is { } problem)
             logger.LogWarning("Correo sin configurar ({Problem}): no sale ningún correo y «¿Has olvidado tu contraseña?» responde que ahora no se pueden mandar", problem);
-        else if (sender is FolderEmailSender folder)
-            logger.LogInformation("Correo de pruebas: no se manda ninguno, cada uno se guarda como .eml en {Folder}", folder.Directory);
+        else if (settings.Mode == "folder")
+            logger.LogInformation("Correo de pruebas: no se manda ninguno, cada uno se guarda como .eml en {Folder}", folder);
+        else if (settings.Mode == "test")
+            logger.LogInformation("Correo de pruebas por SMTP: {Host}:{Port} ({Security}) desde {From}, solo a {OnlyTo}; los demás se guardan como .eml en {Folder}",
+                settings.Smtp.Host, settings.Smtp.Port, settings.Smtp.Security, settings.Sender, string.Join(", ", settings.TestRecipients), folder);
         else
             logger.LogInformation("Correo por SMTP: {Host}:{Port} ({Security}) desde {From}", settings.Smtp.Host, settings.Smtp.Port, settings.Smtp.Security, settings.Sender);
     }
+}
+
+// Qué ha fallado al mandar, en una frase y sin el texto del servidor, que a veces repite la dirección del destinatario.
+internal static class EmailErrors
+{
+    public static string Describe(Exception error) => error switch
+    {
+        SmtpCommandException { ErrorCode: SmtpErrorCode.SenderNotAccepted } command =>
+            $"el servidor no deja mandar con este remitente ({(int)command.StatusCode}): en Zoho tiene que ser tu dirección o uno de sus alias",
+        SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted } command =>
+            $"el servidor no acepta la dirección del destinatario ({(int)command.StatusCode})",
+        SmtpCommandException { ErrorCode: SmtpErrorCode.MessageNotAccepted } command =>
+            $"el servidor no acepta el correo ({(int)command.StatusCode}); si es por el límite de envíos, prueba más tarde",
+        SmtpCommandException command => $"{command.ErrorCode}, {(int)command.StatusCode}",
+        SmtpProtocolException => "el servidor ha respondido algo inesperado",
+        AuthenticationException => "el servidor no acepta el usuario o la contraseña de Email:Smtp (en Docker, TT_SMTP_USER y TT_SMTP_PASSWORD; en Zoho, una contraseña de aplicación)",
+        SslHandshakeException => "no se ha podido cifrar la conexión con el servidor",
+        System.Net.Sockets.SocketException or TimeoutException => "no se ha podido conectar con el servidor (nombre, puerto o red)",
+        _ => $"{error.GetType().Name}: {error.Message}",
+    };
 }
 
 internal static class EmailMask

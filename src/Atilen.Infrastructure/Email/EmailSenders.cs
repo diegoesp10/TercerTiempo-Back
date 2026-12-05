@@ -8,7 +8,7 @@ using Atilen.Application.Abstractions.Email;
 
 namespace Atilen.Infrastructure.Email;
 
-// Cómo sale un correo ya montado: a la carpeta (sin mandarlo) o por SMTP. Lo elige Email:Provider.
+// Cómo sale un correo ya montado: a la carpeta (sin mandarlo) o por SMTP. Lo elige RoutingEmailSender.
 internal interface IEmailSender
 {
     Task SendAsync(MimeMessage message, CancellationToken cancellationToken);
@@ -30,13 +30,38 @@ internal static class EmailComposer
         foreach (var reply in email.ReplyTo ?? [])
             if (MailboxAddress.TryParse(reply, out var address) && !string.IsNullOrEmpty(address.Domain))
                 message.ReplyTo.Add(address);
+        // Sin otras respuestas (el acuerdo de un cambio de horario se contesta a los clubes), al soporte.
+        if (message.ReplyTo.Count == 0 && MailboxAddress.TryParse(options.ReplyTo?.Trim() ?? "", out var support) && !string.IsNullOrEmpty(support.Domain))
+            message.ReplyTo.Add(support);
         message.Subject = email.Subject;
         message.Date = now;
         message.MessageId = MimeUtils.GenerateMessageId(from.Domain);
         // RFC 3834: un correo automático, para que los contestadores («estoy de vacaciones») no respondan.
         message.Headers.Add("Auto-Submitted", "auto-generated");
-        message.Body = new BodyBuilder { TextBody = email.Text, HtmlBody = email.Html }.ToMessageBody();
+
+        var body = new BodyBuilder { TextBody = email.Text, HtmlBody = email.Html };
+        if (email.Html.Contains("cid:" + EmailBranding.LogoContentId, StringComparison.Ordinal))
+        {
+            var logo = body.LinkedResources.Add("atilen.png", EmailLogo.Png, new ContentType("image", "png"));
+            logo.ContentId = EmailBranding.LogoContentId;
+        }
+        message.Body = body.ToMessageBody();
         return message;
+    }
+}
+
+// El logotipo de la cabecera de los correos (112 × 112, se ve a 48): va dentro de cada correo, no enlazado a la web.
+internal static class EmailLogo
+{
+    public static readonly byte[] Png = Load();
+
+    private static byte[] Load()
+    {
+        using var stream = typeof(EmailLogo).Assembly.GetManifestResourceStream("Atilen.Infrastructure.Email.atilen-logo.png")
+            ?? throw new InvalidOperationException("Falta el logotipo de los correos (Email/atilen-logo.png) en el ensamblado.");
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 }
 
@@ -59,7 +84,7 @@ internal sealed class FolderEmailSender(IOptions<EmailOptions> options, TimeProv
     }
 }
 
-// Publicación: por el servidor SMTP del proveedor, siempre cifrado (StartTls o SslOnConnect). Una conexión por correo:
+// Por el servidor SMTP del proveedor, siempre cifrado (StartTls o SslOnConnect). Una conexión por correo:
 // son pocos y así no queda ninguna abierta.
 internal sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSender
 {
@@ -73,5 +98,21 @@ internal sealed class SmtpEmailSender(IOptions<EmailOptions> options) : IEmailSe
             await client.AuthenticateAsync(smtp.UserName, smtp.Password, cancellationToken);
         await client.SendAsync(message, cancellationToken);
         await client.DisconnectAsync(quit: true, cancellationToken);
+    }
+}
+
+// Elige por dónde sale cada correo según Email (RouteFor): por el servidor o a la carpeta. En publicación, todos por el
+// servidor; en pruebas, solo los de la lista y con el usuario del servidor; con Provider folder, ninguno.
+internal sealed class RoutingEmailSender(IOptions<EmailOptions> options, FolderEmailSender folder, SmtpEmailSender smtp) : IEmailSender
+{
+    public Task SendAsync(MimeMessage message, CancellationToken cancellationToken) => SendRoutedAsync(message, cancellationToken);
+
+    public async Task<(EmailRoute Route, string? Why)> SendRoutedAsync(MimeMessage message, CancellationToken cancellationToken)
+    {
+        var to = message.To.Mailboxes.FirstOrDefault()?.Address ?? "";
+        var route = options.Value.RouteFor(to);
+        if (route.Route == EmailRoute.Server) await smtp.SendAsync(message, cancellationToken);
+        else await folder.SendAsync(message, cancellationToken);
+        return route;
     }
 }

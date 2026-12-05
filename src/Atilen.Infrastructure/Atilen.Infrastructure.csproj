@@ -39,6 +39,11 @@
     <InternalsVisibleTo Include="Atilen.Application.Tests" />
   </ItemGroup>
 
+  <!-- El logotipo de la cabecera de los correos: va dentro de cada correo (EmailComposer), no enlazado a la web. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Email/atilen-logo.png" LogicalName="Atilen.Infrastructure.Email.atilen-logo.png" />
+  </ItemGroup>
+
   <!-- Notificaciones push: Web Push con la firma VAPID y el cifrado aes128gcm. Licencia MIT, como su única dependencia
        (Lib.Net.Http.EncryptedContentEncoding). -->
   <ItemGroup>

@@ -864,6 +864,21 @@ Authorization: Bearer {{adminToken}}
 POST {{baseUrl}}/api/admin/clubs/{{adminClubId}}/verification-email
 Authorization: Bearer {{adminToken}}
 
+# --- Correo (pestaña «Correo» de la administración) ---
+
+### Administrador: cómo está el envío de correo en este entorno (folder, test o live; nunca la contraseña del buzón)
+GET {{baseUrl}}/api/admin/email
+Authorization: Bearer {{adminToken}}
+
+### Administrador: mandar ya un ejemplo de cada correo de la app (en pruebas solo sale a @atilen.com; el resto, a la carpeta)
+POST {{baseUrl}}/api/admin/email/test
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "to": "soporte@atilen.com"
+}
+
 # --- Cambio de horario de un partido (cuenta del club o técnico vigente de uno de los dos equipos, con licencia) ---
 @rescheduleId = PEGA_AQUI_EL_ACTIVE_ID_DE_GET_RESCHEDULE
 @proposalId = PEGA_AQUI_EL_ACTIVE_CURRENTPROPOSAL_ID_DE_GET_RESCHEDULE

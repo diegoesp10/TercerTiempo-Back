@@ -18,6 +18,8 @@ public interface IAdminRepository
     Task<bool> RetryPaymentEventAsync(Guid id, CancellationToken cancellationToken = default);
     Task<string> SimulateLicenseEventAsync(Guid licenseId, Atilen.Application.Licensing.SimulatedLicenseEvent kind, CancellationToken cancellationToken = default);
     Task<LicensingSettingsDto> GetLicensingSettingsAsync(CancellationToken cancellationToken = default);
+    Task<Atilen.Application.Abstractions.Email.EmailSetupDto> GetEmailSetupAsync(CancellationToken cancellationToken = default);
+    Task<EmailTestDto> SendTestEmailsAsync(SendTestEmailsCommand command, CancellationToken cancellationToken = default);
     Task<Atilen.Application.Privacy.AnalyticsReportDto> GetAnalyticsAsync(Atilen.Application.Privacy.GetAnalyticsReportQuery query, CancellationToken cancellationToken = default);
     Task<Atilen.Application.Privacy.AdminCookiePolicyDto> GetCookiePolicyAsync(CancellationToken cancellationToken = default);
     Task<Atilen.Application.Privacy.AdminCookiePolicyDto> UpsertCookieAsync(Atilen.Application.Privacy.UpsertCookieCommand command, CancellationToken cancellationToken = default);

@@ -4,6 +4,7 @@ using System.Text;
 using Atilen.Application.Abstractions.Email;
 using Atilen.Application.Abstractions.Identity;
 using Atilen.Application.Common;
+using Atilen.Application.Common.Email;
 using Atilen.Application.Licensing;
 using Atilen.Application.Matches;
 using Atilen.Domain.Alerts;
@@ -313,10 +314,12 @@ internal sealed class RescheduleNotices(
 
 // El correo del acuerdo: a la federación (las respuestas van a los dos clubes) y su copia a cada club. Lleva los hechos (el
 // partido, la fecha que tenía, la acordada y quién la propuso y la aceptó), nunca los mensajes que se han escrito los
-// clubes. Texto y HTML dicen lo mismo; el HTML con los estilos en línea.
+// clubes. Texto y HTML dicen lo mismo; el HTML, con el diseño de todos los correos (EmailLayout).
 internal static class RescheduleEmails
 {
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+
+    private const string Agreed = "Fecha y hora acordadas";
 
     public static string When(DateTimeOffset at) => SpainTime.Local(at).ToString("dddd d 'de' MMMM 'a las' HH:mm", Spanish);
 
@@ -326,7 +329,6 @@ internal static class RescheduleEmails
     {
         var home = RescheduleView.Name(match.HomeTeamId, teamMap);
         var away = RescheduleView.Name(match.AwayTeamId, teamMap);
-        var subject = $"Solicitud de cambio de horario: {home} - {away} (jornada {match.Matchday})";
         var proposal = r.Entries.Where(e => e.Kind == RescheduleEntryKind.Proposal).MaxBy(e => e.Sequence);
         var accepted = r.Entries.Where(e => e.Kind == RescheduleEntryKind.Accepted).MaxBy(e => e.Sequence);
 
@@ -337,37 +339,70 @@ internal static class RescheduleEmails
             ("Partido", $"{home} - {away}"),
             ("Campo", string.IsNullOrWhiteSpace(match.Venue) ? "El del equipo local" : match.Venue!),
             ("Fecha y hora actuales", match.Status == MatchStatus.Postponed ? $"Aplazado (estaba el {When(r.OriginalKickoffAt)})" : When(r.OriginalKickoffAt)),
-            ("Fecha y hora acordadas", r.AgreedKickoffAt is { } at ? When(at) : "—"),
+            (Agreed, r.AgreedKickoffAt is { } at ? When(at) : "—"),
             ("Lo propuso", Signer(proposal, teamMap)),
             ("Lo aceptó", Signer(accepted, teamMap)),
         };
-        var addressee = contact.Name ?? "Federación";
-        var intro = $"Los dos clubes del partido han acordado en Atilen jugarlo en otra fecha y hora, y piden a la federación que lo cambie en el calendario de la competición.";
+        return Render(contact.Email, home, away, match.Matchday, contact.Name ?? "Federación", rows, replyTo);
+    }
+
+    // El mismo correo con un partido inventado, para la prueba del administrador.
+    public static EmailMessage Sample(string to, DateTimeOffset now)
+    {
+        var today = SpainTime.Today(now);
+        DateTimeOffset At(int days, int hour)
+        {
+            var local = today.AddDays(days).ToDateTime(new TimeOnly(hour, 0));
+            return new DateTimeOffset(local, SpainTime.Zone.GetUtcOffset(local));
+        }
+        var current = At(9, 17);
+        var agreed = At(10, 11);
+        var rows = new List<(string Label, string Value)>
+        {
+            ("Competición", "Liga de ejemplo"),
+            ("Jornada", "12"),
+            ("Partido", "CD Ejemplo - UD Muestra"),
+            ("Campo", "Campo municipal de ejemplo"),
+            ("Fecha y hora actuales", When(current)),
+            (Agreed, When(agreed)),
+            ("Lo propuso", $"CD Ejemplo: la cuenta del club, el {When(now.AddDays(-2))}"),
+            ("Lo aceptó", $"UD Muestra: Ana Pérez, entrenador, el {When(now.AddDays(-1))}"),
+        };
+        return Render(to, "CD Ejemplo", "UD Muestra", 12, "Federación de ejemplo", rows, []);
+    }
+
+    // La copia para un club: lo mismo que ha recibido la federación, con un aviso delante que lo dice.
+    public static EmailMessage Copy(EmailMessage agreement, string to, string federationEmail)
+    {
+        var note = $"Copia del acuerdo de cambio de horario que Atilen ha enviado a la federación ({federationEmail}). Si la federación responde, su respuesta os llegará directamente.";
+        var html = agreement.Html.Replace(EmailLayout.NoteSlot, EmailLayout.Note(EmailLayout.Escape(note), NoteTone.Neutral));
+        return new EmailMessage(to, "Copia · " + agreement.Subject, note + "\n\n" + agreement.Text, html);
+    }
+
+    private static EmailMessage Render(
+        string to, string home, string away, int matchday, string addressee, IReadOnlyList<(string Label, string Value)> rows,
+        IReadOnlyList<string> replyTo)
+    {
+        var subject = $"Solicitud de cambio de horario: {home} - {away} (jornada {matchday})";
+        var intro = "Los dos clubes del partido han acordado en Atilen jugarlo en otra fecha y hora, y piden a la federación que lo cambie en el calendario de la competición.";
         var reply = replyTo.Count > 0
             ? $"Para cualquier duda, responded a este correo: la respuesta llega a los dos clubes ({string.Join(", ", replyTo)})."
             : "Para cualquier duda, contactad con los dos clubes.";
+        var agreed = rows.FirstOrDefault(row => row.Label == Agreed).Value ?? "—";
 
         var text = string.Join("\n",
             new[] { $"A la atención de: {addressee}", "", intro, "" }
                 .Concat(rows.Select(row => $"{row.Label}: {row.Value}"))
                 .Concat(["", reply, "", "Atilen"]));
-        var html = Layout(subject,
-            $"""<p style="margin:0 0 16px">A la atención de: <strong>{Escape(addressee)}</strong></p>""",
-            $"""<p style="margin:0 0 16px">{Escape(intro)}</p>""",
-            Table(rows),
-            $"""<p style="margin:16px 0 0">{Escape(reply)}</p>""");
+        var html = EmailLayout.Page(
+            new EmailPage(subject, $"{home} - {away}: {agreed}.", "Cambio de horario", $"{home} - {away}",
+                "Este correo lo manda Atilen en nombre de los dos clubes, que lo han acordado en la app."),
+            EmailLayout.Paragraph($"A la atención de: <strong style=\"color:#101828\">{EmailLayout.Escape(addressee)}</strong>"),
+            EmailLayout.Paragraph(EmailLayout.Escape(intro)),
+            EmailLayout.Facts(rows, Agreed),
+            EmailLayout.Note(EmailLayout.Escape(reply)));
 
-        return new EmailMessage(contact.Email, subject, text, html, replyTo);
-    }
-
-    // La copia para un club: lo mismo que ha recibido la federación, con una línea delante que lo dice.
-    public static EmailMessage Copy(EmailMessage agreement, string to, string federationEmail)
-    {
-        var note = $"Copia del acuerdo de cambio de horario que Atilen ha enviado a la federación ({federationEmail}). Si la federación responde, su respuesta os llegará directamente.";
-        var html = agreement.Html.Replace(
-            """<tr><td style="padding:28px 24px">""",
-            $"""<tr><td style="padding:28px 24px"><p style="margin:0 0 16px;padding:12px;background:#eef4ff;border-radius:8px;font-size:13px">{Escape(note)}</p>""");
-        return new EmailMessage(to, "Copia · " + agreement.Subject, note + "\n\n" + agreement.Text, html);
+        return new EmailMessage(to, subject, text, html, replyTo.Count > 0 ? replyTo : null);
     }
 
     private static string Signer(RescheduleEntry? entry, IReadOnlyDictionary<Guid, Team> teamMap)
@@ -389,32 +424,4 @@ internal static class RescheduleEmails
         StaffRole.Analyst => "Analista",
         _ => "Cuerpo técnico",
     };
-
-    private static string Table(IEnumerable<(string Label, string Value)> rows) =>
-        """<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">"""
-        + string.Concat(rows.Select(row =>
-            $"""<tr><td style="padding:8px 12px 8px 0;border-bottom:1px solid #eaecf0;color:#667085;white-space:nowrap;vertical-align:top">{Escape(row.Label)}</td><td style="padding:8px 0;border-bottom:1px solid #eaecf0;font-weight:600">{Escape(row.Value)}</td></tr>"""))
-        + "</table>";
-
-    private static string Layout(string title, params string[] body) => string.Join("\n",
-        "<!DOCTYPE html>",
-        """<html lang="es">""",
-        $"""<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{Escape(title)}</title></head>""",
-        """<body style="margin:0;padding:0;background:#f2f4f7">""",
-        """<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f7;padding:24px 12px"><tr><td align="center">""",
-        """<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Archivo,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#101828;font-size:15px;line-height:1.55">""",
-        """<tr><td style="background:#10306f;padding:18px 24px;color:#ffffff;font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase">Atilen · Cambio de horario</td></tr>""",
-        """<tr><td style="padding:28px 24px">""",
-        string.Join("\n", body),
-        "</td></tr>",
-        """<tr><td style="padding:16px 24px;border-top:1px solid #eaecf0;font-size:12px;color:#667085">Este correo lo manda Atilen en nombre de los dos clubes, que lo han acordado en la app.</td></tr>""",
-        "</table>",
-        "</td></tr></table>",
-        "</body>",
-        "</html>");
-
-    private static readonly System.Text.Encodings.Web.HtmlEncoder Html =
-        System.Text.Encodings.Web.HtmlEncoder.Create(System.Text.Unicode.UnicodeRanges.All);
-
-    private static string Escape(string value) => Html.Encode(value);
 }

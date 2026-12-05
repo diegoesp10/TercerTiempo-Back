@@ -19,9 +19,6 @@ services:
       # Análisis de vídeo: lo hace el trabajador de análisis desde el equipo con la GPU, por HTTPS. true deja pedirlo (y el
       # servicio de vídeo encola cada vídeo al comprimirlo).
       Analysis__Enabled: "${TT_ANALYSIS_ENABLED:-false}"
-      # Correo por SMTP: servidor y remitente en appsettings.Production.json (Email); el usuario y la contraseña, aquí.
-      Email__Smtp__UserName: "${TT_SMTP_USER:-}"
-      Email__Smtp__Password: "${TT_SMTP_PASSWORD:-}"
 
   # El servicio de vídeo valida el mismo JWT que emite la API: misma clave.
   videos:
