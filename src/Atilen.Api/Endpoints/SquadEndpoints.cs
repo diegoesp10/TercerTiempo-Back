@@ -389,7 +389,7 @@ internal static class SquadEndpoints
             .AllowAnonymous()
             .WithName("GetSquadTeamStats")
             .WithSummary("Datos del equipo en la temporada")
-            .WithDescription("Partido a partido y en media: posesión, córners, tiros, fueras de juego, faltas y goles a balón parado que ha apuntado el cuerpo técnico. Misma visibilidad que la plantilla.")
+            .WithDescription("Partido a partido y en media: posesión, córners, tiros, fueras de juego, faltas y goles a balón parado que ha apuntado el cuerpo técnico; cada partido dice si es la ida o la vuelta contra ese rival. Misma visibilidad que la plantilla.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 

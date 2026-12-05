@@ -286,8 +286,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   comentarios pasan por la lista de palabras prohibidas (`ForbiddenWord`, `ProfanityFilter`), que mantiene el
   administrador, y él puede retirar uno sin quitar la nota.
 - **Datos del equipo y sugerencias**: `TeamMatchStats` guarda lo colectivo de un partido que no trae el acta pública
-  (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado; a favor y en contra) y
-  `PerformanceSuggestion`, lo que un jugador propone corregir de su línea del acta, que decide su cuerpo técnico.
+  (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado; a favor y en contra). La temporada
+  marca cada partido con `leg` (1 = ida, 2 = vuelta contra ese rival, por el orden de las jornadas de todo el
+  calendario, tenga datos o no) para comparar con un rival concreto. `PerformanceSuggestion` es lo que un jugador
+  propone corregir de su línea del acta, que decide su cuerpo técnico.
 - **Lesiones** (`PlayerInjury`, en `Domain/Squads`): como mucho una abierta por jugador, con su tipo y, según el tipo,
   sitio del cuerpo, lado, grado y cómo se produjo (catálogos `InjuryTypeDefinition` y `BodySite`, que mantiene el
   administrador: lo que ya se usa se retira, no se borra), dónde se lesionó (partido o entrenamiento), el alta con su
@@ -341,7 +343,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | POST | `/api/squads/{id}/players/{squadPlayerId}/invite-code` | Técnico vigente: generar o renovar el código personal de esa ficha (el club no da códigos) |
 | GET | `/api/squads/{id}/matches` | Partidos del equipo con el número de líneas registradas en cada acta |
 | GET / PUT | `/api/squads/{id}/matches/{matchId}/sheet` | Consultar / registrar el acta interna de un partido (idempotente; `played = false` borra la línea). Para quien la escribe y con el acta oficial cerrada, cada jugador trae `official` (titular, minutos, goles con los de penalti, amarillas y roja, la de la doble amarilla incluida) para precargarla, y `officialUnmatched` las líneas de la oficial que jugaron sin ficha; sin cerrar, a otra cuenta o sin acta, `null` |
-| PUT / GET | `/api/squads/{id}/matches/{matchId}/team-stats`, `/api/squads/{id}/team-stats` | **Datos del equipo** en un partido (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado, a favor y en contra) / en la temporada |
+| PUT / GET | `/api/squads/{id}/matches/{matchId}/team-stats`, `/api/squads/{id}/team-stats` | **Datos del equipo** en un partido (posesión, córners, tiros, fueras de juego, faltas, goles a balón parado, a favor y en contra) / en la temporada, cada partido con su `leg` (ida o vuelta contra ese rival) |
 | GET / POST | `/api/squads/{id}/matches/{matchId}/video-analysis` | **Del vídeo**: estado del análisis de cada vídeo de la plantilla en el partido, su calidad y la propuesta (los dos equipos detectados y los jugadores seguidos) / analizar o volver a analizar. Lo leen el cuerpo técnico, el club y el administrador; lo pide el cuerpo técnico. `…/video-analysis/stamp` es su huella ligera, para seguirlo en directo |
 | POST | `/api/squads/{id}/matches/{matchId}/video-analysis/apply` | Volcar al acta interna lo aceptado de la propuesta (datos de equipo marcados y jugadores seguidos asignados a fichas); 409 `video_analysis.overwrite` si pisa datos sin `overwrite = true` |
 | GET | `/api/squads/{id}/matches/{matchId}/video-analysis/crops/{tracklet}` | Recorte (JPEG) de un jugador seguido (o, identificado por el dorsal, en el que mejor se le leyó), para reconocerlo |

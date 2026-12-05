@@ -87,7 +87,13 @@ public sealed record TeamMatchStatsInput(
             s.GoalKicksFor, s.GoalKicksAgainst);
 }
 
-public sealed record TeamMatchStatsRowDto(MatchDto Match, TeamMatchStatsDto Stats);
+// Leg: 1 si es la ida contra ese rival y 2 si es la vuelta, por el orden de las jornadas entre los partidos de la
+// temporada contra él (tengan datos o no); null si no es ninguno de los dos.
+public sealed record TeamMatchStatsRowDto(
+    MatchDto Match,
+    TeamMatchStatsDto Stats,
+    [property: Description("1 = ida y 2 = vuelta contra ese rival, por el orden de las jornadas de la temporada (tengan datos o no); null si no es ninguno de los dos.")]
+    int? Leg = null);
 
 // Medias por partido con datos apuntados (la posesión, sobre los partidos en que se apuntó).
 public sealed record TeamStatsAveragesDto(
@@ -229,7 +235,9 @@ internal sealed class GetSquadTeamStatsHandler(
 
         var all = await teamStats.GetBySquadAsync(squad.Id, cancellationToken);
         var byMatch = all.ToDictionary(s => s.MatchId);
-        var teamMatches = (await matches.GetTeamMatchesAsync(squad.SeasonId, squad.TeamId, cancellationToken))
+        var season = await matches.GetTeamMatchesAsync(squad.SeasonId, squad.TeamId, cancellationToken);
+        var legs = Legs(season, squad.TeamId);
+        var teamMatches = season
             .Where(m => byMatch.ContainsKey(m.Id))
             .OrderBy(m => m.KickoffAt)
             .ToList();
@@ -237,10 +245,25 @@ internal sealed class GetSquadTeamStatsHandler(
         var teamMap = (await teams.GetByIdsAsync(teamIds, cancellationToken)).ToDictionary(t => t.Id);
 
         var rows = teamMatches
-            .Select(m => new TeamMatchStatsRowDto(MatchMapper.ToDto(m, teamMap), TeamMatchStatsMapper.ToDto(byMatch[m.Id])))
+            .Select(m => new TeamMatchStatsRowDto(MatchMapper.ToDto(m, teamMap), TeamMatchStatsMapper.ToDto(byMatch[m.Id]), legs.GetValueOrDefault(m.Id)))
             .ToList();
         var recorded = teamMatches.Select(m => byMatch[m.Id]).ToList();
 
         return new SquadTeamStatsDto(rows.Count, TeamMatchStatsMapper.Averages(recorded), rows);
+    }
+
+    // Ida y vuelta contra cada rival: los dos primeros partidos de la temporada contra él, por jornada (y, si coincide,
+    // por fecha). Cuentan todos, también los que aún no tienen datos, para que la vuelta no pase por ida si la ida no
+    // se apuntó.
+    internal static Dictionary<Guid, int?> Legs(IEnumerable<Match> season, Guid teamId)
+    {
+        var legs = new Dictionary<Guid, int?>();
+        foreach (var rival in season.GroupBy(m => m.HomeTeamId == teamId ? m.AwayTeamId : m.HomeTeamId))
+        {
+            var leg = 0;
+            foreach (var match in rival.OrderBy(m => m.Matchday).ThenBy(m => m.KickoffAt))
+                legs[match.Id] = ++leg <= 2 ? leg : null;
+        }
+        return legs;
     }
 }
