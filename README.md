@@ -504,12 +504,16 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
   semana. Un vídeo que no cabe (`ClubVideoSpaceGuard`) avisa también, una vez al día y por espacio
   (`video-storage:full:{GB}:{día}`). Se revisa al empezar una subida, al subir, al borrar un vídeo, al cambiar las
   ampliaciones y cada 6 horas (trabajo `license-alerts`).
-- Pasarela: `Licensing:Provider`. Con `mock` (`MockPaymentGateway`, el de todos los `appsettings`, también Pilot y
-  Production) se hace de Stripe sin cobrar: las sesiones de pago (`MockCheckoutSessions`) se completan en la página de
+- Pasarela: `Licensing:Provider`. Con `mock` (`MockPaymentGateway`: Development, FakeDatos y Pilot) se hace de Stripe
+  sin cobrar: las sesiones de pago (`MockCheckoutSessions`) se completan en la página de
   pago con las tarjetas de prueba de Stripe, la pasarela deja en la cola los mismos avisos que mandaría Stripe y el
   trabajo `license-renewals` cobra (sin cobro real) las renovaciones. Con `stripe` (`StripeLicensePaymentGateway`) se
   paga en Stripe Checkout y los avisos llegan por `POST /api/licensing/stripe/webhook`. Los pagos quedan en
-  `LicensePayments`.
+  `LicensePayments`. Production usa `stripe` (desde el 05-12-2026) y la API no arranca (`LicensingOptionsValidator`,
+  con `LicensingOptions.Problem`) si falta la clave secreta (`sk_live_`/`rk_live_`: en Production nunca la de pruebas)
+  o el secreto del webhook (`whsec_`), ni con `mock`: con la simulada cualquiera contrataría sin pagar. En el resto de
+  entornos solo comprueba que el proveedor esté bien escrito (`Stripe` con mayúscula ya no cae en la simulada) y, con
+  `stripe`, las claves y las URL de vuelta.
 - Los avisos de la pasarela van a una cola (`PaymentEvents`) y `PaymentEventWorker` los aplica en orden de llegada;
   si uno falla se reintenta a 1, 5 y 15 minutos, 1 y 6 horas y después queda fallido, para reintentarlo desde `/jobs`.
 
@@ -549,6 +553,11 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
 - **Venta** (`PassSale`): un pase con precio se cobra al canjearlo con `IPaymentGateway`, que de momento es
   `FakePaymentGateway` (simulado, sin cobro real), y se guarda el reparto: `Passes:ClubSharePercent` (60) para el
   club y el resto para la plataforma; el porcentaje queda en cada venta y cambiarlo no reescribe el pasado.
+- **Sin pagos simulados en publicación** (`Passes:SimulatedPayments`, false solo en Production hasta conectar Stripe
+  Connect): con la pasarela simulada no se abre ninguna cuenta de cobro (409 `payout.unavailable`), así que ningún club
+  puede poner precio y sus pases solo son gratis; si quedara alguna cuenta activa de antes, `FakePaymentGateway`
+  rechaza el cobro y `SimulatedPayoutProvider` el envío (el importe vuelve al saldo). Con una pasarela de verdad
+  (`IClubPayoutProvider.Simulated` = false) el ajuste no cuenta.
 
 ### Saldo y cobros del club
 
@@ -959,8 +968,8 @@ evita choques y que se adivine el nombre.
 - **Un bucket de pruebas para tres entornos**: Development, FakeDatos y Pilot usan `atilen-videos-pruebas`, cada
   uno en su carpeta (`R2:Prefix` = `development`, `fakedatos`, `pilot`). Cada entorno solo crea, lee, lista y borra
   dentro de la suya (una clave de fuera da error), así que la revisión del almacén de uno nunca toma por sobrantes los
-  vídeos de otro. Production tendrá su propio bucket, sin carpeta; hasta crearlo, su `R2:Bucket` va vacío y el servicio
-  de vídeo de publicación no arranca.
+  vídeos de otro. Production usa su propio bucket, `atilen-videos` (creado con la jurisdicción de la UE), entero para
+  ella y sin carpeta (`R2:Prefix` vacío); su token de R2, solo con «Object Read & Write» en ese bucket.
 - La subida por trozos es una subida por partes de R2 (cada trozo, una parte: `Videos:ChunkSizeMb` tiene que ser de 5 o
   más), así que el archivo nunca pasa entero por el servidor. Para decidir si comprimirlo, ffprobe y los trozos de
   prueba leen el original por rangos con un enlace firmado de una hora (`ProcessingLinkAsync`, firmado con la dirección
@@ -1292,7 +1301,7 @@ ninguno lleva secretos: esos van en los user-secrets (Visual Studio) o en los `.
 | `Development` | Visual Studio (perfiles `http`/`https`) o `.\Start-Docker.ps1` | `appsettings.Development.json`: base `Atilen`, `/docs` abierto, sin MFA, sin bloqueo de cuenta por intentos fallidos, clave JWT de desarrollo y todos los trabajos por horario; puede descargar los datos reales | user-secrets; en Docker `compose.development.yaml` y `.env.development` (con `-Database Local` y sin `-WithJobs`, además `compose.nojobs.yaml`: trabajos solo a mano) |
 | `FakeDatos` | Visual Studio (perfil `FakeDatos`) o `.\Start-Docker.ps1 -Environment FakeDatos` | `appsettings.FakeDatos.json`: como desarrollo (sin MFA ni bloqueo de cuenta) con la base `atilen_DatosFake` (clubes, plantillas y actas internas inventados); descarga los datos reales como los demás | user-secrets; en Docker `compose.fakedatos.yaml` y `.env.fakedatos` |
 | `Pilot` | `.\Start-Docker.ps1 -Environment Pilot` | `appsettings.Pilot.json`: como publicación (MFA, sin `/docs`, todos los trabajos; puede descargar los datos reales), pasarela de licencias simulada y el limitador con la IP que manda el túnel | `compose.production.yaml`, `compose.pilot.yaml` y `.env.pilot` |
-| `Production` | `.\Start-Docker.ps1 -Environment Production` | `appsettings.Production.json`: MFA del administrador, pasarela de licencias simulada (`Licensing:Provider = mock`, hasta conectar Stripe) y puede descargar los datos reales | `compose.production.yaml` y `.env.production` (copia de `.env.example`) |
+| `Production` | `.\Start-Docker.ps1 -Environment Production` | `appsettings.Production.json`: MFA del administrador, licencias con Stripe (`Licensing:Provider = stripe`: no arranca sin sus claves del modo real), pases solo gratis hasta conectar Stripe Connect (`Passes:SimulatedPayments = false`), correo por el SMTP de Brevo y puede descargar los datos reales | `compose.production.yaml` y `.env.production` (copia de `.env.example`) |
 
 Lo que se cambia desde la administración se guarda en una base de datos: los precios y la prueba de las licencias, el
 catálogo de cookies o las palabras prohibidas, en la de cada entorno; qué abarca la pasada automática de las ligas, en
@@ -1386,7 +1395,8 @@ dotnet user-secrets set "Jwt:Key" "una-clave-larga-y-aleatoria" --project src/At
 - `Licensing:Provider` (`mock` o `stripe`) y `Licensing:Stripe:*`: la clave secreta y la del webhook son secretos
   (user-secrets, o `TT_STRIPE_SECRET_KEY` y `TT_STRIPE_WEBHOOK_SECRET` de `.env.production`); las URL de vuelta las
   pone `compose.yaml` con `TT_PUBLIC_URL`. `Passes:*`: días para canjear, parte del club, moneda y, con sus valores en
-  `PassOptions`, el mínimo para cobrar, el cobro automático y la demora de la pasarela de cobros simulada.
+  `PassOptions`, el mínimo para cobrar, el cobro automático, la demora de la pasarela de cobros simulada y si se puede
+  vender con ella (`SimulatedPayments`, false en Production).
 - `OfficialSheets:*` (asturfutbol.es: URL base, ritmo, códigos de sección, minutos reglamentarios), `Videos:*`
   (carpeta de trabajo, tamaño máximo, trozo, formatos, vida de los tickets), `Videos:Storage:R2:*` solo en el servicio
   de vídeo (cuenta, bucket y carpeta del entorno; la clave de R2, user-secrets o
@@ -1475,10 +1485,12 @@ ni el contenido, que lleva el token. Los textos están en `Application/Auth/Pass
   la escribe al acabar).
 - **`smtp`** (los demás entornos; es lo que trae `appsettings.json`): por el servidor SMTP del proveedor, con MailKit
   (licencia MIT), siempre cifrado (`Email:Smtp:Security` = `StartTls`, por defecto en el puerto 587, o `SslOnConnect`,
-  en el 465). Para activarlo cuando haya proveedor: `Email:Smtp:Host`, `Email:Smtp:Port` y `Email:From` (el remitente,
-  de un dominio con SPF, DKIM y DMARC del proveedor) en `appsettings.Production.json`, y el usuario y la contraseña en
-  `TT_SMTP_USER` y `TT_SMTP_PASSWORD` de `.env.production` (los pasa `compose.production.yaml`) o en los user-secrets
-  (`Email:Smtp:UserName`, `Email:Smtp:Password`); nunca en el repositorio.
+  en el 465). `Email:Smtp:Host`, `Email:Smtp:Port` y `Email:From` (el remitente, de un dominio con SPF, DKIM y DMARC del
+  proveedor) van en `appsettings.Production.json`, y el usuario y la contraseña en `TT_SMTP_USER` y `TT_SMTP_PASSWORD`
+  de `.env.production` (los pasa `compose.production.yaml`) o en los user-secrets (`Email:Smtp:UserName`,
+  `Email:Smtp:Password`); nunca en el repositorio. Production usa el relé SMTP de Brevo (`smtp-relay.brevo.com`, 587
+  con StartTls; el usuario es el login SMTP de Brevo y la contraseña, una clave SMTP, no la de la API); `Email:From`
+  sigue vacío hasta tener el dominio autenticado en Brevo, y mientras tanto no sale ningún correo.
 
 `Email:WebUrl` es la web a la que llevan los enlaces (en Docker la pone `compose.yaml` con `TT_PUBLIC_URL`) y
 `Email:FromName`, el nombre del remitente («Atilen»). Si falta algo (la web, el servidor o el remitente), la API

@@ -132,6 +132,18 @@ if (-not ($settings['TT_R2_ACCESS_KEY_ID'] -and $settings['TT_R2_SECRET_ACCESS_K
     throw "Faltan TT_R2_ACCESS_KEY_ID y TT_R2_SECRET_ACCESS_KEY en ${envFile}: los vídeos se guardan en Cloudflare R2 (token «Object Read & Write» del bucket; mira .env.example)."
 }
 
+# Publicación cobra las licencias con Stripe en modo real: sin sus claves (o con las de pruebas) la API no arrancaría.
+# Igual que con R2, se dice ahora (nunca se muestra el valor).
+if ($Environment -eq 'Production') {
+    $stripeKey = "$($settings['TT_STRIPE_SECRET_KEY'])"
+    if (-not ($stripeKey.StartsWith('sk_live_') -or $stripeKey.StartsWith('rk_live_'))) {
+        throw "Falta en ${envFile} TT_STRIPE_SECRET_KEY con la clave del modo real de Stripe (sk_live_... o rk_live_...; mira .env.example)."
+    }
+    if (-not "$($settings['TT_STRIPE_WEBHOOK_SECRET'])".StartsWith('whsec_')) {
+        throw "Falta en ${envFile} TT_STRIPE_WEBHOOK_SECRET, el secreto del webhook de Stripe (whsec_...; mira .env.example)."
+    }
+}
+
 # La contraseña de /jobs del desarrollo, del piloto y de los datos falsos es la de los user-secrets de la API (nunca se
 # escribe en disco).
 if ($Environment -in 'Development', 'Pilot', 'FakeDatos' -and -not $settings['TT_ADMIN_PASSWORD']) {

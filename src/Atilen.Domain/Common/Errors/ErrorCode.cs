@@ -440,6 +440,7 @@ public static class ErrorCode
     public const string PayoutAccountRestricted = "payout.account_restricted";
     public const string PayoutBelowMinimum = "payout.below_minimum";
     public const string PayoutRejected = "payout.rejected";
+    public const string PayoutsUnavailable = "payout.unavailable";
 
     // Taquilla del club
     public const string AttendanceDuplicateTicket = "attendance.duplicate_ticket";

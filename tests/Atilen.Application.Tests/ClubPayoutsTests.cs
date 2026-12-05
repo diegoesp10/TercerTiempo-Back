@@ -51,6 +51,23 @@ public class ClubPayoutsTests
         Assert.True(await PassSelling.CanChargeAsync(f.Club.Id, f.Accounts, default));
     }
 
+    // En Production, hasta conectar Stripe Connect (Passes:SimulatedPayments = false), la pasarela simulada no abre cuentas de
+    // cobro: el club no puede poner precio y sus pases solo son gratis. Con una pasarela de verdad, el ajuste no cuenta.
+    [Fact]
+    public async Task Without_simulated_payments_the_simulated_provider_opens_no_payout_account()
+    {
+        var f = new Fixture(new PassOptions { SimulatedPayments = false });
+
+        Assert.Equal(ErrorCode.PayoutsUnavailable, (await Assert.ThrowsAsync<ConflictException>(f.Onboard)).Code);
+        Assert.Null(await f.Accounts.GetByClubAsync(f.Club.Id, default));
+        Assert.Equal(ErrorCode.PassPriceNeedsPayoutAccount, (await Assert.ThrowsAsync<ConflictException>(() => f.SetPrices(500, 0))).Code);
+        Assert.False(await PassSelling.CanChargeAsync(f.Club.Id, f.Accounts, default));
+
+        f.Provider.Real = true;
+        await f.Onboard();
+        Assert.True(await PassSelling.CanChargeAsync(f.Club.Id, f.Accounts, default));
+    }
+
     [Fact]
     public async Task Club_prices_above_zero_wait_for_the_payout_account()
     {
@@ -194,8 +211,9 @@ public class ClubPayoutsTests
 
     private sealed class Fixture
     {
-        public Fixture()
+        public Fixture(PassOptions? settings = null)
         {
+            _options = Options.Create(settings ?? new PassOptions());
             Club = Club.Register(UserId, "CD Vallobín", Start);
             var club = Club;
             Clubs = Stub<IClubStore>((method, _) => method switch
@@ -216,7 +234,7 @@ public class ClubPayoutsTests
         public MemoryAccounts Accounts { get; } = new();
         public MemoryPayouts Payouts { get; } = new();
         public MemoryTransactions Transactions { get; } = new();
-        private readonly IOptions<PassOptions> _options = Options.Create(new PassOptions());
+        private readonly IOptions<PassOptions> _options;
 
         private ICurrentUser User => new ClubUser(UserId, Club.Id);
 
@@ -232,7 +250,7 @@ public class ClubPayoutsTests
         }
 
         public Task<PayoutOnboardingDto> Onboard() =>
-            new StartPayoutOnboardingHandler(User, Clubs, Accounts, Provider, new NoSaves(), Clock).Handle(new StartPayoutOnboardingCommand(), default);
+            new StartPayoutOnboardingHandler(User, Clubs, Accounts, Provider, _options, new NoSaves(), Clock).Handle(new StartPayoutOnboardingCommand(), default);
 
         public Task<ClubPayoutsDto> View() =>
             new GetClubPayoutsHandler(User, Clubs, Accounts, Payouts, Transactions, Provider, _options, new NoSaves(), Clock)
@@ -345,8 +363,10 @@ public class ClubPayoutsTests
         public PayoutAccountStatus AccountStatus { get; set; } = PayoutAccountStatus.Active;
         public List<PayoutOrder> Orders { get; } = [];
 
-        public string Name => "fake";
-        public bool Simulated => true;
+        public bool Real { get; set; }
+
+        public string Name => Real ? "stripe" : "fake";
+        public bool Simulated => !Real;
 
         public Task<PayoutOnboardingLink> StartOnboardingAsync(Guid clubId, string? accountId, string returnPath, CancellationToken cancellationToken) =>
             Task.FromResult(new PayoutOnboardingLink(accountId ?? $"acct_{clubId:N}", returnPath));

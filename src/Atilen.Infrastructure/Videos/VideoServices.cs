@@ -3,15 +3,21 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Atilen.Application.Abstractions.Videos;
+using Atilen.Application.Passes;
 
 namespace Atilen.Infrastructure.Videos;
 
-internal sealed class FakePaymentGateway(ILogger<FakePaymentGateway> logger) : IPaymentGateway
+// Pago simulado de los pases: da por cobrado cualquier importe sin mover dinero. Con Passes:SimulatedPayments apagado
+// (Production hasta conectar Stripe) lo rechaza todo, por si quedara algún club con la cuenta de cobro activa de antes.
+internal sealed class FakePaymentGateway(IOptions<PassOptions> options, ILogger<FakePaymentGateway> logger) : IPaymentGateway
 {
     public string ProviderName => "fake";
 
     public Task<PaymentResult> ChargeAsync(PaymentRequest request, CancellationToken cancellationToken)
     {
+        if (!options.Value.SimulatedPayments)
+            return Task.FromResult(new PaymentResult(false, string.Empty, "la venta de pases todavía no está disponible"));
+
         var reference = $"fake_{Guid.CreateVersion7():N}";
         logger.LogInformation("Pago simulado de {Amount} {Currency} por «{Description}» (usuario {User}): {Reference}",
             request.AmountCents / 100m, request.Currency, request.Description, request.PayerUserId, reference);

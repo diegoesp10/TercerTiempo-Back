@@ -33,6 +33,11 @@ public sealed class PassOptions
 
     // Con la pasarela simulada, minutos que tarda un cobro en «llegar» al banco.
     public int SimulatedPayoutMinutes { get; set; } = 5;
+
+    // Si con las pasarelas simuladas (FakePaymentGateway y SimulatedPayoutProvider) se puede dar de alta la cuenta de cobro,
+    // vender pases y cobrar sin mover dinero. false en Production hasta conectar Stripe Connect: ningún club abre su cuenta
+    // de cobro, así que sus pases solo pueden ser gratis y no queda ninguna venta ni ningún saldo de mentira.
+    public bool SimulatedPayments { get; set; } = true;
 }
 
 // Lo que los pases de una persona le abren de una plantilla en un partido.
