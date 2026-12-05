@@ -2041,6 +2041,12 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "squad.head_coach_only",
+                            Language = "es",
+                            Message = "La visibilidad de la plantilla y los pases los decide el primer entrenador o el club: pídeselo a ellos."
+                        },
+                        new
+                        {
                             Code = "video.manager_required",
                             Language = "es",
                             Message = "El vídeo debe tener como responsable un club o un técnico."

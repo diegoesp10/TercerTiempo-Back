@@ -36,7 +36,9 @@ public sealed record SquadDetailDto(
     [property: System.ComponentModel.Description("A cuántos se convoca siempre; null: se pregunta en cada convocatoria.")]
     int? CallUpSize = null,
     [property: System.ComponentModel.Description("Quien mira ve todo lo del cuerpo técnico (agenda, convocatorias, lesiones, notas): el cuerpo técnico vigente o, solo para consultar, el club del equipo. Cambiar algo es CanManage, solo del cuerpo técnico.")]
-    bool CanSupervise = false);
+    bool CanSupervise = false,
+    [property: System.ComponentModel.Description("Puede abrir la plantilla hacia fuera: cambiar su visibilidad y dar o revocar pases. Solo el primer entrenador vigente o el club del equipo; el resto del cuerpo técnico la lleva (CanManage), pero no decide quién más la ve.")]
+    bool CanGrantAccess = false);
 
 public sealed record SquadStaffDto(Guid CoachId, string DisplayName, StaffRole Role, DateTimeOffset JoinedAt, DateOnly? ValidUntil, string? PhotoUrl = null);
 

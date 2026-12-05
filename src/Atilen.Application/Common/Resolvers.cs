@@ -76,6 +76,21 @@ internal static class Resolvers
         return squad;
     }
 
+    // Para abrir la plantilla hacia fuera (su visibilidad, dar y revocar pases): el primer entrenador vigente o el club del
+    // equipo. Al resto del cuerpo técnico se le dice que eso lo decide el primer entrenador; a los demás, lo de siempre.
+    public static async Task<Squad> SquadForGrantingAccessAsync(
+        ISquadStore squads, ICurrentUser currentUser, IClubStore clubs, Guid squadId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (!currentUser.IsAuthenticated) throw new UnauthenticatedException();
+        var squad = await squads.GetByIdAsync(squadId, cancellationToken)
+            ?? throw new NotFoundException(ErrorCode.SquadNotFound, squadId);
+        if (await SquadAccess.CanGrantAccessAsync(squad, currentUser, clock, clubs, cancellationToken))
+            return squad;
+        throw new ForbiddenException(SquadAccess.IsStaff(squad, currentUser, clock)
+            ? ErrorCode.SquadHeadCoachOnly
+            : ErrorCode.SquadManagersOnly);
+    }
+
     // Para escribir en la plantilla (fichas, actas, agenda, convocatorias, lesiones, vídeos...): solo el cuerpo técnico
     // vigente. El club la consulta, pero no la lleva.
     public static async Task<Squad> SquadForStaffAsync(

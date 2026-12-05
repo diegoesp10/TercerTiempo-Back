@@ -70,9 +70,12 @@ internal sealed class RedeemPassValidator : AbstractValidator<RedeemPassCommand>
 
 internal static class MatchPasses
 {
+    // canGive: quien pregunta puede dar y revocar pases de la plantilla (SquadAccess.CanGrantAccessAsync); el resto de su
+    // cuerpo técnico ve los mismos pases, pero sin poder revocarlos.
     public static async Task<MatchPassesDto> ListAsync(
-        Squad squad, Club club, Match match, PassOptions options, IMatchPassStore passes, IMatchPassPriceStore prices, IMatchVideoStore videos,
-        IPerformanceStore performances, IClubPayoutAccountStore accounts, TimeProvider clock, CancellationToken cancellationToken)
+        Squad squad, Club club, Match match, bool canGive, PassOptions options, IMatchPassStore passes, IMatchPassPriceStore prices,
+        IMatchVideoStore videos, IPerformanceStore performances, IClubPayoutAccountStore accounts, TimeProvider clock,
+        CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var price = await PassContext.PricesAsync(club, squad.Id, match.Id, prices, cancellationToken);
@@ -81,10 +84,12 @@ internal static class MatchPasses
         var list = (await passes.GetBySquadMatchAsync(squad.Id, match.Id, cancellationToken))
             .OrderByDescending(p => p.CreatedAt)
             .Select(p => PassContext.ToDto(p, now))
+            .Select(p => p with { CanRevoke = p.CanRevoke && canGive })
             .ToList();
 
         return new MatchPassesDto(squad.Id, match.Id, price.Sheet, price.Video, options.Currency, options.ClubSharePercent,
-            hasSheet, hasVideo, squad.Visibility == SquadVisibility.Public, await PassSelling.CanChargeAsync(club.Id, accounts, cancellationToken), list);
+            hasSheet, hasVideo, squad.Visibility == SquadVisibility.Public, await PassSelling.CanChargeAsync(club.Id, accounts, cancellationToken), list,
+            canGive);
     }
 }
 
@@ -106,7 +111,8 @@ internal sealed class ListMatchPassesHandler(
         var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, query.SquadId, clock, cancellationToken);
         var club = await PassContext.OwnerClubAsync(squad, clubs, cancellationToken);
         var match = await PassContext.PlayedMatchOfSquadAsync(squad, query.MatchId, matches, clock, cancellationToken);
-        return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
+        var canGive = await SquadAccess.CanGrantAccessAsync(squad, currentUser, clock, clubs, cancellationToken);
+        return await MatchPasses.ListAsync(squad, club, match, canGive, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
     }
 }
 
@@ -134,7 +140,7 @@ internal sealed class CreateMatchPassHandler(
 {
     public async Task<MatchPassDto> Handle(CreateMatchPassCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForGrantingAccessAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var club = await PassContext.OwnerClubAsync(squad, clubs, cancellationToken);
         var match = await PassContext.PlayedMatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
 
@@ -193,7 +199,7 @@ internal sealed class RevokeMatchPassHandler(
 {
     public async Task<MatchPassesDto> Handle(RevokeMatchPassCommand command, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForGrantingAccessAsync(squads, currentUser, clubs, command.SquadId, clock, cancellationToken);
         var club = await PassContext.OwnerClubAsync(squad, clubs, cancellationToken);
         var match = await PassContext.PlayedMatchOfSquadAsync(squad, command.MatchId, matches, clock, cancellationToken);
 
@@ -206,7 +212,7 @@ internal sealed class RevokeMatchPassHandler(
         await PassSentAlerts.ResolveAsync(pass, alerts, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await MatchPasses.ListAsync(squad, club, match, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
+        return await MatchPasses.ListAsync(squad, club, match, true, options.Value, passes, prices, videos, performances, accounts, clock, cancellationToken);
     }
 }
 

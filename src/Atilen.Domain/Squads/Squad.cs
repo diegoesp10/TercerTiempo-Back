@@ -89,6 +89,10 @@ public sealed class Squad : AggregateRoot
 
     public bool IsHeadCoach(Guid coachId, DateOnly today) => StaffMemberOf(coachId, today)?.Role == StaffRole.HeadCoach;
 
+    // Quien abre la plantilla hacia fuera (su visibilidad y los pases de cada partido): el primer entrenador vigente. El club
+    // del equipo también, aparte (Club.Manages). El resto del cuerpo técnico la lleva, pero no decide quién más la ve.
+    public bool CanGrantAccess(Guid coachId, DateOnly today) => IsHeadCoach(coachId, today);
+
     // ---------------------------------------------------------------- Jugadores
 
     public SquadPlayer AddPlayer(string fullName, Position? position, int? shirtNumber, Guid? rosterEntryId, DateTimeOffset now)

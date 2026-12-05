@@ -77,7 +77,9 @@ public sealed record MatchPassesDto(
     bool OpenToRequests,
     [property: Description("El club tiene activa su cuenta de cobro; sin ella, los pases solo pueden ser gratis.")]
     bool CanCharge,
-    IReadOnlyList<MatchPassDto> Passes);
+    IReadOnlyList<MatchPassDto> Passes,
+    [property: Description("Quien pregunta puede dar y revocar pases de esta plantilla: el primer entrenador vigente o el club. El resto del cuerpo técnico ve los pases, pero no los da ni los revoca.")]
+    bool CanGive = false);
 
 public sealed record PassPreviewDto(
     string Code,
