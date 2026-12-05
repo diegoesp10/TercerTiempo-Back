@@ -101,6 +101,8 @@ internal static class SquadMapper
         var canManage = SquadAccess.IsStaff(squad, currentUser, clock);
         var canSupervise = await SquadAccess.IsManagerAsync(squad, currentUser, clock, clubs, cancellationToken);
         var canInvitePlayers = canManage;
+        // Abrirla hacia fuera (visibilidad y pases): el primer entrenador vigente o el club, no el resto del cuerpo técnico.
+        var canGrantAccess = await SquadAccess.CanGrantAccessAsync(squad, currentUser, clock, clubs, cancellationToken);
 
         var activeStaff = squad.StaffOn(today).ToList();
         var coachMap = (await coaches.GetByIdsAsync(activeStaff.Select(s => s.CoachId), cancellationToken))
@@ -135,6 +137,6 @@ internal static class SquadMapper
             .Select(p => WithPhoto(ToPlayerDto(p, linkedMap), p, photos, linkedMap))
             .ToList();
 
-        return new SquadDetailDto(summary, canInvitePlayers, canManage, staff, squadPlayers, leftPlayers, squad.CallUpSize, canSupervise);
+        return new SquadDetailDto(summary, canInvitePlayers, canManage, staff, squadPlayers, leftPlayers, squad.CallUpSize, canSupervise, canGrantAccess);
     }
 }

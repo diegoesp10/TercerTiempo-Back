@@ -13,7 +13,7 @@ internal static class PassEndpoints
         squadPasses.MapGet("/", (Guid squadId, Guid matchId, IPassesRepository passes, CancellationToken ct) => passes.ListMatchPassesAsync(squadId, matchId, ct))
             .WithName("ListMatchPasses")
             .WithSummary("Pases generados para un partido")
-            .WithDescription("Solo el club propietario o el cuerpo técnico vigente de la plantilla. Incluye los precios vigentes del partido, si hay acta y vídeo, y cada pase con su código, a quién va, si se canjeó y quién.")
+            .WithDescription("Solo el club propietario o el cuerpo técnico vigente de la plantilla. Incluye los precios vigentes del partido, si hay acta y vídeo, y cada pase con su código, a quién va, si se canjeó y quién. canGive dice si quien pregunta puede dar y revocar pases (el club o el primer entrenador vigente); al resto del cuerpo técnico le salen todos con canRevoke a false.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -21,7 +21,7 @@ internal static class PassEndpoints
                 passes.CreateMatchPassAsync(squadId, matchId, request, ct))
             .WithName("CreateMatchPass")
             .WithSummary("Generar un pase para un partido")
-            .WithDescription("Solo el club propietario o el cuerpo técnico vigente, para partidos ya jugados. Devuelve un código de un solo uso (también como enlace {frontal}/pase/{código}) que abre el acta interna, los vídeos o ambos de ese partido a la cuenta que lo canjee; con allowsDownload también puede descargar los vídeos. Sin precio se aplica el del club para ese partido. Caduca si no se canjea en Passes:RedeemDays días. Con sendTo va a esa cuenta: solo ella puede canjearlo, le llega un aviso y le espera en «Mis pases» (409 si la cuenta no sale en el buscador de destinatarios o ya ve lo interno de la plantilla).")
+            .WithDescription("Solo el club propietario o el primer entrenador vigente de la plantilla, para partidos ya jugados (el resto del cuerpo técnico recibe 403, squad.head_coach_only). Devuelve un código de un solo uso (también como enlace {frontal}/pase/{código}) que abre el acta interna, los vídeos o ambos de ese partido a la cuenta que lo canjee; con allowsDownload también puede descargar los vídeos. Sin precio se aplica el del club para ese partido. Caduca si no se canjea en Passes:RedeemDays días. Con sendTo va a esa cuenta: solo ella puede canjearlo, le llega un aviso y le espera en «Mis pases» (409 si la cuenta no sale en el buscador de destinatarios o ya ve lo interno de la plantilla).")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -31,7 +31,7 @@ internal static class PassEndpoints
                 passes.RevokeMatchPassAsync(squadId, matchId, passId, ct))
             .WithName("RevokeMatchPass")
             .WithSummary("Revocar un pase")
-            .WithDescription("Solo el club propietario o el cuerpo técnico vigente, y solo mientras nadie lo haya canjeado: uno ya canjeado, de pago o gratis, no se revoca (422, pass.redeemed_cannot_revoke) y quien lo canjeó conserva el acceso.")
+            .WithDescription("Solo el club propietario o el primer entrenador vigente (el resto del cuerpo técnico recibe 403, squad.head_coach_only), y solo mientras nadie lo haya canjeado: uno ya canjeado, de pago o gratis, no se revoca (422, pass.redeemed_cannot_revoke) y quien lo canjeó conserva el acceso.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -43,7 +43,7 @@ internal static class PassEndpoints
             .RequireAuthorization()
             .WithName("SearchPassRecipients")
             .WithSummary("Buscar a qué cuenta mandar un pase")
-            .WithDescription("Solo el club propietario o el cuerpo técnico vigente de la plantilla. Con al menos 2 letras, hasta 20 cuentas cuyo nombre se parece a q (con la tolerancia del buscador): los clubes y los técnicos con perfil (los mismos que da el buscador a cualquiera), los jugadores con cuenta de las plantillas que lleva quien busca y quien ya trató con él (pidió acceso al club, o canjeó o recibió uno de sus pases). Nunca quien ya ve lo interno de esta plantilla (su club, su cuerpo técnico de hoy y sus jugadores) ni la propia cuenta. Sin correos ni fotos.")
+            .WithDescription("Solo quien puede dar pases de la plantilla: el club propietario o su primer entrenador vigente. Con al menos 2 letras, hasta 20 cuentas cuyo nombre se parece a q (con la tolerancia del buscador): los clubes y los técnicos con perfil (los mismos que da el buscador a cualquiera), los jugadores con cuenta de las plantillas que lleva quien busca y quien ya trató con él (pidió acceso al club, o canjeó o recibió uno de sus pases). Nunca quien ya ve lo interno de esta plantilla (su club, su cuerpo técnico de hoy y sus jugadores) ni la propia cuenta. Sin correos ni fotos.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -59,12 +59,12 @@ internal static class PassEndpoints
         mine.MapGet("/given", (IPassesRepository passes, CancellationToken ct) => passes.ListGivenAsync(ct))
             .WithName("ListGivenPasses")
             .WithSummary("Pases que he dado")
-            .WithDescription("El técnico, los que ha generado él (desde el acta interna o desde «Mis pases»); el club, todos los de sus equipos: los suyos, los de sus solicitudes aprobadas y los de su cuerpo técnico, con quién lo dio. Cada uno con el partido, lo que abre, el precio, el estado y, si se canjeó, quién y cuándo; canRevoke solo si nadie lo ha canjeado y la cuenta sigue llevando esa plantilla. Los 500 más recientes. canGive dice si la cuenta puede dar pases ahora (club con equipos o técnico del cuerpo técnico vigente de alguna plantilla). Las demás cuentas reciben la lista vacía.");
+            .WithDescription("El técnico, los que ha generado él (desde el acta interna o desde «Mis pases»); el club, todos los de sus equipos: los suyos, los de sus solicitudes aprobadas y los de su cuerpo técnico, con quién lo dio. Cada uno con el partido, lo que abre, el precio, el estado y, si se canjeó, quién y cuándo; canRevoke solo si nadie lo ha canjeado y la cuenta sigue pudiendo dar pases de esa plantilla. Los 500 más recientes. canGive dice si la cuenta puede dar pases ahora (club con equipos o primer entrenador vigente de alguna plantilla). Las demás cuentas reciben la lista vacía.");
 
         mine.MapGet("/giveable", (IPassesRepository passes, CancellationToken ct) => passes.ListGiveableAsync(ct))
             .WithName("ListGiveableMatches")
             .WithSummary("Partidos de los que puedo dar pases")
-            .WithDescription("Las plantillas que lleva la cuenta (el club, las de sus equipos de cualquier temporada; el técnico, aquellas en cuyo cuerpo técnico está hoy), cada una con sus partidos ya jugados y si tienen acta interna y vídeo, para elegir el partido al generar un pase desde «Mis pases». El pase se genera con POST /api/squads/{squadId}/matches/{matchId}/passes, con las mismas comprobaciones que desde el acta interna. Las demás cuentas reciben la lista vacía.");
+            .WithDescription("Las plantillas de las que la cuenta puede dar pases (el club, las de sus equipos de cualquier temporada; el técnico, aquellas de las que hoy es el primer entrenador), cada una con sus partidos ya jugados y si tienen acta interna y vídeo, para elegir el partido al generar un pase desde «Mis pases». El pase se genera con POST /api/squads/{squadId}/matches/{matchId}/passes, con las mismas comprobaciones que desde el acta interna. Las demás cuentas reciben la lista vacía.");
 
         mine.MapPost("/requests", (PassAccessRequest request, IPassesRepository passes, CancellationToken ct) => passes.CreateRequestAsync(request, ct))
             .WithName("CreatePassRequest")

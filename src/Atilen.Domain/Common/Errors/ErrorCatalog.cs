@@ -268,6 +268,7 @@ public static class ErrorCatalog
         (ErrorCode.SquadManagersOnly, "Solo el club propietario o el cuerpo técnico vigente pueden realizar esta acción."),
         (ErrorCode.SquadStaffOnly, "Solo el cuerpo técnico vigente de la plantilla puede hacer esto."),
         (ErrorCode.SquadClubReadOnly, "El club consulta la plantilla, pero la lleva su cuerpo técnico: esto lo hace él."),
+        (ErrorCode.SquadHeadCoachOnly, "La visibilidad de la plantilla y los pases los decide el primer entrenador o el club: pídeselo a ellos."),
         (ErrorCode.VideoManagerRequired, "El vídeo debe tener como responsable un club o un técnico."),
 
         (ErrorCode.SheetStaffOnly, "Solo el cuerpo técnico vigente de la plantilla puede registrar el acta."),

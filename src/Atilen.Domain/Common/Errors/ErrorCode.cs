@@ -278,6 +278,7 @@ public static class ErrorCode
     public const string SquadManagersOnly = "squad.managers_only";
     public const string SquadStaffOnly = "squad.staff_only";
     public const string SquadClubReadOnly = "squad.club_read_only";
+    public const string SquadHeadCoachOnly = "squad.head_coach_only";
     public const string VideoManagerRequired = "video.manager_required";
 
     // Acta interna

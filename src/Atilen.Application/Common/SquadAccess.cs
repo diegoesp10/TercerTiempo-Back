@@ -29,11 +29,16 @@ internal static class SquadAccess
     public static async Task<bool> IsClubOfAsync(Squad squad, ICurrentUser user, IClubStore clubs, CancellationToken cancellationToken) =>
         user.ClubId is { } clubId && (await clubs.GetByIdAsync(clubId, cancellationToken))?.Manages(squad.TeamId) == true;
 
-    // El cuerpo técnico vigente o el club del equipo: los dos ven todo lo de la plantilla (notas, lesiones, convocatorias...)
-    // y el club gestiona sus pases. Escribir en la plantilla es solo del cuerpo técnico (IsStaff, Resolvers.SquadForStaffAsync):
-    // desde el 30-11-2026 el club gestiona el club y consulta las plantillas, no las lleva.
+    // El cuerpo técnico vigente o el club del equipo: los dos ven todo lo de la plantilla (notas, lesiones, convocatorias,
+    // pases...). Escribir en la plantilla es solo del cuerpo técnico (IsStaff, Resolvers.SquadForStaffAsync): desde el
+    // 30-11-2026 el club gestiona el club y consulta las plantillas, no las lleva. Abrirla hacia fuera es CanGrantAccessAsync.
     public static async Task<bool> IsManagerAsync(Squad squad, ICurrentUser user, TimeProvider clock, IClubStore clubs, CancellationToken cancellationToken) =>
         IsStaff(squad, user, clock) || await IsClubOfAsync(squad, user, clubs, cancellationToken);
+
+    // Abrir la plantilla hacia fuera (cambiar su visibilidad, dar y revocar pases) es del primer entrenador vigente y del club
+    // del equipo. El resto del cuerpo técnico (segundo, delegado, fisio, analista...) la lleva, pero no decide quién más la ve.
+    public static async Task<bool> CanGrantAccessAsync(Squad squad, ICurrentUser user, TimeProvider clock, IClubStore clubs, CancellationToken cancellationToken) =>
+        (user.CoachId is { } coachId && squad.CanGrantAccess(coachId, Today(clock))) || await IsClubOfAsync(squad, user, clubs, cancellationToken);
 
     public static async Task<bool> CanViewAsync(Squad squad, ICurrentUser user, TimeProvider clock, IClubStore clubs, CancellationToken cancellationToken) =>
         CanView(squad, user, clock) || await IsClubOfAsync(squad, user, clubs, cancellationToken);

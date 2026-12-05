@@ -164,7 +164,7 @@ internal static class PassRecipients
         }
 
         if (user.CoachId is { } coachId)
-            return (await sources.Squads.GetByCoachAsync(coachId, today, cancellationToken)).Where(s => s.IsStaff(coachId, today)).ToList();
+            return (await sources.Squads.GetByCoachAsync(coachId, today, cancellationToken)).Where(s => s.CanGrantAccess(coachId, today)).ToList();
 
         return [];
     }
@@ -297,7 +297,7 @@ internal sealed class SearchPassRecipientsHandler(
 {
     public async Task<IReadOnlyList<PassRecipientDto>> Handle(SearchPassRecipientsQuery query, CancellationToken cancellationToken)
     {
-        var squad = await Resolvers.SquadForManagerAsync(squads, currentUser, clubs, query.SquadId, clock, cancellationToken);
+        var squad = await Resolvers.SquadForGrantingAccessAsync(squads, currentUser, clubs, query.SquadId, clock, cancellationToken);
         var owner = await PassContext.OwnerClubAsync(squad, clubs, cancellationToken);
         return await PassRecipients.SearchAsync(
             squad, owner, query.Q, currentUser, new(clubs, coaches, players, appointments, squads, passes, requests, teams), clock, cancellationToken);

@@ -173,15 +173,20 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   temporada (una por equipo y temporada) y agrega:
   - `SquadStaff`: miembros del cuerpo técnico con su rol (`HeadCoach`, `AssistantCoach`, `Delegate`, `Physio`,
     `Analyst`, `Other`), el nombramiento que los trajo y su `ValidUntil`: todas las comprobaciones de "es staff"
-    (`Squad.IsStaff(coachId, today)`, `SquadAccess`) descartan a quien ha causado baja **o ha caducado**.
+    (`Squad.IsStaff(coachId, today)`, `SquadAccess`) descartan a quien ha causado baja **o ha caducado**. Todos llevan
+    la plantilla por igual, salvo abrirla hacia fuera (la visibilidad, dar y revocar pases), que es solo del primer
+    entrenador vigente (`HeadCoach`) y del club: `Squad.CanGrantAccess`, `SquadAccess.CanGrantAccessAsync` y
+    `Resolvers.SquadForGrantingAccessAsync`; al resto del cuerpo técnico se le responde 403 `squad.head_coach_only`. Si
+    la plantilla no tiene primer entrenador vigente, solo lo hace el club. El detalle de la plantilla lo dice en
+    `canGrantAccess`.
   - `SquadPlayer`: fichas de los jugadores, importadas de la plantilla publicada por el proveedor (`RosterEntryId`)
     o añadidas a mano; sin nombres repetidos. Una baja pasa a «De baja» (`SquadPlayerStatus.Left`, `leftPlayers` del
     detalle): conserva todo lo que hizo, no entra en nada nuevo y se puede reincorporar. Cada ficha puede estar
     **vinculada** a una cuenta de jugador (`PlayerId`); un jugador solo está vinculado a una plantilla a la vez.
   - `Visibility`: lo interno (actas internas, estadísticas, agenda, lesiones, vídeos) solo lo ven su club, su cuerpo
     técnico vigente y sus jugadores vinculados (`Squad.CanBeViewedBy`, `SquadAccess`), además del administrador. Nace
-    **Private** (nadie de fuera puede pedir nada; el club sigue pudiendo dar pases) y el club o el cuerpo técnico puede
-    hacerla **Public**, que no enseña nada a nadie: solo deja que otras cuentas pidan al club un pase de cada partido.
+    **Private** (nadie de fuera puede pedir nada; el club sigue pudiendo dar pases) y el club o el primer entrenador
+    puede hacerla **Public**, que no enseña nada a nadie: solo deja que otras cuentas pidan al club un pase de cada partido.
   - Cada `SquadPlayer` tiene un `InviteCode` personal de 12 caracteres, inicialmente vacío. Lo genera un técnico vigente
     para esa ficha (el club no da códigos). El jugador se da de alta solo con ese código (no escribe su nombre: la
     cuenta se llama como la ficha), se consume al vincular y se invalida al regenerarlo, dar de baja o cambiar el nombre
@@ -410,7 +415,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET / PUT / POST | `/api/matches/{id}/officials`, `…/officials/{refereeId}/rating`, `…/officials/no-vote` | Equipo arbitral de un partido / puntuar a uno (0-10, comentario opcional) o «No votado», en nombre del club o del cuerpo técnico; `POST /api/referees/comments/check` comprueba antes el comentario |
 | GET | `/api/search?q=` | Buscador: ligas, equipos, clubes con cuenta, jugadores de las plantillas publicadas, partidos y las plantillas internas que la cuenta puede ver; clubes y equipos de un club verificado llevan `verifiedAt` (los de un club sin verificar, la etiqueta «Club en Atilen»), y también los jugadores y técnicos con su cuenta verificada |
 | GET / POST | `/api/cookies`, `/api/cookies/consent`, `/api/analytics/events` | Cookies y analítica propia (ver *Cookies y analítica propia*) |
-| GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (club o cuerpo técnico): generar (acta, vídeo o los dos y, si se quiere, la descarga; con `sendTo`, mandado a una cuenta), ver los generados y revocar. Ver *Licencias, pases y cobros* |
+| GET / POST / DELETE | `/api/squads/{id}/matches/{matchId}/passes[/{passId}]` | **Pases** de un partido jugado (los ven el club y el cuerpo técnico; los dan y revocan el club y el primer entrenador): generar (acta, vídeo o los dos y, si se quiere, la descarga; con `sendTo`, mandado a una cuenta), ver los generados y revocar. Ver *Licencias, pases y cobros* |
 | GET | `/api/squads/{id}/pass-recipients?q=` | Club o cuerpo técnico: a qué cuenta puede mandar un pase de esa plantilla (desde 2 letras; hasta 20). Ver *Pases* |
 | GET / POST / DELETE | `/api/passes/mine`, `/api/passes/requests[/{requestId}]`, `/api/passes/{code}[/redeem]` | Mis pases (los canjeados, los que tiene por canjear —de sus solicitudes aprobadas y los que le han mandado— y sus solicitudes); pedir al club el acceso a un partido jugado de una plantilla pública / retirar la petición; ver un pase (qué abre y quién lo da: el club o, solo a la cuenta a la que se lo mandó, el técnico) y canjearlo (si tiene precio, se cobra) |
 | GET | `/api/passes/given`, `/api/passes/giveable` | Club o cuerpo técnico: los pases que ha dado (si se han canjeado, quién y cuándo) y de qué partidos puede darlos, para «Mis pases» y «Pases del club». Ver *Pases* |
@@ -517,7 +522,8 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
 
 - `MatchPass` abre a una cuenta lo interno que una plantilla tiene de un partido ya jugado: el acta interna entera
   con los datos del equipo pero sin las notas del cuerpo técnico, los vídeos o las dos cosas y, si se permite, la
-  descarga. Lo genera el club o el cuerpo técnico vigente: un código de 12 caracteres (enlace `{frontal}/pase/{código}`)
+  descarga. Lo genera el club o el primer entrenador vigente (el resto del cuerpo técnico ve los pases del partido,
+  con `canGive` a false, pero no los da ni los revoca): un código de 12 caracteres (enlace `{frontal}/pase/{código}`)
   de un solo canje que caduca si no se canjea en `Passes:RedeemDays` días (30); canjeado, queda ligado a esa cuenta
   para siempre. Solo se revoca mientras nadie lo ha canjeado: uno canjeado, de pago o gratis, ya no
   (`pass.redeemed_cannot_revoke`, 422; migración `RedeemedPassNotRevocable`), y los de antes de esa regla que se
@@ -539,8 +545,8 @@ traducen a `ProblemDetails` (400 validación o cuerpo malformado, 401, 403, 404,
   y revocados, para saber qué pasó; `fromRequest` y `sentByCoach` dicen de dónde viene) y sus solicitudes.
   `GET /api/passes/given` da los pases que ha dado quien pregunta (hasta 500, del más reciente): el técnico, los que
   generó él (`CreatedByCoachId`); el club, todos los de sus equipos, con quién dio cada uno y, si va ligado a una
-  cuenta, cuál (`forAccount`); `canRevoke` solo si nadie lo ha canjeado y aún lleva esa plantilla, y `canGive` si ahora puede dar pases. `GET /api/passes/giveable` da
-  las plantillas que lleva (el club, las de sus equipos; el técnico, aquellas en cuyo cuerpo técnico está hoy) con sus
+  cuenta, cuál (`forAccount`); `canRevoke` solo si nadie lo ha canjeado y aún puede dar pases de esa plantilla, y `canGive` si ahora puede dar pases. `GET /api/passes/giveable` da
+  las plantillas de las que puede dar pases (el club, las de sus equipos; el técnico, aquellas de las que hoy es el primer entrenador) con sus
   partidos ya jugados y si tienen acta interna y vídeo. Generar sigue siendo `POST /api/squads/{id}/matches/{matchId}/passes`,
   con las mismas comprobaciones que desde el acta interna.
 - **Precios** (`MatchPassPrice`): el club fija uno por defecto para el acta y otro para el vídeo y, si quiere, uno
@@ -1574,10 +1580,12 @@ Es por proceso: con varias instancias haría falta compartir los contadores (Red
   cerrada, un club solo se da de alta con una invitación del administrador para ese club
   (`Registration:ClubInviteRequired`); sin ella, el primero que elige ese nombre se lo queda.
 - **La plantilla es el límite de privacidad**: actas internas, estadísticas, lesiones y vídeos pertenecen a la `Squad`;
-  nada sale de ella salvo con un pase de un partido, que dan el club o su cuerpo técnico (hacerla pública solo deja que
+  nada sale de ella salvo con un pase de un partido, que dan el club o su primer entrenador (hacerla pública solo deja que
   otros lo pidan). Los códigos personales de las fichas los genera el cuerpo técnico vigente.
-- **Roles del staff**: hoy todos los miembros vigentes del cuerpo técnico pueden registrar actas y gestionar la plantilla;
-  queda por decidir si algunas acciones (la visibilidad, los pases) se reservan al primer entrenador.
+- **Roles del staff**: todos los miembros vigentes del cuerpo técnico registran actas y llevan la plantilla, pero
+  abrirla hacia fuera (la visibilidad, dar y revocar pases) se reserva al primer entrenador y al club
+  (`Squad.CanGrantAccess`). Si hiciera falta, el siguiente paso sería repartir por rol el resto (lesiones al fisio,
+  vídeos al analista...).
 - **Pagos y vídeo**: activar Stripe en las licencias (el código está, pero todos los entornos usan la pasarela
   simulada); una pasarela real para el cobro de los pases y los cobros de los clubes, en lugar de `FakePaymentGateway`
   y `SimulatedPayoutProvider`; el bucket de R2 de publicación (hoy solo el de pruebas, con una carpeta por entorno)

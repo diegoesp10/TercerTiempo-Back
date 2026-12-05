@@ -26,6 +26,30 @@ public class SquadTests
     }
 
     [Fact]
+    public void Only_the_current_head_coach_opens_the_squad_to_outsiders()
+    {
+        var (squad, headCoach) = TestData.NewSquad();
+        var assistant = Guid.NewGuid();
+        var physio = Guid.NewGuid();
+        var formerHead = Guid.NewGuid();
+        squad.AddStaff(assistant, StaffRole.AssistantCoach, TestData.Now);
+        squad.AddStaff(physio, StaffRole.Physio, TestData.Now);
+        squad.AddStaff(formerHead, StaffRole.HeadCoach, TestData.Now.AddYears(-1), TestData.Today.AddDays(-1), Guid.NewGuid());
+
+        Assert.True(squad.CanGrantAccess(headCoach, TestData.Today));
+        Assert.False(squad.CanGrantAccess(assistant, TestData.Today));
+        Assert.False(squad.CanGrantAccess(physio, TestData.Today));
+        Assert.False(squad.CanGrantAccess(formerHead, TestData.Today));
+        Assert.False(squad.CanGrantAccess(Guid.NewGuid(), TestData.Today));
+
+        // El resto del cuerpo técnico sigue llevándola.
+        Assert.True(squad.IsStaff(assistant, TestData.Today));
+
+        squad.RemoveStaff(headCoach, TestData.Now);
+        Assert.False(squad.CanGrantAccess(headCoach, TestData.Today));
+    }
+
+    [Fact]
     public void Same_coach_cannot_join_staff_twice()
     {
         var (squad, coachId) = TestData.NewSquad();

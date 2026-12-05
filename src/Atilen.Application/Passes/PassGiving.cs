@@ -17,7 +17,7 @@ using Atilen.Domain.Videos;
 namespace Atilen.Application.Passes;
 
 public sealed record GivenPassDto(
-    [property: Description("El pase como en la pestaña «Pases» del acta interna; CanRevoke solo si nadie lo ha canjeado y quien pregunta sigue llevando esa plantilla.")]
+    [property: Description("El pase como en la pestaña «Pases» del acta interna; CanRevoke solo si nadie lo ha canjeado y quien pregunta sigue pudiendo dar pases de esa plantilla (su primer entrenador vigente o el club).")]
     MatchPassDto Pass,
     Guid SquadId,
     Guid TeamId,
@@ -27,7 +27,7 @@ public sealed record GivenPassDto(
     string? GivenByCoach);
 
 public sealed record GivenPassesDto(
-    [property: Description("La cuenta puede dar pases ahora: es un club con equipos o está en el cuerpo técnico vigente de alguna plantilla.")]
+    [property: Description("La cuenta puede dar pases ahora: es un club con equipos o el primer entrenador vigente de alguna plantilla.")]
     bool CanGive,
     IReadOnlyList<GivenPassDto> Passes);
 
@@ -79,8 +79,9 @@ internal static class GiveableMatches
 }
 
 // Los pases que ha dado quien pregunta. El técnico ve los que generó él; el club, todos los de sus equipos (los suyos, los
-// de las solicitudes que aprobó y los de su cuerpo técnico), cada uno con quién lo dio. Revocar sigue siendo de quien lleva
-// la plantilla, como en el acta interna: el técnico que ya no está en ella sigue viendo sus pases, pero no los revoca.
+// de las solicitudes que aprobó y los de su cuerpo técnico), cada uno con quién lo dio. Revocar sigue siendo de quien puede
+// dar pases de la plantilla, como en el acta interna (su primer entrenador vigente o el club): el técnico que ya no está en
+// ella, o que ya no es su primer entrenador, sigue viendo sus pases, pero no los revoca.
 internal sealed class ListGivenPassesHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
@@ -112,8 +113,8 @@ internal sealed class ListGivenPassesHandler(
         {
             given = await passes.GetCreatedByCoachAsync(coachId, cancellationToken);
             var squadMap = (await squads.GetByIdsAsync(given.Select(p => p.SquadId), cancellationToken)).ToDictionary(s => s.Id);
-            manages = p => squadMap.GetValueOrDefault(p.SquadId)?.IsStaff(coachId, today) == true;
-            canGive = (await squads.GetRefsByCoachAsync(coachId, today, cancellationToken)).Count > 0;
+            manages = p => squadMap.GetValueOrDefault(p.SquadId)?.CanGrantAccess(coachId, today) == true;
+            canGive = (await squads.GetByCoachAsync(coachId, today, cancellationToken)).Any(s => s.CanGrantAccess(coachId, today));
         }
         else
         {
@@ -144,9 +145,9 @@ internal sealed class ListGivenPassesHandler(
 }
 
 // De qué partidos puede dar pases quien pregunta, para elegirlo en «Mis pases»: los ya jugados de las plantillas que lleva
-// (el club, las de sus equipos de cualquier temporada; el técnico, aquellas en cuyo cuerpo técnico está hoy). Son las
-// mismas que deja el generador (Resolvers.SquadForManagerAsync y PassContext.PlayedMatchOfSquadAsync), que lo vuelve a
-// comprobar todo al generar.
+// (el club, las de sus equipos de cualquier temporada; el técnico, aquellas de las que hoy es el primer entrenador). Son
+// las mismas que deja el generador (Resolvers.SquadForGrantingAccessAsync y PassContext.PlayedMatchOfSquadAsync), que lo
+// vuelve a comprobar todo al generar.
 internal sealed class ListGiveableMatchesHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
@@ -171,7 +172,7 @@ internal sealed class ListGiveableMatchesHandler(
         }
         else if (currentUser.CoachId is { } coachId)
         {
-            managed = (await squads.GetByCoachAsync(coachId, today, cancellationToken)).Where(s => s.IsStaff(coachId, today)).ToList();
+            managed = (await squads.GetByCoachAsync(coachId, today, cancellationToken)).Where(s => s.CanGrantAccess(coachId, today)).ToList();
         }
         else
         {

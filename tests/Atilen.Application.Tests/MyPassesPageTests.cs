@@ -154,6 +154,61 @@ public class MyPassesPageTests
         Assert.Equal(ErrorCode.SquadManagersOnly, former.Code);
     }
 
+    // El resto del cuerpo técnico (aquí, la segunda entrenadora) ve los pases del partido, pero darlos y revocarlos es del
+    // primer entrenador y del club.
+    [Fact]
+    public async Task The_rest_of_the_staff_sees_the_passes_of_a_match_but_only_the_head_coach_and_the_club_give_or_revoke_them()
+    {
+        var f = new Fixture();
+
+        var second = await f.List(f.AssistantUser);
+        var head = await f.List(f.CoachUser);
+        var club = await f.List(f.ClubUser);
+
+        Assert.Equal((false, true, true), (second.CanGive, head.CanGive, club.CanGive));
+        Assert.Equal(head.Passes.Select(p => p.Id), second.Passes.Select(p => p.Id));
+        Assert.All(second.Passes, p => Assert.False(p.CanRevoke));
+        Assert.True(head.Passes.Single(p => p.Id == f.ByCoachPending.Id).CanRevoke);
+        Assert.True(club.Passes.Single(p => p.Id == f.ByCoachPending.Id).CanRevoke);
+
+        var give = await Assert.ThrowsAsync<ForbiddenException>(() => f.Create(f.AssistantUser, f.Played, sheet: true));
+        var revoke = await Assert.ThrowsAsync<ForbiddenException>(() => f.Revoke(f.AssistantUser, f.ByCoachPending.Id));
+        var search = await Assert.ThrowsAsync<ForbiddenException>(() => f.Search(f.AssistantUser, "titan"));
+        Assert.Equal([ErrorCode.SquadHeadCoachOnly, ErrorCode.SquadHeadCoachOnly, ErrorCode.SquadHeadCoachOnly], [give.Code, revoke.Code, search.Code]);
+        Assert.Empty(f.Added);
+        Assert.Equal(MatchPassStatus.Pending, f.ByCoachPending.StatusOn(Now));
+    }
+
+    [Fact]
+    public async Task The_rest_of_the_staff_still_sees_the_passes_they_gave_but_can_neither_revoke_them_nor_give_more()
+    {
+        var f = new Fixture();
+
+        var given = await f.Handle<ListGivenPassesHandler, ListGivenPassesQuery, GivenPassesDto>(f.AssistantUser, new());
+        var giveable = await f.Handle<ListGiveableMatchesHandler, ListGiveableMatchesQuery, IReadOnlyList<GiveableSquadDto>>(f.AssistantUser, new());
+
+        Assert.False(given.CanGive);
+        var pass = Assert.Single(given.Passes);
+        Assert.Equal(f.ByOtherCoach.Id, pass.Pass.Id);
+        Assert.Equal(MatchPassStatus.Pending, pass.Pass.Status);
+        Assert.False(pass.Pass.CanRevoke);
+        Assert.Empty(giveable);
+    }
+
+    [Fact]
+    public async Task Without_a_current_head_coach_only_the_club_gives_passes()
+    {
+        var f = new Fixture();
+        f.Squad.RemoveStaff(f.CoachId, Now.AddDays(-1));
+
+        var second = await Assert.ThrowsAsync<ForbiddenException>(() => f.Create(f.AssistantUser, f.Played, sheet: true));
+        Assert.Equal(ErrorCode.SquadHeadCoachOnly, second.Code);
+        Assert.False((await f.List(f.AssistantUser)).CanGive);
+
+        var byClub = await f.Create(f.ClubUser, f.Played, sheet: true);
+        Assert.Equal(MatchPassStatus.Pending, byClub.Status);
+    }
+
     [Fact]
     public async Task To_redeem_lists_the_passes_only_this_account_can_redeem_first_the_ones_still_valid()
     {
@@ -382,6 +437,7 @@ public class MyPassesPageTests
         public Guid CoachId { get; }
         public Guid OtherCoachId { get; }
         public User CoachUser { get; }
+        public User AssistantUser { get; }
         public User ClubUser { get; }
         public User RivalClubUser { get; }
         public MatchPass ByCoachRedeemed { get; }
@@ -429,6 +485,7 @@ public class MyPassesPageTests
             ClubUser = ClubUser with { ClubId = Club.Id };
             RivalClubUser = RivalClubUser with { ClubId = RivalClub.Id };
             CoachUser = new User(AccountType.Coach, CoachId: CoachId);
+            AssistantUser = new User(AccountType.Coach, CoachId: OtherCoachId) { UserId = otherCoach.UserId };
             Club.AddTeam(Team.Id, Now);
             RivalClub.AddTeam(Rival.Id, Now);
 
@@ -519,6 +576,9 @@ public class MyPassesPageTests
 
         public async Task<MatchPassDto> Create(ICurrentUser user, Match match, bool sheet, bool video = false) =>
             await Build<CreateMatchPassHandler>(user).Handle(new(Squad.Id, match.Id, sheet, video, false, 0, null), default);
+
+        public Task<MatchPassesDto> List(ICurrentUser user) =>
+            Handle<ListMatchPassesHandler, ListMatchPassesQuery, MatchPassesDto>(user, new(Squad.Id, Played.Id));
 
         public Task<IReadOnlyList<PassRecipientDto>> Search(ICurrentUser user, string q) =>
             Handle<SearchPassRecipientsHandler, SearchPassRecipientsQuery, IReadOnlyList<PassRecipientDto>>(user, new(Squad.Id, q));
