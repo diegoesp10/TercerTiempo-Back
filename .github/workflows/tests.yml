@@ -1,0 +1,66 @@
+# Compila la solución y pasa los tests de .NET en cada push y en cada pull request.
+# Los tests de SQL Server (TT_RUN_LOCAL_SQL_TESTS=1) no se ejecutan aquí: necesitan un SQL Server local con
+# seguridad integrada de Windows, así que se quedan como "omitidos" igual que en una máquina sin la variable.
+# Los tests del analizador de vídeo (Python, src/Atilen.Analisis) van aparte y no entran en este flujo.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Un push nuevo a la misma rama o al mismo PR cancela la ejecución anterior que siga en marcha.
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet-test:
+    name: dotnet test (.NET 10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v7
+
+      - name: Instalar .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Caché de paquetes NuGet
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Restaurar
+        run: dotnet restore Atilen.slnx
+
+      - name: Compilar
+        run: dotnet build Atilen.slnx --no-restore --configuration Release
+
+      - name: Tests
+        run: >-
+          dotnet test Atilen.slnx --no-build --configuration Release
+          --logger "trx;LogFilePrefix=resultados"
+          --results-directory TestResults
+
+      - name: Guardar los resultados si algo falla
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultados-tests
+          path: TestResults/**/*.trx
+          retention-days: 14
