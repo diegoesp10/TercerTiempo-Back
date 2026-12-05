@@ -72,7 +72,9 @@ public sealed record TrainingAttendanceDto(
     [property: Description("Se lesionó en esta sesión: estuvo (se le pasa lista como a los demás) y desde aquí está de baja. Solo para quien ve sus lesiones.")]
     bool InjuredHere = false,
     [property: Description("La lesión que se hizo aquí, para verla o corregirla; solo para el club, el cuerpo técnico y el propio jugador.")]
-    InjuryBriefDto? HereInjury = null);
+    InjuryBriefDto? HereInjury = null,
+    [property: Description("Cuándo contestó el propio jugador desde la app (voy o no podré ir); null si no ha contestado. Con Expected (o Attended, acabada), ha confirmado que va.")]
+    DateTimeOffset? RespondedAt = null);
 
 public sealed record AttendanceCountsDto(
     int Expected,
@@ -80,7 +82,15 @@ public sealed record AttendanceCountsDto(
     int Attended,
     int Missed,
     [property: Description("Lesionados ese día: no cuentan en lo demás.")]
-    int Injured = 0);
+    int Injured = 0,
+    [property: Description("Jugadores de la plantilla a los que les toca la sesión, lesionados incluidos (sin los de prueba).")]
+    int Players = 0,
+    [property: Description("De la plantilla y sin lesionar, los que han contestado ellos mismos desde la app (voy o no podré ir).")]
+    int Answered = 0,
+    [property: Description("De los que han contestado, los que han confirmado que van y siguen contando con venir (o vinieron, acabada la sesión).")]
+    int Confirmed = 0,
+    [property: Description("Jugadores de prueba apuntados que cuentan con venir (o vinieron, acabada la sesión).")]
+    int Trials = 0);
 
 public sealed record TrialPlayerDto(
     Guid Id,
@@ -114,7 +124,7 @@ public sealed record TrainingSessionDto(
     [property: Description("Ya ha acabado: no se puede cambiar; solo se pasa lista de quién vino y quién faltó.")]
     bool Finished,
     IReadOnlyList<TrainingItemDto> Items,
-    [property: Description("Un jugador de la plantilla por línea (y los de prueba apuntados a esta sesión), con lo que se sabe de él.")]
+    [property: Description("Para el cuerpo técnico y el club, un jugador de la plantilla por línea (y los de prueba apuntados a esta sesión), con lo que se sabe de él. Un jugador recibe solo su propia línea: lo de sus compañeros lo tiene resumido en Counts.")]
     IReadOnlyList<TrainingAttendanceDto> Attendance,
     AttendanceCountsDto Counts,
     [property: Description("Quien mira puede editar la sesión: solo el cuerpo técnico vigente.")]
@@ -258,7 +268,7 @@ internal static class TrainingMapper
     public static TrainingAttendanceDto ToDto(TrainingAttendance attendance, SquadPlayer? player, bool done) =>
         new(attendance.SquadPlayerId, null, player?.FullName ?? "Jugador", player?.ShirtNumber, player?.IsLinked ?? false, false,
             TrainingSession.Settled(attendance.Status, done), attendance.Reason, attendance.UpdatedAt, done && attendance.Status == AttendanceStatus.WillMiss,
-            Left: player is { IsActive: false });
+            Left: player is { IsActive: false }, RespondedAt: attendance.RespondedAt);
 
     public static TrainingAttendanceDto ToDto(TrainingAttendance attendance, TrialPlayer? trial, bool done) =>
         new(null, attendance.TrialPlayerId, trial?.FullName ?? "Jugador a prueba", null, false, true,
@@ -290,24 +300,36 @@ internal static class TrainingMapper
     {
         if (line.SquadPlayerId is not { } id) return line;
         if (injuries.On(id, DayOf(session), session.Id) is { } injury)
-            return line with { Injured = true, Injury = injuries.BriefFor(id, injury), Status = AttendanceStatus.Expected, Reason = null, Warned = false };
+            return line with { Injured = true, Injury = injuries.BriefFor(id, injury), Status = AttendanceStatus.Expected, Reason = null, Warned = false, RespondedAt = null };
         return injuries.BriefFor(id, injuries.At(id, session.Id)) is { } here ? line with { InjuredHere = true, HereInjury = here } : line;
     }
 
+    // El resumen que ve cualquiera de la plantilla: cuántos, sin decir quiénes.
     public static AttendanceCountsDto Counts(TrainingSession session, Squad squad, DateTimeOffset now, InjuryView? injuries = null)
     {
         var done = session.IsDone(now);
         var day = DayOf(session);
         var rows = Rows(session, squad)
-            .Select(r => (Injured: r.Player is { } p && injuries?.On(p.Id, day, session.Id) is not null, Status: TrainingSession.Settled(r.Line?.Status ?? AttendanceStatus.Expected, done)))
+            .Select(r => (
+                Trial: r.Player is null,
+                Injured: r.Player is { } p && injuries?.On(p.Id, day, session.Id) is not null,
+                Status: TrainingSession.Settled(r.Line?.Status ?? AttendanceStatus.Expected, done),
+                Answered: r.Line?.RespondedAt is not null))
             .ToList();
         var statuses = rows.Where(r => !r.Injured).Select(r => r.Status).ToList();
+        var squadRows = rows.Where(r => !r.Trial).ToList();
+        var answered = squadRows.Where(r => !r.Injured && r.Answered).ToList();
+        static bool Coming(AttendanceStatus status) => status is AttendanceStatus.Expected or AttendanceStatus.Attended;
         return new AttendanceCountsDto(
             statuses.Count(s => s == AttendanceStatus.Expected),
             statuses.Count(s => s == AttendanceStatus.WillMiss),
             statuses.Count(s => s == AttendanceStatus.Attended),
             statuses.Count(s => s == AttendanceStatus.Missed),
-            rows.Count(r => r.Injured));
+            rows.Count(r => r.Injured),
+            squadRows.Count,
+            answered.Count,
+            answered.Count(r => Coming(r.Status)),
+            rows.Count(r => r.Trial && Coming(r.Status)));
     }
 
     public static TrainingSessionDto ToDto(
@@ -316,15 +338,17 @@ internal static class TrainingMapper
     {
         injuries ??= InjuryView.None;
         var done = session.IsDone(now);
+        var supervises = canEdit || seesAll;
         var attendance = Rows(session, squad)
+            // Un jugador ve solo su línea: quién va, quién falta y por qué es del cuerpo técnico y del club. De los
+            // compañeros tiene el resumen (Counts), sin nombres.
+            .Where(r => supervises || r.Player is { } player && player.Id == viewerSquadPlayerId)
             .Select(r => r.Player is { } player
                 ? WithInjury(r.Line is { } line
                     ? ToDto(line, player, done)
                     : new TrainingAttendanceDto(player.Id, null, player.FullName, player.ShirtNumber, player.IsLinked, false,
                         TrainingSession.Settled(AttendanceStatus.Expected, done), null, session.CreatedAt), session, injuries)
                 : ToDto(r.Line!, trials.GetValueOrDefault(r.TrialPlayerId!.Value), done))
-            // El motivo de una ausencia es de quien la avisa, del cuerpo técnico y del club: los compañeros ven solo el estado.
-            .Select(a => canEdit || seesAll || a.SquadPlayerId == viewerSquadPlayerId ? a : a with { Reason = null })
             .OrderBy(a => a.Trial)
             .ThenBy(a => a.PlayerName)
             .ToList();
@@ -335,7 +359,7 @@ internal static class TrainingMapper
             session.StartsAt, session.EndsAt, session.DurationMinutes, session.Location, session.Notes, session.PlannedMinutes,
             session.HasStarted(now), done,
             session.Items.OrderBy(i => i.Order).Select(ToDto).ToList(),
-            attendance, Counts(session, squad, now, injuries), canEdit, mine, canEdit || seesAll);
+            attendance, Counts(session, squad, now, injuries), canEdit, mine, supervises);
     }
 
     public static TrainingSummaryDto ToSummary(TrainingSession session, Squad squad, Guid? viewerSquadPlayerId, DateTimeOffset now, InjuryView? injuries = null)

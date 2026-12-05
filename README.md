@@ -248,8 +248,11 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   ya preparado. Una **sesión** tiene tipo (semana, pretemporada, recuperación, preparación del partido, otro), hora,
   duración (15-300 min), lugar y notas; al crearla con repetición semanal se genera una sesión por día hasta la fecha
   tope (como mucho 60), unidas por `SeriesId`. Toda la plantilla activa entra como «cuenta con venir»
-  (`TrainingAttendance`): el jugador con cuenta avisa de que falta antes de que empiece y el cuerpo técnico pasa lista
-  (vino, faltó, con motivo). Los **jugadores a prueba** (`TrialPlayer`) son gente sin ficha que viene a entrenar: el
+  (`TrainingAttendance`): el jugador con cuenta contesta antes de que empiece si va o no podrá ir (con motivo), queda
+  cuándo contestó (`RespondedAt`, que lo que apunte después el cuerpo técnico no borra) y el cuerpo técnico pasa lista
+  (vino, faltó, con motivo). La lista con nombres es del cuerpo técnico y del club: al jugador le llega solo su línea y,
+  de los demás, el recuento (`AttendanceCountsDto`: `players`, `answered`, `confirmed`, `injured` y `trials`, sin
+  nombres). Los **jugadores a prueba** (`TrialPlayer`) son gente sin ficha que viene a entrenar: el
   cuerpo técnico los apunta por su nombre, los mete en las sesiones a las que vienen (una línea de asistencia con
   `TrialPlayerId` en vez de `SquadPlayerId`) y, si les **hace ficha** (`Promote`), pasan a la plantilla como
   `SquadPlayer` y sus líneas de prueba se quedan a nombre de la ficha. La **convocatoria** de un partido
@@ -363,7 +366,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/squads/{id}/trainings?from=&to=` | **Entrenamientos** entre dos días: tipo, hora, duración, ejercicios, recuento de asistencia y la línea de quien mira |
 | GET | `/api/squads/{id}/trainings/attendance?from=&to=` | Entrenamientos hechos por cada jugador: a cuántos le tocaba ir, a cuántos vino y a cuántos faltó (y en cuántos avisó), su porcentaje y los minutos entrenados |
 | POST | `/api/squads/{id}/trainings` | Preparar un entrenamiento con sus ejercicios; con `repeatWeekdays` y `repeatUntil` crea una sesión por cada día (serie semanal, `seriesId`) |
-| GET / PUT / DELETE | `/api/squads/{id}/trainings/{sessionId}[?series=true]` | Detalle, cambiar datos y borrar (con `series`, también las posteriores de la serie) |
+| GET / PUT / DELETE | `/api/squads/{id}/trainings/{sessionId}[?series=true]` | Detalle, cambiar datos y borrar (con `series`, también las posteriores de la serie). En el detalle, el cuerpo técnico y el club reciben la lista entera (`attendance`, con `respondedAt` de quien ha contestado); el jugador, solo su línea y el recuento (`counts`: jugadores, han contestado, van, lesionados y a prueba) |
 | PUT | `/api/squads/{id}/trainings/{sessionId}/items` | Los ejercicios de la sesión, en orden (copias de la biblioteca o sueltos) |
 | PUT | `/api/squads/{id}/trainings/{sessionId}/attendance` | Pasar lista: cuenta con venir, avisa de que falta, vino o faltó, con motivo; cada línea es de una ficha (`squadPlayerId`) o de un jugador a prueba (`trialPlayerId`) |
 | POST / DELETE | `/api/squads/{id}/trainings/{sessionId}/trial-players[/{trialPlayerId}]` | Apuntar a un **jugador a prueba** a la sesión (uno conocido por `trialPlayerId` o uno nuevo por `fullName`) / quitarlo de ella |
@@ -379,7 +382,7 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
 | GET | `/api/reschedules/mine` | Cambios de horario de los equipos del club o del técnico: los abiertos y los cerrados en los últimos 14 días, primero los que esperan su respuesta |
 | GET / PUT | `/api/admin/federation-contacts[/{territoryId}]` | Administración: el correo de la federación de cada ámbito, al que van los cambios de horario acordados (vacío lo quita) |
 | GET | `/api/players/me/trainings`, `/api/players/me/trainings/attendance` | Jugador: sus próximos entrenamientos con su estado de asistencia / los que ha hecho, de una temporada o de todas |
-| PUT | `/api/players/me/trainings/{sessionId}/absence` | Jugador: avisa de que no va (`willMiss`, motivo) o de que al final sí, antes de que empiece; el cuerpo técnico y el club reciben el aviso |
+| PUT | `/api/players/me/trainings/{sessionId}/absence` | Jugador: contesta antes de que empiece que va (`willMiss: false`, también «al final sí») o que no podrá ir (`willMiss: true`, motivo); queda cuándo contestó. Si no va, el cuerpo técnico y el club reciben el aviso |
 | GET | `/api/players/me/callups` | Jugador: las convocatorias publicadas que le tocan (las de los partidos que quedan y la última semana) |
 | PUT | `/api/players/me/callups/{callUpId}/response` | Jugador: firma la convocatoria (`Confirmed` si va convocado; `Acknowledged` si no). Sin «no puedo» ni notas: eso se habla con el cuerpo técnico, que es quien la emite |
 | PUT | `/api/players/me/callups/{callUpId}/seen` | Jugador: la ha abierto (doble check para el cuerpo técnico); solo cuenta la primera vez |

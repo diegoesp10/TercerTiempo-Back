@@ -216,13 +216,16 @@ public sealed class TrainingSession : AggregateRoot
         return entry;
     }
 
-    // El jugador avisa de que no va (o de que al final sí) antes de que empiece la sesión.
+    // El jugador contesta él mismo antes de que empiece la sesión: que va (o que al final sí) o que no podrá ir. Queda
+    // cuándo contestó, para contar quién ha contestado y quién ha confirmado que va.
     public TrainingAttendance ReportOwnAbsence(Guid squadPlayerId, bool willMiss, string? reason, DateTimeOffset now)
     {
         if (HasStarted(now))
             throw new DomainException(ErrorCode.TrainingAbsencePast);
 
-        return SetAttendance(squadPlayerId, willMiss ? AttendanceStatus.WillMiss : AttendanceStatus.Expected, reason, now);
+        var entry = SetAttendance(squadPlayerId, willMiss ? AttendanceStatus.WillMiss : AttendanceStatus.Expected, reason, now);
+        entry.Respond(now);
+        return entry;
     }
 
     public TrainingAttendance? AttendanceOf(Guid squadPlayerId) => _attendance.FirstOrDefault(a => a.SquadPlayerId == squadPlayerId);
@@ -266,8 +269,9 @@ public sealed class TrainingSession : AggregateRoot
         }
         else
         {
-            if (to.Status == AttendanceStatus.Expected && from.Status != AttendanceStatus.Expected)
-                to.Set(from.Status, from.Reason, now);
+            var replaced = to.Status == AttendanceStatus.Expected && from.Status != AttendanceStatus.Expected;
+            if (replaced) to.Set(from.Status, from.Reason, now);
+            if (from.RespondedAt is { } answered && (replaced || to.RespondedAt is null)) to.Respond(answered);
             _attendance.Remove(from);
         }
 
@@ -381,6 +385,10 @@ public sealed class TrainingAttendance : Entity
     public string? Reason { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    // Cuándo contestó el propio jugador desde la app (voy o no podré ir); null si no ha contestado. Lo que apunte después
+    // el cuerpo técnico no lo borra: contestó.
+    public DateTimeOffset? RespondedAt { get; private set; }
+
     public bool IsTrial => TrialPlayerId is not null;
 
     private TrainingAttendance() { }
@@ -417,6 +425,8 @@ public sealed class TrainingAttendance : Entity
             : Guard.NotEmpty(reason, "motivo", 200);
         UpdatedAt = now;
     }
+
+    internal void Respond(DateTimeOffset at) => RespondedAt = at;
 }
 
 public interface ITrainingStore

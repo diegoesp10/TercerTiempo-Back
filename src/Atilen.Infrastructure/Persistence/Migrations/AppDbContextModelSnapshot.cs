@@ -9180,6 +9180,9 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uniqueidentifier");
 

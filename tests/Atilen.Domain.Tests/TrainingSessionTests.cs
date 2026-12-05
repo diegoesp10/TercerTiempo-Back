@@ -177,6 +177,22 @@ public class TrainingSessionTests
     }
 
     [Fact]
+    public void Answering_leaves_when_the_player_answered_and_the_staff_does_not_erase_it()
+    {
+        var (squad, editor, pelayo, nel) = SquadWithTwoPlayers();
+        var session = Plan(squad, editor);
+        Assert.Null(session.AttendanceOf(pelayo.Id)!.RespondedAt);
+
+        var going = session.ReportOwnAbsence(pelayo.Id, false, null, TestData.Now);
+        Assert.Equal((AttendanceStatus.Expected, (DateTimeOffset?)TestData.Now), (going.Status, going.RespondedAt));
+
+        // Lo que apunta después el cuerpo técnico cambia el estado, no que contestó; y pasar lista no es contestar.
+        session.SetAttendance(pelayo.Id, AttendanceStatus.WillMiss, "Avisó en persona", TestData.Now.AddMinutes(10));
+        Assert.Equal(TestData.Now, session.AttendanceOf(pelayo.Id)!.RespondedAt);
+        Assert.Null(session.SetAttendance(nel.Id, AttendanceStatus.WillMiss, null, TestData.Now).RespondedAt);
+    }
+
+    [Fact]
     public void A_player_added_after_planning_is_counted_once()
     {
         var (squad, editor, _, _) = SquadWithTwoPlayers();

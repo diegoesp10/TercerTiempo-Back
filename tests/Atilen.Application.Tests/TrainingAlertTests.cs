@@ -258,6 +258,45 @@ public class TrainingAlertTests
     }
 
     [Fact]
+    public async Task A_player_sees_only_his_own_line_and_a_summary_of_who_answered_who_goes_and_who_comes_on_trial()
+    {
+        var f = new Fixture();
+        var session = (await f.Plan().Handle(new(f.Squad.Id, TrainingKind.Season, null, Now.AddDays(1), 90, null, null, [], [], null), default)).Single().Id;
+        await f.AddTrial().Handle(new(f.Squad.Id, session, null, "Iyán Cuervo", null), default);
+        f.Injure(f.Xuan, InjuryTypeCodes.AnkleSprain, "Pisó mal", Today.AddDays(-2), Today.AddDays(19));
+
+        // Nadie ha contestado todavía.
+        var before = (await f.Get(f.PelayoUser).Handle(new(f.Squad.Id, session), default)).Counts;
+        Assert.Equal((3, 0, 0, 1, 1), (before.Players, before.Answered, before.Confirmed, before.Injured, before.Trials));
+
+        var going = await f.ReportAbsence(f.PelayoUser).Handle(new(session, false, null), default);
+        Assert.Equal(Now, going.Mine!.RespondedAt);
+        Assert.Equal(AttendanceStatus.Expected, going.Mine.Status);
+        Assert.DoesNotContain(f.Alerts, a => a.Kind == AlertKind.TrainingAbsence);
+
+        f.Clock.Advance(TimeSpan.FromMinutes(5));
+        var nel = await f.ReportAbsence(f.NelUser).Handle(new(session, true, "Trabajo"), default);
+
+        // Nel ve su línea y el resumen; ni la de Pelayo, ni la del lesionado, ni la del de prueba.
+        Assert.Equal(f.Nel.Id, Assert.Single(nel.Attendance).SquadPlayerId);
+        Assert.Same(nel.Mine, nel.Attendance.Single());
+        Assert.False(nel.CanSupervise);
+        Assert.Equal((3, 2, 1, 1, 1), (nel.Counts.Players, nel.Counts.Answered, nel.Counts.Confirmed, nel.Counts.Injured, nel.Counts.Trials));
+
+        // El cuerpo técnico ve a todos, con quién contestó y cuándo.
+        var staff = await f.Get(f.CoachUser).Handle(new(f.Squad.Id, session), default);
+        Assert.Equal(4, staff.Attendance.Count);
+        Assert.Equal(Now, staff.Attendance.Single(a => a.SquadPlayerId == f.Pelayo.Id).RespondedAt);
+        Assert.Equal(("Trabajo", Now.AddMinutes(5)), (staff.Attendance.Single(a => a.SquadPlayerId == f.Nel.Id).Reason, staff.Attendance.Single(a => a.SquadPlayerId == f.Nel.Id).RespondedAt));
+        Assert.Null(staff.Attendance.Single(a => a.Trial).RespondedAt);
+
+        // Si el cuerpo técnico cambia lo que dijo, sigue constando que contestó, pero ya no que va.
+        await f.SetAttendance().Handle(new(f.Squad.Id, session, [new(f.Pelayo.Id, null, AttendanceStatus.WillMiss, "Avisó en persona")]), default);
+        var after = (await f.Get(f.PelayoUser).Handle(new(f.Squad.Id, session), default)).Counts;
+        Assert.Equal((2, 0), (after.Answered, after.Confirmed));
+    }
+
+    [Fact]
     public async Task A_stranger_cannot_report_an_absence_nor_save_a_call_up()
     {
         var f = new Fixture();
@@ -291,9 +330,10 @@ public class TrainingAlertTests
         Assert.Equal(4, detail.Counts.Expected);
         Assert.All(f.Trainings.Take(2), s => Assert.NotNull(s.TrialAttendanceOf(trial.Id)));
 
-        // El jugador de la plantilla lo ve en la lista pero no puede pasarle lista.
+        // El jugador de la plantilla no lo ve en la lista (solo ve la suya), pero sí cuántos vienen a prueba.
         var seen = await f.ReportAbsence(f.PelayoUser).Handle(new(first, false, null), default);
-        Assert.Contains(seen.Attendance, a => a.Trial && a.TrialPlayerId == trial.Id);
+        Assert.DoesNotContain(seen.Attendance, a => a.Trial);
+        Assert.Equal(1, seen.Counts.Trials);
     }
 
     [Fact]
@@ -511,7 +551,7 @@ public class TrainingAlertTests
     private static readonly DateOnly Today = DateOnly.FromDateTime(Now.UtcDateTime);
 
     [Fact]
-    public async Task An_injured_player_does_not_train_the_staff_sees_why_and_teammates_only_that_he_is_out()
+    public async Task An_injured_player_does_not_train_the_staff_sees_why_and_teammates_only_how_many_are_out()
     {
         var f = new Fixture();
         var session = (await f.Plan().Handle(new(f.Squad.Id, TrainingKind.Season, null, Now.AddDays(1), 90, null, null, [], [], null), default)).Single().Id;
@@ -524,9 +564,10 @@ public class TrainingAlertTests
         // No cuenta como esperado, ni vino ni faltó.
         Assert.Equal((2, 1), (staff.Counts.Expected, staff.Counts.Injured));
 
-        // Es un dato de salud: el compañero solo ve que no está; el propio jugador ve la suya.
-        var teammate = (await f.Get(f.NelUser).Handle(new(f.Squad.Id, session), default)).Attendance.Single(a => a.SquadPlayerId == f.Pelayo.Id);
-        Assert.Equal((true, null), (teammate.Injured, teammate.Injury));
+        // Es un dato de salud: el compañero no ve su línea, solo cuántos están lesionados; el propio jugador ve la suya.
+        var teammate = await f.Get(f.NelUser).Handle(new(f.Squad.Id, session), default);
+        Assert.DoesNotContain(teammate.Attendance, a => a.SquadPlayerId == f.Pelayo.Id);
+        Assert.Equal(1, teammate.Counts.Injured);
         Assert.NotNull((await f.Get(f.PelayoUser).Handle(new(f.Squad.Id, session), default)).Mine!.Injury);
 
         var marked = await Assert.ThrowsAsync<DomainException>(() =>

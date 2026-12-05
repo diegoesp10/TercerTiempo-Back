@@ -111,6 +111,21 @@ public class SquadPlayerMergeTests
     }
 
     [Fact]
+    public void Training_attendance_keeps_that_the_duplicate_answered()
+    {
+        var (squad, coachId) = TestData.NewSquad();
+        var keep = squad.AddPlayer("Lucas Paredes Rivera", Position.Forward, null, null, TestData.Now);
+        var duplicate = squad.AddPlayer("Lucas Paredes", Position.Forward, null, null, TestData.Now);
+        var session = TrainingSession.Plan(squad, SquadEditor.Coach(coachId), TrainingKind.Season, null, TestData.Now.AddDays(1), 90, null, null, TestData.Now);
+        session.ReportOwnAbsence(duplicate.Id, true, "Viaje", TestData.Now);
+
+        session.MergeAttendance(duplicate.Id, keep.Id, TestData.Now.AddMinutes(1));
+
+        var line = Assert.Single(session.Attendance);
+        Assert.Equal((keep.Id, AttendanceStatus.WillMiss, "Viaje", (DateTimeOffset?)TestData.Now), (line.SquadPlayerId!.Value, line.Status, line.Reason, line.RespondedAt));
+    }
+
+    [Fact]
     public void A_session_where_only_the_duplicate_was_listed_moves_to_the_kept_player()
     {
         var (squad, coachId) = TestData.NewSquad();
