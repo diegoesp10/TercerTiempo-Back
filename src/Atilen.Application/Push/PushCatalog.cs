@@ -47,12 +47,14 @@ public static class PushKinds
         "Cuando el club contesta a tu solicitud de un pase.");
     private static readonly Entry PassReceived = new(AlertKind.PassReceived, "Pases recibidos",
         "Cuando te mandan un pase para ver el acta interna o el vídeo de un partido.");
-    private static readonly Entry MatchCallUp = new(AlertKind.MatchCallUp, "Convocatorias",
+    // Las convocatorias son solo de partidos (se firman); los entrenamientos van aparte: se cita a toda la plantilla y no
+    // se firman.
+    private static readonly Entry MatchCallUp = new(AlertKind.MatchCallUp, "Convocatorias de partido",
         "Cuando te convocan a un partido, para firmar la convocatoria, o la cambian.");
     private static readonly Entry MatchNotCalledUp = new(AlertKind.MatchNotCalledUp, "No convocado",
         "Cuando se publica la convocatoria de un partido y no entras en ella.");
     private static readonly Entry TrainingCall = new(AlertKind.TrainingCall, "Entrenamientos",
-        "Cuando te citan a entrenar o una sesión cambia o se anula.");
+        "Cuando te citan a entrenar o una sesión cambia o se anula. No son convocatorias: no se firman.");
     private static readonly Entry TrainingAbsence = new(AlertKind.TrainingAbsence, "Faltas a los entrenamientos",
         "Cuando un jugador avisa de que no va a un entrenamiento.");
     private static readonly Entry CallUpShort = new(AlertKind.CallUpShort, "Convocatoria incompleta",

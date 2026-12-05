@@ -265,6 +265,10 @@ Endpoint ──(1 línea)──▶ Repository (fachada) ──▶ Application (v
   los guardados). Al entrenamiento se cita a toda la plantilla; la convocatoria es solo de partidos. La **citación** llega
   al jugador con cuenta como aviso `TrainingCall` (`TrainingCalls`): uno por serie al crearla, otro si una sesión cambia
   de día, hora o lugar y otro si se anula; cada uno resuelve el anterior de la misma sesión o serie. No se firma.
+  Cada aviso lleva a su sitio: los de convocatoria y el de sanción del jugador, a «Mis convocatorias», la pestaña de su
+  agenda que solo tiene partidos (`/mi-agenda/convocatorias`, `CallUps.PlayerLink`; `/mis-convocatorias`, la de los
+  avisos de antes, sigue valiendo); los de entrenamiento, al calendario (`TrainingCalls.Link`). En los ajustes de las
+  notificaciones (`PushKinds`) son tipos distintos: «Convocatorias de partido», «No convocado» y «Entrenamientos».
   Entrega de la convocatoria, como en un chat: cada línea lleva `SentAt` (un check: le llegó el aviso; solo con cuenta)
   y `SeenAt` (doble check verde: la abrió; firmarla también cuenta), con recuentos `sent`/`seen`. La app del jugador la
   marca vista al abrirla; el cuerpo técnico puede reenviarla a quien aún no la ha visto (migración `CallUpSeen`).

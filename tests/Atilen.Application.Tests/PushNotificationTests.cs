@@ -203,7 +203,7 @@ public class PushNotificationTests
         var user = world.Account(player);
         var phone = world.AddDevice(user, "https://fcm.googleapis.com/fcm/send/phone");
         var laptop = world.AddDevice(user, "https://updates.push.services.mozilla.com/wpush/v2/laptop");
-        var alert = world.Raise(Alert.ForPlayer(player, AlertKind.MatchCallUp, "callup:m:p:1", "Convocado", "Firma la convocatoria.", "/mis-convocatorias", null, Now));
+        var alert = world.Raise(Alert.ForPlayer(player, AlertKind.MatchCallUp, "callup:m:p:1", "Convocado", "Firma la convocatoria.", "/mi-agenda/convocatorias", null, Now));
 
         var result = await world.Dispatch();
         var again = await world.Dispatch();

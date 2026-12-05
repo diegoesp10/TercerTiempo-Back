@@ -40,7 +40,7 @@ public class TrainingAlertTests
         Assert.Equal((1, 1, 0), (dto.Counts.Called, dto.Counts.Pending, dto.Counts.Acknowledged));
         var called = Assert.Single(f.Alerts, a => a.PlayerId == f.PelayoAccount.Id);
         var notCalled = Assert.Single(f.Alerts, a => a.PlayerId == f.NelAccount.Id);
-        Assert.Equal((AlertKind.MatchCallUp, "/mis-convocatorias"), (called.Kind, called.Link));
+        Assert.Equal((AlertKind.MatchCallUp, "/mi-agenda/convocatorias"), (called.Kind, called.Link));
         Assert.StartsWith("Vas convocado: CD Vallobín - Real Titánico", called.Title);
         Assert.Contains("Cita: ", called.Message);
         Assert.Equal(AlertKind.MatchNotCalledUp, notCalled.Kind);
@@ -583,7 +583,7 @@ public class TrainingAlertTests
         Assert.Equal((false, true, SuspensionCause.RedCard, "Roja directa en la jornada 1"), (pelayo.Called, pelayo.Suspended, pelayo.Suspension!.Cause, pelayo.Suspension.Reason));
         Assert.False(saved.Entries.Single(e => e.SquadPlayerId == f.Nel.Id).Suspended);
 
-        // La sanción la publica la federación: la ve el propio jugador en su convocatoria, en «Mis convocatorias» y al firmar.
+        // La sanción la publica la federación: la ve el propio jugador en su convocatoria, en «Agenda › Mis convocatorias» y al firmar.
         Assert.True((await f.GetCallUp(f.PelayoUser).Handle(new(f.Squad.Id, f.Upcoming.Id), default)).Mine!.Suspended);
         Assert.True((await f.MyCallUps(f.PelayoUser).Handle(new(), default)).Single().Mine.Suspended);
         var answered = await f.Respond(f.PelayoUser).Handle(new(saved.Id!.Value, CallUpResponse.Acknowledged), default);

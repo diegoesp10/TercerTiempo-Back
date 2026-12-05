@@ -170,6 +170,10 @@ internal static class CallUps
 
     public static string PlayerKeyPrefix(Guid callUpId, Guid entryId) => $"callup:{callUpId}:{entryId}";
 
+    // Donde el jugador firma sus convocatorias de partido: la pestaña «Mis convocatorias» de su agenda. Los avisos de
+    // entrenamiento llevan al calendario (TrainingCalls.Link): no son convocatorias.
+    public const string PlayerLink = "/mi-agenda/convocatorias";
+
     public static string ShortKeyPrefix(Guid callUpId) => $"callup-short:{callUpId}";
 
     // Enviada sin llegar al número: el cuerpo técnico y el club se enteran de cuántos faltan por convocar. Al completarla,
@@ -221,11 +225,11 @@ internal static class CallUps
                 ? Alert.ForPlayer(playerId, AlertKind.MatchCallUp, $"{prefix}:{now.UtcTicks}",
                     $"Vas convocado: {fixture}",
                     $"Entras en la convocatoria del partido del {When(match.KickoffAt)}.{meet} Fírmala desde la app.",
-                    "/mis-convocatorias", DayOf(match.KickoffAt), now)
+                    PlayerLink, DayOf(match.KickoffAt), now)
                 : Alert.ForPlayer(playerId, AlertKind.MatchNotCalledUp, $"{prefix}:{now.UtcTicks}",
                     $"No vas convocado: {fixture}",
                     $"El cuerpo técnico ha publicado la convocatoria del partido del {When(match.KickoffAt)} y esta vez no entras. Date por enterado desde la app.",
-                    "/mis-convocatorias", DayOf(match.KickoffAt), now));
+                    PlayerLink, DayOf(match.KickoffAt), now));
         }
     }
 }

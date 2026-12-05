@@ -112,7 +112,7 @@ internal sealed class SyncSuspensionAlertsHandler(
             alerts.Add(Alert.ForPlayer(account, AlertKind.LeagueSuspension, key,
                 total == 1 ? "Te ha caído 1 partido de suspensión" : $"Te han caído {total} partidos de suspensión",
                 $"El comité de competición te ha sancionado por la jornada {from.Matchday} ({fixture}): {why}.{Missing(upcoming, squad.TeamId, names, "No puedes jugar")}",
-                "/mis-convocatorias", dueOn, now));
+                CallUps.PlayerLink, dueOn, now));
         }
 
         await StaffAlerts.RaiseAsync(squad, clubs, alerts, AlertKind.LeagueSuspension, key,
