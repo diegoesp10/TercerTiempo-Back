@@ -1416,6 +1416,10 @@ dotnet ef migrations add NombreDeLaMigracion --project src/Atilen.Infrastructure
 dotnet test                       # tests/Atilen.Domain.Tests y tests/Atilen.Application.Tests
 ```
 
+GitHub Actions pasa los mismos tests en cada push y en cada pull request (`.github/workflows/tests.yml`: restaurar,
+compilar en Release y `dotnet test`). Los tests de SQL Server se quedan omitidos allí, como en cualquier máquina sin
+`TT_RUN_LOCAL_SQL_TESTS=1`; si algo falla, los resultados `.trx` quedan como artefacto de la ejecución.
+
 (`dotnet-ef` está como herramienta local: `dotnet tool restore` si hace falta.) Con la API en ejecución desde Visual
 Studio los DLL de su `bin` quedan bloqueados: los dos contextos tienen fábrica de diseño (`AppDbContextFactory`,
 `RealDataDbContextFactory`), así que la migración se puede generar con
