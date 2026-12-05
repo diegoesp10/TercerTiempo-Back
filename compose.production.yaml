@@ -5,7 +5,7 @@
 #   docker compose -f compose.yaml -f compose.production.yaml --env-file .env.production --profile database up -d
 services:
   api:
-    container_name: tercer-tiempo-api-production
+    container_name: atilen-api-production
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Default: "${TT_DB_CONNECTION:?Falta TT_DB_CONNECTION en .env.production}"
@@ -16,22 +16,33 @@ services:
       Cors__AllowedOrigins__0: "${TT_PUBLIC_URL:?Falta TT_PUBLIC_URL en .env.production}"
       Licensing__Stripe__SecretKey: "${TT_STRIPE_SECRET_KEY:-}"
       Licensing__Stripe__WebhookSecret: "${TT_STRIPE_WEBHOOK_SECRET:-}"
+      # Análisis de vídeo: lo hace el trabajador de análisis desde el equipo con la GPU, por HTTPS. true deja pedirlo (y el
+      # servicio de vídeo encola cada vídeo al comprimirlo).
+      Analysis__Enabled: "${TT_ANALYSIS_ENABLED:-false}"
+      # Correo por SMTP: servidor y remitente en appsettings.Production.json (Email); el usuario y la contraseña, aquí.
+      Email__Smtp__UserName: "${TT_SMTP_USER:-}"
+      Email__Smtp__Password: "${TT_SMTP_PASSWORD:-}"
 
   # El servicio de vídeo valida el mismo JWT que emite la API: misma clave.
   videos:
-    container_name: tercer-tiempo-videos-production
+    container_name: atilen-videos-production
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Default: "${TT_DB_CONNECTION:?Falta TT_DB_CONNECTION en .env.production}"
       ConnectionStrings__RealData: "${TT_REAL_DB_CONNECTION:?Falta TT_REAL_DB_CONNECTION en .env.production}"
       Jwt__Key: "${TT_JWT_KEY:?Falta TT_JWT_KEY en .env.production (al menos 32 caracteres)}"
       Cors__AllowedOrigins__0: "${TT_PUBLIC_URL:?Falta TT_PUBLIC_URL en .env.production}"
+      # El análisis, igual que en la API, y el trabajador que puede entrar en /media/analyzer: su nombre y la huella
+      # SHA-256 de su clave (New-AnalyzerKey.ps1), nunca la clave.
+      Analysis__Enabled: "${TT_ANALYSIS_ENABLED:-false}"
+      Analysis__Workers__0__Name: "${TT_ANALYZER_NAME:-}"
+      Analysis__Workers__0__KeyHash: "${TT_ANALYZER_KEY_HASH:-}"
 
   db:
     profiles:
       - database
     image: "${TT_SQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}"
-    container_name: tercer-tiempo-db
+    container_name: atilen-db
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: "${TT_SQL_EDITION:-Express}"
@@ -43,7 +54,7 @@ services:
     volumes:
       - sql-data:/var/opt/mssql
     networks:
-      - tercertiempo
+      - atilen
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
       interval: 10s
@@ -54,4 +65,4 @@ services:
 
 volumes:
   sql-data:
-    name: tercer-tiempo-sql
+    name: atilen-sql

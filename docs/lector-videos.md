@@ -5,6 +5,10 @@ el club sube el vídeo del partido (ya lo hace), el programa lo analiza fotogram
 archivo (JSON + un resumen en Markdown) y lo convierte en el acta interna, para no meterla a mano. La posesión, por
 ejemplo, sale mucho mejor del vídeo que a ojo.
 
+> Es la evaluación de entonces y se deja como estaba, con alguna nota de lo que se decidió después. El analizador que
+> salió de ella (el Ojeador: qué propone, cómo se instala, cómo lo lanza la app y sus versiones) está en el
+> [README del analizador](../src/Atilen.Analisis/README.md).
+
 ## 1. Veredicto corto
 
 - **Es viable y es lo que hace el mercado**, pero no como «un modelo de IA que mira el vídeo». Ni Claude ni ningún
@@ -21,16 +25,16 @@ ejemplo, sale mucho mejor del vídeo que a ojo.
   dudosos sobre unos pocos fotogramas, en leer dorsales en recortes, en redactar el resumen y en volcar el análisis al
   acta. Pasar los 10 000 fotogramas de un partido por un modelo multimodal es caro, lento y, lo peor, no da seguimiento
   (no sabe que el jugador del fotograma 100 es el del 101), así que no puede calcular posesión.
-- **Recomendación**: un servicio nuevo, `TercerTiempo.Analisis`, en Python con GPU, que se encadena detrás de la
-  compresión de `TercerTiempo.Videos` y produce un **acta propuesta** que el cuerpo técnico revisa y confirma (igual
+- **Recomendación**: un servicio nuevo, `Atilen.Analisis`, en Python con GPU, que se encadena detrás de la
+  compresión de `Atilen.Videos` y produce un **acta propuesta** que el cuerpo técnico revisa y confirma (igual
   que hoy el jugador «sugiere» y el técnico aprueba). Nunca se escribe el acta sola: el técnico asigna una vez cada
   «jugador detectado» a una ficha y corrige lo que haga falta. Empezar por una prueba de concepto con un partido real
   del Vallobín para medir qué precisión da con la cámara que tienen.
 
-## 2. Lo que hay hoy en Tercer Tiempo
+## 2. Lo que había en Atilen (05-11-2026)
 
 - **Vídeo**: subida por trozos hasta 20 GB (`MatchVideo`), compresión con ffmpeg sin bajar de 1080p en el servicio
-  aparte `TercerTiempo.Videos` (`VideoProcessingWorker` coge de la cola y comprime de uno en uno). Ahí está el punto de
+  aparte `Atilen.Videos` (`VideoProcessingWorker` coge de la cola y comprime de uno en uno). Ahí está el punto de
   enganche natural: cuando acaba la compresión, el vídeo entra en la cola de análisis.
 - **Acta interna**: por jugador (`MatchSheetEntryInput`: jugó, titular, minutos, goles, asistencias, tiros, tiros a
   puerta, pases clave, entradas, intercepciones, paradas, tarjetas, faltas, pérdidas, recuperaciones, dorsal del
@@ -156,7 +160,12 @@ que tira de la cola, o se alquila GPU por horas en la nube solo mientras analiza
 
 **Licencias**: Ultralytics (YOLO) es AGPL-3.0: en un servicio cerrado hay que pagar su licencia comercial o usar
 detectores Apache 2.0 (RF-DETR, RT-DETR, YOLOX). El resto (supervision, ByteTrack, SoccerNet, WASB) es MIT o
-Apache. Hay que decidirlo antes de escribir el analizador.
+Apache. **Decidido el 17-11-2026: RF-DETR**, y hecho el 18-11-2026: balón y jugadores con RF-DETR Medium, los puntos
+del campo con RF-DETR Keypoint y el seguidor el BoT-SORT/ByteTrack de `trackers` (Roboflow, Apache 2.0). **26-11-2026:
+sin TensorRT**, todo con PyTorch: TensorRT es gratis, pero su licencia no deja ofrecerlo como servicio por internet sin
+permiso de NVIDIA. Nada de pago ni que impida venderlo u ofrecerlo como servicio; el detalle (también CUDA y cuDNN, y
+las dos librerías MPL-2.0), en «Licencias» del
+[README del analizador](../src/Atilen.Analisis/README.md#licencias).
 
 ### C. Híbrido (recomendado): B para los números, un LLM para lo que hay que «entender»
 
@@ -176,14 +185,14 @@ euros por partido; con **Ollama** (Qwen3-VL 8B o Gemma 4 12B en la 5070 Ti) es g
 cambio de menos acierto. Lo sensato es dejar la elección del modelo en configuración (`Analysis:Reasoner = claude |
 ollama`) y medir con la misma prueba las dos.
 
-## 6. Cómo encajaría en Tercer Tiempo
+## 6. Cómo encajaría en Atilen
 
 ```
-subida → TercerTiempo.Videos (ffmpeg, 1080p) → cola de análisis → TercerTiempo.Analisis (Python + GPU)
+subida → Atilen.Videos (ffmpeg, 1080p) → cola de análisis → Atilen.Analisis (Python + GPU)
       → analisis.json + resumen.md + clips → API: acta propuesta → campanita al cuerpo técnico → revisión → acta interna
 ```
 
-- **`TercerTiempo.Analisis`**: servicio aparte en Python (PyTorch, Ultralytics o RF-DETR, supervision, OpenCV), en su
+- **`Atilen.Analisis`**: servicio aparte en Python (PyTorch, Ultralytics o RF-DETR, supervision, OpenCV), en su
   contenedor con GPU, que consume la cola por HTTP/BD igual que hace hoy el servicio de vídeo (`JobRuns` lo enseña en
   «Descargas en directo»). Entrada: ruta del vídeo comprimido y la plantilla con las fotos de las fichas (para
   reconocer a quién se pueda). Salida: carpeta `analisis/` junto al vídeo.
@@ -206,7 +215,21 @@ calidad, los endpoints `GET/POST …/video-analysis`, `POST …/video-analysis/a
 vídeo» del acta interna con la elección del equipo, la asignación de jugadores seguidos a fichas y el volcado. La
 asignación viaja con el volcado (no hay `PUT …/tracklets` aparte) y no hay `ProposedMatchSheet`: la propuesta es el
 `acta-propuesta.json` guardado tal cual. Queda fuera, de momento, la campanita al terminar, el minimapa y los eventos
-con su clip. Cómo funciona: README del backend, «Análisis del vídeo: la propuesta de acta interna».
+con su clip. Cómo funciona: [README del backend, «Análisis del vídeo: la propuesta de acta
+interna»](../README.md#análisis-del-vídeo-la-propuesta-de-acta-interna).
+
+**Hecho el 16-11-2026** (que funcione de punta a punta sin vigilarlo): en el servicio de vídeo, `Analysis:Enabled`
+(encolar) va aparte de `Analysis:RunWorker` (analizar en este proceso), así que en Docker se encola y analiza
+`Start-Analyzer.ps1` con la GPU del equipo, que `Start-Docker.ps1` lanza solo en Development y FakeDatos si hay
+`nvidia-smi` y `uv` (`-NoAnalyzer` para no hacerlo) y que antes comprueba uv, `uv sync --frozen`, CUDA, los pesos y la
+carpeta de los vídeos. Cada analizador deja un latido (`VideoAnalyzerHeartbeats`) y el acta interna avisa si hay
+vídeos esperando y ninguno encendido; el análisis en marcha lleva arrendamiento (`WorkerId` y `HeartbeatAt`), y lo que
+deja un analizador muerto vuelve a la cola (con el intento contado) sin tocar lo de otro vivo. El cuerpo técnico puede
+cancelar lo que está en cola o analizándose. Los fallos pasajeros se reintentan (`MaxAttempts`), un analizador callado
+15 minutos se da por colgado, los procesos hijos mueren con el servicio (Job Object en Windows), la salida de error
+queda entera en `stderr.txt`, `uv run --frozen` no reinstala nada a mitad, la propuesta trae `version` y la app
+rechaza la que no entiende, el JSON se escribe sin NaN, y si el analizador no pudo leer todos los fotogramas del
+archivo lo dice (`pct_leido`): por debajo de 95 % la propuesta va con aviso y por debajo de 50 % el análisis falla.
 
 ## 7. Riesgos y límites, sin maquillar
 
@@ -225,7 +248,8 @@ con su clip. Cómo funciona: README del backend, «Análisis del vídeo: la prop
   y hay que reflejarlo en la política de privacidad y en el contrato con el club.
 - **Coste de GPU en producción**: o el PC de Diego hace de analizador (vale para el piloto), o GPU por horas en la
   nube; conviene decidirlo antes del piloto con clubes.
-- **Licencia de Ultralytics** (AGPL) frente a RF-DETR (Apache): decidir antes de escribir.
+- **Licencia de Ultralytics** (AGPL) frente a RF-DETR (Apache): decidido RF-DETR el 17-11-2026 y hecho el 18-11-2026
+  (balón, jugadores y campo son RF-DETR; Ultralytics ya no está en el analizador).
 
 ## 8. Plan propuesto
 

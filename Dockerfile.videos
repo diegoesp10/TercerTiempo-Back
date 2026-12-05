@@ -1,18 +1,19 @@
-# Servicio de vídeo (TercerTiempo.Videos): subida, reproducción y compresión de los vídeos, con ffmpeg en la imagen.
-# El analizador de vídeo (TercerTiempo.Analisis, Python + GPU) no va aquí: en Docker Analysis:Enabled es false.
+# Servicio de vídeo (Atilen.Videos): subida, reproducción y compresión de los vídeos, con ffmpeg en la imagen.
+# El analizador de vídeo (Atilen.Analisis, Python + GPU) no va aquí: este proceso encola los análisis
+# (Analysis:Enabled) y los reparte por /media/analyzer al trabajador de análisis del equipo con la GPU (Start-Analyzer.ps1).
 # Contexto de build: la raíz de este repositorio.
 FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 WORKDIR /src
 COPY Directory.Build.props ./
-COPY src/TercerTiempo.Videos/TercerTiempo.Videos.csproj src/TercerTiempo.Videos/
-COPY src/TercerTiempo.Hosting/TercerTiempo.Hosting.csproj src/TercerTiempo.Hosting/
-COPY src/TercerTiempo.Application/TercerTiempo.Application.csproj src/TercerTiempo.Application/
-COPY src/TercerTiempo.Domain/TercerTiempo.Domain.csproj src/TercerTiempo.Domain/
-COPY src/TercerTiempo.Infrastructure/TercerTiempo.Infrastructure.csproj src/TercerTiempo.Infrastructure/
-COPY src/TercerTiempo.Repository/TercerTiempo.Repository.csproj src/TercerTiempo.Repository/
-RUN dotnet restore src/TercerTiempo.Videos/TercerTiempo.Videos.csproj
+COPY src/Atilen.Videos/Atilen.Videos.csproj src/Atilen.Videos/
+COPY src/Atilen.Hosting/Atilen.Hosting.csproj src/Atilen.Hosting/
+COPY src/Atilen.Application/Atilen.Application.csproj src/Atilen.Application/
+COPY src/Atilen.Domain/Atilen.Domain.csproj src/Atilen.Domain/
+COPY src/Atilen.Infrastructure/Atilen.Infrastructure.csproj src/Atilen.Infrastructure/
+COPY src/Atilen.Repository/Atilen.Repository.csproj src/Atilen.Repository/
+RUN dotnet restore src/Atilen.Videos/Atilen.Videos.csproj
 COPY src/ src/
-RUN dotnet publish src/TercerTiempo.Videos/TercerTiempo.Videos.csproj --no-restore -c Release -o /out /p:UseAppHost=false
+RUN dotnet publish src/Atilen.Videos/Atilen.Videos.csproj --no-restore -c Release -o /out /p:UseAppHost=false
 
 # Etapa opcional, fuera de la imagen por defecto: docker build -f Dockerfile.videos --target test .
 # Con ffmpeg instalado se ejecuta también la prueba real de compresión (TT_RUN_FFMPEG_TESTS).
@@ -20,7 +21,7 @@ FROM build AS test
 RUN apk add --no-cache ffmpeg
 COPY tests/ tests/
 ENV TT_RUN_FFMPEG_TESTS=1
-RUN dotnet test tests/TercerTiempo.Application.Tests/TercerTiempo.Application.Tests.csproj -c Release --filter "FullyQualifiedName~Ffmpeg"
+RUN dotnet test tests/Atilen.Application.Tests/Atilen.Application.Tests.csproj -c Release --filter "FullyQualifiedName~Ffmpeg"
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
 # Cultura es-ES, hora de Europe/Madrid y ffmpeg (con libx264 y AAC) para comprimir.
@@ -39,4 +40,4 @@ USER $APP_UID
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=6 \
     CMD wget -q -O /dev/null http://127.0.0.1:8080/media/health || exit 1
-ENTRYPOINT ["dotnet", "TercerTiempo.Videos.dll"]
+ENTRYPOINT ["dotnet", "Atilen.Videos.dll"]
