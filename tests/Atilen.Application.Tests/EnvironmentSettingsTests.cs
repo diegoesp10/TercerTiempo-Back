@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Atilen.Application.Jobs;
 using Atilen.Application.Licensing;
+using Atilen.Application.Passes;
 using Atilen.Infrastructure.Email;
 using Atilen.Infrastructure.FootballData;
 using Atilen.Infrastructure.Jobs;
@@ -185,7 +186,7 @@ public class EnvironmentSettingsTests
     }
 
     // Los vídeos van siempre a R2. Desarrollo, datos falsos y el piloto comparten el bucket de pruebas, cada uno en su
-    // carpeta (ninguno ve ni borra lo de otro); la publicación no arranca hasta tener su propio bucket. La clave nunca va en
+    // carpeta (ninguno ve ni borra lo de otro); la publicación tiene su propio bucket, entero para ella. La clave nunca va en
     // el repositorio.
     [Theory]
     [InlineData("Development", "development/")]
@@ -206,10 +207,48 @@ public class EnvironmentSettingsTests
     {
         var storage = Load("Production", VideoService).GetSection(VideoStorageOptions.SectionName).Get<VideoStorageOptions>()!;
 
-        Assert.NotEqual("atilen-videos-pruebas", storage.R2.Bucket);
+        Assert.Equal("atilen-videos", storage.R2.Bucket);
+        Assert.Equal("", storage.R2.KeyPrefix());
+        Assert.Equal("eu", storage.R2.Jurisdiction);
         Assert.Equal("", storage.R2.AccessKeyId + storage.R2.SecretAccessKey);
-        Assert.Contains("Bucket", storage.Problem(16));
+        // Solo le falta la clave del token de R2, que llega por .env.production.
+        Assert.Contains("AccessKeyId", storage.Problem(16));
     }
+
+    // Las licencias se cobran con Stripe solo en publicación; el resto de entornos usa la pasarela simulada. Publicado, la
+    // API no arranca sin las claves de Stripe del modo real (llegan por .env.production) ni con la simulada.
+    [Theory]
+    [InlineData("Development", "mock")]
+    [InlineData("FakeDatos", "mock")]
+    [InlineData("Pilot", "mock")]
+    [InlineData("Production", "stripe")]
+    public void Only_production_charges_the_licenses_with_stripe(string environment, string provider)
+    {
+        var licensing = Load(environment).GetSection(LicensingOptions.SectionName).Get<LicensingOptions>()!;
+
+        Assert.Equal(provider, licensing.Provider);
+        Assert.Equal("", licensing.Stripe.SecretKey + licensing.Stripe.WebhookSecret);
+        if (provider == LicensingOptions.MockProvider)
+        {
+            Assert.Null(licensing.Problem(production: false));
+            return;
+        }
+
+        Assert.Contains("SecretKey", licensing.Problem(production: true));
+        licensing.Stripe.SecretKey = "sk_live_123";
+        licensing.Stripe.WebhookSecret = "whsec_123";
+        Assert.Null(licensing.Problem(production: true));
+    }
+
+    // Hasta conectar Stripe Connect, en publicación no se venden pases con la pasarela simulada (ni ventas ni saldos de
+    // mentira); en el resto de entornos, sí, para probarlo.
+    [Theory]
+    [InlineData("Development", true)]
+    [InlineData("FakeDatos", true)]
+    [InlineData("Pilot", true)]
+    [InlineData("Production", false)]
+    public void Only_production_turns_off_the_simulated_pass_payments(string environment, bool simulated) =>
+        Assert.Equal(simulated, Load(environment).GetSection(PassOptions.SectionName).Get<PassOptions>()!.SimulatedPayments);
 
     private const string Api = "Atilen.Api";
     private const string VideoService = "Atilen.Videos";

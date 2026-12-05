@@ -65,6 +65,11 @@ public static class DependencyInjection
         services.AddInfrastructureCore(configuration);
         AddBackgroundWork(services);
 
+        // Solo en la API, la única que cobra licencias: con la pasarela mal configurada no arranca (mejor eso que descubrirlo
+        // con el primer pago o con los avisos de Stripe rechazados), y en Production solo con Stripe en modo real.
+        services.AddSingleton<IValidateOptions<LicensingOptions>, LicensingOptionsValidator>();
+        services.AddOptions<LicensingOptions>().ValidateOnStart();
+
         return services;
     }
 
@@ -412,7 +417,7 @@ public static class DependencyInjection
         // Licencias por equipo: planes, precios, prueba y pasarela («mock» = pago simulado, «stripe»).
         services.AddOptions<LicensingOptions>()
             .Bind(configuration.GetSection(LicensingOptions.SectionName));
-        if (configuration.GetValue<string>($"{LicensingOptions.SectionName}:Provider") == "stripe")
+        if (configuration.GetValue<string>($"{LicensingOptions.SectionName}:Provider") == LicensingOptions.StripeProvider)
         {
             services.AddHttpClient<ILicensePaymentGateway, StripeLicensePaymentGateway>((sp, client) =>
             {

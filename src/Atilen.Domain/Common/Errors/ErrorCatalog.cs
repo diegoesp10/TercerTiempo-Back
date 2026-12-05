@@ -427,6 +427,7 @@ public static class ErrorCatalog
         (ErrorCode.PayoutAccountRestricted, "La pasarela de pagos necesita más datos de la cuenta de cobro del club: complétalos para poder cobrar."),
         (ErrorCode.PayoutBelowMinimum, "Se puede cobrar a partir de {0}; ahora hay {1} acumulados."),
         (ErrorCode.PayoutRejected, "La pasarela de pagos no ha aceptado el cobro ({0}): el importe sigue en el saldo del club."),
+        (ErrorCode.PayoutsUnavailable, "La venta de pases todavía no está disponible: de momento, los pases del club solo pueden ser gratis."),
         (ErrorCode.AttendanceDuplicateTicket, "Hay dos tipos de entrada con el mismo nombre: júntalos en una línea o cámbiale el nombre a uno."),
         (ErrorCode.AttendanceMatchNotStarted, "La taquilla de un partido se apunta desde el día del partido, y nunca la de un partido cancelado."),
         (ErrorCode.AttendanceLicenseRequired, "La taquilla necesita la licencia del club vigente. Lo apuntado se conserva: renueva la licencia para volver a verla, apuntarla y exportarla."),

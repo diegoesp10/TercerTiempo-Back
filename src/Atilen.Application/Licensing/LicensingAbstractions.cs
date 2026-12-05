@@ -11,10 +11,42 @@ public sealed class LicensingOptions
 {
     public const string SectionName = "Licensing";
 
+    public const string MockProvider = "mock";
+    public const string StripeProvider = "stripe";
+
     // «mock» (pago simulado, sin cobro real) o «stripe».
-    public string Provider { get; set; } = "mock";
+    public string Provider { get; set; } = MockProvider;
 
     public StripeOptions Stripe { get; set; } = new();
+
+    // Por qué la API no puede arrancar con esta configuración; null si puede. En publicación (`production`) la pasarela
+    // tiene que ser Stripe en modo real: con la simulada o con una clave de pruebas, cualquiera contrataría una licencia
+    // sin pagar (la página de pago simulada, o las tarjetas de prueba de Stripe).
+    public string? Problem(bool production)
+    {
+        if (Provider is not (MockProvider or StripeProvider))
+            return $"Licensing:Provider tiene que ser {MockProvider} o {StripeProvider}, en minúsculas (ahora: «{Provider}»)";
+        if (Provider == MockProvider)
+            return production ? $"en Production Licensing:Provider tiene que ser {StripeProvider}: con {MockProvider} las licencias se pagan en la página simulada, sin cobro real" : null;
+
+        var key = Stripe.SecretKey?.Trim() ?? "";
+        if (key.Length == 0)
+            return "falta Licensing:Stripe:SecretKey, la clave secreta de Stripe (TT_STRIPE_SECRET_KEY en .env.production)";
+        if (!key.StartsWith("sk_", StringComparison.Ordinal) && !key.StartsWith("rk_", StringComparison.Ordinal))
+            return "Licensing:Stripe:SecretKey no es una clave secreta de Stripe (sk_... o, restringida, rk_...)";
+        if (production && (key.StartsWith("sk_test_", StringComparison.Ordinal) || key.StartsWith("rk_test_", StringComparison.Ordinal)))
+            return "en Production Licensing:Stripe:SecretKey tiene que ser la del modo real (sk_live_... o rk_live_...), no la de pruebas";
+        if (!(Stripe.WebhookSecret?.Trim() ?? "").StartsWith("whsec_", StringComparison.Ordinal))
+            return "falta Licensing:Stripe:WebhookSecret, el secreto de firma del webhook (whsec_...; TT_STRIPE_WEBHOOK_SECRET en .env.production): sin él se rechazan todos los avisos de Stripe";
+        if (!Stripe.SuccessUrl.Contains("{CHECKOUT_SESSION_ID}", StringComparison.Ordinal) || !IsWebUrl(Stripe.SuccessUrl.Replace("{CHECKOUT_SESSION_ID}", "cs", StringComparison.Ordinal)))
+            return "Licensing:Stripe:SuccessUrl tiene que ser una dirección http(s) con {CHECKOUT_SESSION_ID} (la vuelta tras pagar)";
+        if (!IsWebUrl(Stripe.CancelUrl))
+            return "Licensing:Stripe:CancelUrl tiene que ser una dirección http(s)";
+        return null;
+    }
+
+    private static bool IsWebUrl(string? value) =>
+        Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 }
 
 public sealed class StripeOptions

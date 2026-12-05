@@ -2983,6 +2983,12 @@ namespace Atilen.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
+                            Code = "payout.unavailable",
+                            Language = "es",
+                            Message = "La venta de pases todavía no está disponible: de momento, los pases del club solo pueden ser gratis."
+                        },
+                        new
+                        {
                             Code = "attendance.duplicate_ticket",
                             Language = "es",
                             Message = "Hay dos tipos de entrada con el mismo nombre: júntalos en una línea o cámbiale el nombre a uno."

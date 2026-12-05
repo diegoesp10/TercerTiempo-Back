@@ -306,17 +306,23 @@ internal sealed class GetClubPayoutsHandler(
     }
 }
 
+// Con la pasarela simulada y Passes:SimulatedPayments apagado (Production hasta conectar Stripe Connect) no se abre ninguna
+// cuenta de cobro: sin ella el club no puede poner precio a sus pases, así que nunca hay ventas ni saldos de mentira.
 internal sealed class StartPayoutOnboardingHandler(
     ICurrentUser currentUser,
     IClubStore clubs,
     IClubPayoutAccountStore accounts,
     IClubPayoutProvider provider,
+    IOptions<PassOptions> options,
     IUnitOfWork unitOfWork,
     TimeProvider clock) : ICommandHandler<StartPayoutOnboardingCommand, PayoutOnboardingDto>
 {
     public async Task<PayoutOnboardingDto> Handle(StartPayoutOnboardingCommand command, CancellationToken cancellationToken)
     {
         var club = await Resolvers.CurrentClubAsync(currentUser, clubs, cancellationToken);
+        if (provider.Simulated && !options.Value.SimulatedPayments)
+            throw new ConflictException(ErrorCode.PayoutsUnavailable);
+
         var account = await accounts.GetByClubAsync(club.Id, cancellationToken);
         var link = await provider.StartOnboardingAsync(club.Id, account?.ProviderAccountId, PassLedger.ReturnPath, cancellationToken);
 
