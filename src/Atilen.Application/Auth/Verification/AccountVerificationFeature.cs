@@ -11,7 +11,8 @@ using Atilen.Domain.Coaches;
 using Atilen.Domain.Common;
 using Atilen.Domain.Common.Errors;
 using Atilen.Domain.Players;
-using static Atilen.Application.Auth.AuthEmailLayout;
+using Atilen.Application.Common.Email;
+using static Atilen.Application.Common.Email.EmailLayout;
 
 namespace Atilen.Application.Auth.Verification;
 
@@ -179,14 +180,14 @@ internal static class AccountVerificationEmails
             notYou, "",
             "Atilen");
 
-        var html = Layout(subject,
+        var html = Page(new EmailPage(subject, "Acepta este correo para que tu cuenta quede verificada.", "Tu cuenta", "Verifica tu cuenta",
+                "Te escribimos porque se ha dado de alta una cuenta en Atilen con esta dirección."),
             Paragraph("Hola:"),
             Paragraph(Escape(why)),
-            $"""<p style="margin:24px 0">{Button(link, "Verificar mi cuenta")}</p>""",
-            Paragraph(Escape(badge)),
-            Paragraph(Escape(valid)),
-            Paragraph(Escape(notYou)),
-            $"""<p style="margin:24px 0 0;font-size:12px;color:#667085">Si el botón no funciona, copia esta dirección en el navegador:<br><span style="word-break:break-all">{Escape(link)}</span></p>""");
+            Button(link, "Verificar mi cuenta"),
+            Note(Escape(badge)),
+            Note(Escape(valid) + "<br>" + Escape(notYou), NoteTone.Neutral),
+            LinkFallback(link));
 
         return new EmailMessage(to, subject, text, html);
     }

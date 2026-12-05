@@ -143,16 +143,18 @@ public static class DependencyInjection
     }
 
     // Correo: la cola la tiene cualquier proceso (los handlers que encolan se registran en todos), pero solo la API la
-    // vacía (EmailOutboxWorker). Email:Provider elige la carpeta de pruebas o el servidor SMTP.
+    // vacía (EmailOutboxWorker). Cada correo sale por el servidor SMTP o se queda en la carpeta según Email
+    // (RoutingEmailSender); la prueba del administrador va por el mismo camino, sin la cola (IEmailDelivery).
     private static void AddEmail(IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<EmailOptions>().Bind(configuration.GetSection(EmailOptions.SectionName));
         services.AddSingleton<EmailOutbox>();
         services.AddSingleton<IEmailOutbox>(sp => sp.GetRequiredService<EmailOutbox>());
-
-        var settings = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
-        if (settings.IsFolder) services.AddSingleton<IEmailSender, FolderEmailSender>();
-        else services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<FolderEmailSender>();
+        services.AddSingleton<SmtpEmailSender>();
+        services.AddSingleton<RoutingEmailSender>();
+        services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<RoutingEmailSender>());
+        services.AddSingleton<IEmailDelivery, EmailDelivery>();
     }
 
     private static void AddPersistence(IServiceCollection services, IConfiguration configuration)

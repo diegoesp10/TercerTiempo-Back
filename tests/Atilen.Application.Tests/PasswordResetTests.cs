@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using MimeKit;
 using Atilen.Application.Abstractions.Email;
+using Atilen.Application.Admin;
 using Atilen.Application.Abstractions.Identity;
 using Atilen.Application.Auth;
 using Atilen.Application.Auth.PasswordReset;
@@ -169,10 +170,122 @@ public class PasswordResetTests
         smtp.Smtp.Host = "smtp.ejemplo.com";
         Assert.Contains("Email:From", smtp.Problem());
         smtp.From = "no-responder@atilen.com";
+        Assert.Contains("Email:Smtp:UserName", smtp.Problem());
+        smtp.Smtp.UserName = "buzon@atilen.com";
         Assert.Null(smtp.Problem());
         smtp.Smtp.Security = MailKit.Security.SecureSocketOptions.None;
         Assert.Contains("nunca sin cifrar", smtp.Problem());
         Assert.Contains("Email:Provider", new EmailOptions { Provider = "otro", WebUrl = "https://atilen.com" }.Problem());
+
+        // En pruebas sin el buzón todo va a la carpeta: no falta nada.
+        Assert.Null(new EmailOptions { WebUrl = "http://localhost:5173", OnlyTo = ["@atilen.com"] }.Problem());
+    }
+
+    // Pruebas con el servidor de verdad: solo salen los correos a las direcciones o dominios de la lista, y solo con el
+    // buzón puesto; el resto se queda en la carpeta y dice por qué. Fuera de pruebas salen todos, y con Provider folder
+    // ninguno.
+    [Fact]
+    public void In_tests_only_the_listed_addresses_reach_the_server()
+    {
+        var tests = new EmailOptions { From = "no-responder@atilen.com", WebUrl = "http://localhost:5173", OnlyTo = [" @atilen.com ", "", "pelayo@example.com"], Smtp = { Host = "smtppro.zoho.eu" } };
+        Assert.Equal(new[] { "@atilen.com", "pelayo@example.com" }, tests.TestRecipients);
+        Assert.Equal("folder", tests.Mode);
+        var (route, why) = tests.RouteFor("soporte@atilen.com");
+        Assert.Equal(EmailRoute.Folder, route);
+        Assert.Contains("TT_SMTP_USER", why);
+
+        tests.Smtp.UserName = "buzon@atilen.com";
+        Assert.Equal("test", tests.Mode);
+        Assert.Equal((EmailRoute.Server, (string?)null), tests.RouteFor("Soporte@Atilen.com"));
+        Assert.Equal((EmailRoute.Server, (string?)null), tests.RouteFor(" pelayo@example.com"));
+        Assert.True(tests.Allows("prueba@atilen.com"));
+        Assert.False(tests.Allows("@atilen.com"));
+        Assert.False(tests.Allows("alguien@falsoatilen.com.es"));
+        Assert.False(tests.Allows("otro@example.com"));
+        (route, why) = tests.RouteFor("ana@datosfake.test");
+        Assert.Equal(EmailRoute.Folder, route);
+        Assert.Contains("@atilen.com, pelayo@example.com", why);
+
+        // Desde el .env llegan varias en un solo elemento, separadas por comas; vacío no cuenta.
+        var extra = new EmailOptions { OnlyTo = ["@atilen.com", " persona@gmail.example; otra@example.com ,@ATILEN.com", ""] };
+        Assert.Equal(new[] { "@atilen.com", "persona@gmail.example", "otra@example.com" }, extra.TestRecipients);
+        Assert.True(extra.Allows("persona@gmail.example"));
+        Assert.False(new EmailOptions { OnlyTo = ["", " "] }.IsTestMode);
+
+        var live = new EmailOptions { From = "no-responder@atilen.com", WebUrl = "https://atilen.com", Smtp = { Host = "smtppro.zoho.eu", UserName = "buzon@atilen.com" } };
+        Assert.Equal("live", live.Mode);
+        Assert.Equal((EmailRoute.Server, (string?)null), live.RouteFor("ana@datosfake.test"));
+
+        var folder = new EmailOptions { Provider = "folder", WebUrl = "http://localhost:5173", OnlyTo = ["@atilen.com"] };
+        Assert.Equal("folder", folder.Mode);
+        Assert.Equal(EmailRoute.Folder, folder.RouteFor("soporte@atilen.com").Route);
+    }
+
+    // Las respuestas van al soporte salvo que el correo diga otra cosa (el acuerdo de un cambio de horario, a los clubes),
+    // y el logotipo de la cabecera va dentro del propio correo.
+    [Fact]
+    public void Each_email_carries_its_logo_and_replies_go_to_support()
+    {
+        var options = new EmailOptions { From = "no-responder@atilen.com", ReplyTo = "soporte@atilen.com", WebUrl = "https://atilen.com" };
+        var link = PasswordResetEmails.Link("pelayo@example.com", "https://atilen.com/contrasena-nueva#abc", TimeSpan.FromHours(1));
+
+        var message = EmailComposer.Compose(link, options, Now);
+        Assert.Equal("soporte@atilen.com", message.ReplyTo.Mailboxes.Single().Address);
+        Assert.Contains("cid:" + EmailBranding.LogoContentId, message.HtmlBody);
+        var logo = Assert.Single(message.BodyParts.OfType<MimePart>(), part => part.ContentId == EmailBranding.LogoContentId);
+        Assert.Equal("image/png", logo.ContentType.MimeType);
+        using (var decoded = new MemoryStream())
+        {
+            logo.Content!.DecodeTo(decoded);
+            Assert.Equal(EmailLogo.Png, decoded.ToArray());
+        }
+
+        var clubs = EmailComposer.Compose(link with { ReplyTo = ["club@example.com"] }, options, Now);
+        Assert.Equal("club@example.com", clubs.ReplyTo.Mailboxes.Single().Address);
+
+        var plain = EmailComposer.Compose(new EmailMessage("pelayo@example.com", "Asunto", "Texto", "<p>Texto</p>"), options, Now);
+        Assert.DoesNotContain(plain.BodyParts.OfType<MimePart>(), part => part.ContentType.MediaType == "image");
+    }
+
+    // La prueba del administrador: un ejemplo de cada correo, en el momento, por el mismo camino que los de la cola. Con
+    // la carpeta, se guardan y lo dice; sin configurar, no sale ninguno y dice por qué.
+    [Fact]
+    public async Task The_admin_test_sends_a_sample_of_each_email_and_says_what_happened()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"tt-mail-{Guid.NewGuid():N}");
+        try
+        {
+            var options = Options.Create(new EmailOptions { From = "no-responder@atilen.com", ReplyTo = "soporte@atilen.com", WebUrl = "http://localhost:5173", Folder = folder, OnlyTo = ["@atilen.com"], Smtp = { Host = "smtppro.zoho.eu", Port = 465, Security = MailKit.Security.SecureSocketOptions.SslOnConnect } });
+            var delivery = Delivery(options);
+
+            var setup = delivery.Setup();
+            Assert.Equal(("folder", "smtppro.zoho.eu:465 (SslOnConnect)", "no-responder@atilen.com", "soporte@atilen.com", false, (string?)null),
+                (setup.Mode, setup.Server, setup.Sender, setup.ReplyTo, setup.HasCredentials, setup.Problem));
+            Assert.Equal(new[] { "@atilen.com" }, setup.OnlyTo);
+
+            var handler = new SendTestEmailsHandler(delivery, new FakeOutbox(), new ManualClock(Now));
+            var result = await handler.Handle(new SendTestEmailsCommand(" soporte@atilen.com "), default);
+
+            Assert.Equal("soporte@atilen.com", result.To);
+            Assert.Equal(4, result.Results.Count);
+            Assert.All(result.Results, sample =>
+            {
+                Assert.Equal(EmailOutcome.Saved, sample.Outcome);
+                Assert.StartsWith("Prueba · ", sample.Subject);
+                Assert.Contains("TT_SMTP_USER", sample.Detail);
+            });
+            Assert.Equal(4, Directory.GetFiles(folder, "*.eml").Length);
+
+            var broken = Delivery(Options.Create(new EmailOptions { WebUrl = "https://atilen.com" }));
+            var failed = await broken.SendNowAsync(new EmailMessage("soporte@atilen.com", "Asunto", "Texto", "<p>Texto</p>"), default);
+            Assert.Equal(EmailOutcome.Failed, failed.Outcome);
+            Assert.Contains("Email:Smtp:Host", failed.Detail);
+            Assert.Contains("Email:Smtp:Host", broken.Setup().Problem);
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]
@@ -320,6 +433,13 @@ public class PasswordResetTests
         Assert.Null(await fixture.Identity.CheckPasswordResetAsync(ticket!.Token, default));
         var expired = await Assert.ThrowsAsync<ConflictException>(() => fixture.Identity.ResetPasswordAsync(ticket.Token, "Nube#Cobre83Ri", default));
         Assert.Equal(ErrorCode.AuthResetLinkInvalid, expired.Code);
+    }
+
+    private static EmailDelivery Delivery(Microsoft.Extensions.Options.IOptions<EmailOptions> options)
+    {
+        var clock = new ManualClock(Now);
+        var sender = new RoutingEmailSender(options, new FolderEmailSender(options, clock, NullLogger<FolderEmailSender>.Instance), new SmtpEmailSender(options));
+        return new EmailDelivery(options, sender, clock, NullLogger<EmailDelivery>.Instance);
     }
 
     private static EmailOutboxWorker Worker(Microsoft.Extensions.Options.IOptions<EmailOptions> options, IEmailSender sender) =>

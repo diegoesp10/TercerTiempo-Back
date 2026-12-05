@@ -20,6 +20,11 @@ services:
       Licensing__Stripe__CancelUrl: "${TT_PUBLIC_URL:-http://127.0.0.1:8180}/licencias"
       # Los enlaces de los correos (poner una contraseña nueva) llevan a la web pública.
       Email__WebUrl: "${TT_PUBLIC_URL:-http://127.0.0.1:8180}"
+      # Correo por el SMTP de Zoho (servidor, remitente y a quién sale, en la sección Email de appsettings): el buzón y su
+      # contraseña de aplicación, del .env del entorno. Sin ellos, en desarrollo y datos falsos los correos se quedan en
+      # la carpeta; en piloto y publicación no sale ninguno.
+      Email__Smtp__UserName: "${TT_SMTP_USER:-}"
+      Email__Smtp__Password: "${TT_SMTP_PASSWORD:-}"
       # Claves de Data Protection (firman esos enlaces): en su volumen, para que un reinicio no los deje sin valor.
       DataProtection__KeysDirectory: /app/keys
       # Si la API admite pedir análisis lo dice su appsettings.{Entorno}.json (Analysis:Enabled: Development y FakeDatos

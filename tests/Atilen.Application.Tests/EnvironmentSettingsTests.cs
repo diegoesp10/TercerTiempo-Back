@@ -106,21 +106,64 @@ public class EnvironmentSettingsTests
         Assert.Contains("Analysis__Workers__0__KeyHash: \"${TT_ANALYZER_KEY_HASH:-}\"", production);
     }
 
-    // Desarrollo y datos falsos no mandan correos: los dejan en una carpeta para probar los enlaces. El piloto y la
-    // publicación, por SMTP; hasta tener proveedor no sale ninguno (nunca a la carpeta) y ninguna clave va en el repositorio.
+    // Todos los entornos mandan por el SMTP de Zoho, desde no-responder@ y con las respuestas al soporte; el buzón y su
+    // contraseña nunca van en el repositorio. Desarrollo y datos falsos son pruebas: solo salen los correos a @atilen.com
+    // (las cuentas inventadas nunca reciben nada) y, sin el buzón puesto, todos se quedan en la carpeta. El piloto y la
+    // publicación mandan a todos; sin el buzón no sale ninguno (nunca a la carpeta).
     [Theory]
-    [InlineData("Development", "folder")]
-    [InlineData("FakeDatos", "folder")]
-    [InlineData("Pilot", "smtp")]
-    [InlineData("Production", "smtp")]
-    public void Only_development_and_fake_data_keep_the_emails_in_a_folder(string environment, string provider)
+    [InlineData("Development", true)]
+    [InlineData("FakeDatos", true)]
+    [InlineData("Pilot", false)]
+    [InlineData("Production", false)]
+    public void Every_environment_sends_through_zoho_and_only_development_and_fake_data_are_tests(string environment, bool tests)
     {
         var email = Load(environment).GetSection(EmailOptions.SectionName).Get<EmailOptions>()!;
+        // La dirección de la web la pone compose en Docker.
+        if (string.IsNullOrEmpty(email.WebUrl)) email.WebUrl = "https://atilen.com";
+        string[] onlyTo = tests ? ["@atilen.com"] : [];
 
-        Assert.Equal(provider, email.Provider);
+        Assert.Equal(EmailOptions.SmtpProvider, email.Provider);
+        Assert.Equal(("smtppro.zoho.eu", 465, MailKit.Security.SecureSocketOptions.SslOnConnect), (email.Smtp.Host, email.Smtp.Port, email.Smtp.Security));
+        Assert.Equal(("no-responder@atilen.com", "soporte@atilen.com"), (email.Sender, email.ReplyTo));
         Assert.True(string.IsNullOrEmpty(email.Smtp.UserName) && string.IsNullOrEmpty(email.Smtp.Password));
-        if (provider == EmailOptions.FolderProvider) Assert.Null(email.Problem());
-        else Assert.NotNull(email.Problem());
+        Assert.Equal(onlyTo, email.TestRecipients);
+
+        if (tests)
+        {
+            Assert.Equal(("folder", null), (email.Mode, email.Problem()));
+            Assert.Equal(EmailRoute.Folder, email.RouteFor("soporte@atilen.com").Route);
+        }
+        else
+        {
+            Assert.Equal("live", email.Mode);
+            Assert.Contains("Email:Smtp:UserName", email.Problem());
+        }
+
+        email.Smtp.UserName = "buzon@atilen.com";
+        Assert.Equal(tests ? "test" : "live", email.Mode);
+        Assert.Null(email.Problem());
+        Assert.Equal(EmailRoute.Server, email.RouteFor("soporte@atilen.com").Route);
+        Assert.Equal(tests ? EmailRoute.Folder : EmailRoute.Server, email.RouteFor("pelayo@datosfake.test").Route);
+    }
+
+    // El buzón y su contraseña de aplicación llegan a la API de cualquier entorno desde su .env; nunca con valor en el
+    // repositorio.
+    [Fact]
+    public void In_docker_every_environment_takes_the_mailbox_from_its_env_file()
+    {
+        var root = Path.Combine(Path.GetDirectoryName(ProjectFolder(VideoService))!, "..");
+        var compose = File.ReadAllText(Path.Combine(root, "compose.yaml"));
+        var production = File.ReadAllText(Path.Combine(root, "compose.production.yaml"));
+
+        Assert.Contains("Email__Smtp__UserName: \"${TT_SMTP_USER:-}\"", compose);
+        Assert.Contains("Email__Smtp__Password: \"${TT_SMTP_PASSWORD:-}\"", compose);
+        Assert.DoesNotContain("Email__Smtp", production);
+
+        // Direcciones de prueba propias, solo en desarrollo y datos falsos: el piloto y la publicación mandan a todos.
+        foreach (var file in new[] { "compose.development.yaml", "compose.fakedatos.yaml" })
+            Assert.Contains("Email__OnlyTo__1: \"${TT_EMAIL_TEST_TO:-}\"", File.ReadAllText(Path.Combine(root, file)));
+        foreach (var file in new[] { "compose.yaml", "compose.production.yaml", "compose.pilot.yaml" })
+            Assert.DoesNotContain("OnlyTo", File.ReadAllText(Path.Combine(root, file)));
     }
 
     // En Docker las claves de Data Protection (firman los enlaces de la contraseña nueva) van a un volumen que solo monta

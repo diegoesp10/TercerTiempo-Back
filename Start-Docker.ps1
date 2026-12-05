@@ -260,9 +260,15 @@ if ($Environment -eq 'FakeDatos') {
     Write-Host "Referencia de la API: http://127.0.0.1:$apiPort/docs" -ForegroundColor Green
     Write-Host 'Datos falsos: se entra por la web (http://127.0.0.1:8180) con las cuentas @datosfake.test.' -ForegroundColor Green
 }
-# Desarrollo y datos falsos no mandan correos (Email:Provider = folder): cada uno queda como .eml en el volumen.
+# Desarrollo y datos falsos son pruebas (Email:OnlyTo): con el buzón de Zoho en el .env solo salen los correos a
+# @atilen.com; los demás, y todos sin el buzón, quedan como .eml en el volumen.
 if ($Environment -in 'Development', 'FakeDatos') {
-    Write-Host "Correos (no se mandan): cada uno queda como .eml en \\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$dataVolume\_data\mail" -ForegroundColor Green
+    $mailFolder = "\\wsl.localhost\docker-desktop\mnt\docker-desktop-disk\data\docker\volumes\$dataVolume\_data\mail"
+    if ($settings['TT_SMTP_USER']) {
+        Write-Host "Correos: salen por Zoho solo los de @atilen.com (pruébalo en la administración, «Correo»); los demás quedan como .eml en $mailFolder" -ForegroundColor Green
+    } else {
+        Write-Host "Correos (no se mandan: falta TT_SMTP_USER en $envFile): cada uno queda como .eml en $mailFolder" -ForegroundColor Green
+    }
 }
 if ($Environment -eq 'Pilot') {
     Write-Host 'Piloto: se entra por la web (http://127.0.0.1:8180) y se abre a los clubes con un túnel, p. ej.' -ForegroundColor Green

@@ -8,7 +8,8 @@ public sealed record EmailMessage(string To, string Subject, string Text, string
 // tarda lo mismo mande un correo o no (pedir el enlace de una contraseña nueva no dice así si la cuenta existe).
 public interface IEmailOutbox
 {
-    // false con el envío sin configurar: sin Email:WebUrl, o Email:Provider = smtp sin servidor o sin remitente.
+    // false con el envío sin configurar: sin Email:WebUrl, o Email:Provider = smtp sin servidor, sin remitente o sin el
+    // usuario del servidor (en pruebas sin usuario sí: van todos a la carpeta).
     bool Available { get; }
 
     // false si no se ha podido encolar: el envío sin configurar o la cola llena.

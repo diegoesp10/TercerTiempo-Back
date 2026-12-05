@@ -31,12 +31,12 @@ public class RescheduleEmailTests
 
         var email = RescheduleEmails.Agreement(reschedule, match, teamMap, federation, contact, replyTo);
         var copy = RescheduleEmails.Copy(email, "club@vallobin.test", contact.Email);
-        return (new EmailMessageParts(email.To, email.Subject, email.Text, email.Html, email.ReplyTo, copy.To, copy.Subject, copy.Text, copy.ReplyTo), reschedule);
+        return (new EmailMessageParts(email.To, email.Subject, email.Text, email.Html, email.ReplyTo, copy.To, copy.Subject, copy.Text, copy.Html, copy.ReplyTo), reschedule);
     }
 
     private sealed record EmailMessageParts(
         string To, string Subject, string Text, string Html, IReadOnlyList<string>? ReplyTo,
-        string CopyTo, string CopySubject, string CopyText, IReadOnlyList<string>? CopyReplyTo);
+        string CopyTo, string CopySubject, string CopyText, string CopyHtml, IReadOnlyList<string>? CopyReplyTo);
 
     [Fact]
     public void The_federation_gets_the_facts_and_answers_reach_both_clubs()
@@ -76,6 +76,10 @@ public class RescheduleEmailTests
         Assert.Equal("club@vallobin.test", mail.CopyTo);
         Assert.StartsWith("Copia · ", mail.CopySubject);
         Assert.Contains("competicion@federacion.test", mail.CopyText);
+        // En el HTML, el aviso de que es una copia va arriba, antes del título.
+        var note = mail.CopyHtml.IndexOf("Copia del acuerdo", StringComparison.Ordinal);
+        Assert.InRange(note, 0, mail.CopyHtml.IndexOf("<h1", StringComparison.Ordinal));
+        Assert.DoesNotContain("Copia del acuerdo", mail.Html);
         Assert.Null(mail.CopyReplyTo);
         Assert.Contains("A la atención de: Federación", mail.Text);
     }

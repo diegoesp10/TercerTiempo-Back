@@ -1,19 +1,21 @@
 using System.Globalization;
 using Atilen.Application.Abstractions.Email;
 using Atilen.Domain.Common;
-using static Atilen.Application.Auth.AuthEmailLayout;
+using Atilen.Application.Common.Email;
+using static Atilen.Application.Common.Email.EmailLayout;
 
 namespace Atilen.Application.Auth.PasswordReset;
 
 // Los dos correos de la contraseña: el enlace para poner una nueva y el aviso de que ha cambiado (con el enlace o desde
-// la propia cuenta). Texto y HTML dicen lo mismo; el HTML lleva los estilos en línea, que es lo único que respetan todos
-// los programas de correo.
+// la propia cuenta). Texto y HTML dicen lo mismo; el HTML, con el diseño de todos los correos (EmailLayout).
 internal static class PasswordResetEmails
 {
     public const string ResetPath = "/contrasena-nueva";
     public const string ForgotPath = "/recuperar-contrasena";
 
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+
+    private const string AccountFooter = "Te escribimos porque esta dirección tiene una cuenta en Atilen.";
 
     public static EmailMessage Link(string to, string link, TimeSpan lifetime)
     {
@@ -31,13 +33,13 @@ internal static class PasswordResetEmails
             notYou, "",
             "Atilen");
 
-        var html = Layout(subject,
+        var html = Page(new EmailPage(subject, valid, "Tu cuenta", "Pon una contraseña nueva", AccountFooter),
             Paragraph("Hola:"),
             Paragraph(Escape(asked)),
-            $"""<p style="margin:24px 0">{Button(link, "Poner una contraseña nueva")}</p>""",
-            Paragraph(Escape(valid)),
-            Paragraph(Escape(notYou)),
-            $"""<p style="margin:24px 0 0;font-size:12px;color:#667085">Si el botón no funciona, copia esta dirección en el navegador:<br><span style="word-break:break-all">{Escape(link)}</span></p>""");
+            Button(link, "Poner una contraseña nueva"),
+            Note(Escape(valid)),
+            Note(Escape(notYou), NoteTone.Neutral),
+            LinkFallback(link));
 
         return new EmailMessage(to, subject, text, html);
     }
@@ -62,12 +64,12 @@ internal static class PasswordResetEmails
             notYou, forgotLink, "",
             "Atilen");
 
-        var html = Layout(subject,
+        var html = Page(new EmailPage(subject, you, "Seguridad de tu cuenta", "Tu contraseña ha cambiado", AccountFooter),
             Paragraph("Hola:"),
             Paragraph(Escape(changed)),
-            Paragraph(Escape(you)),
-            Paragraph(Escape(notYou)),
-            $"""<p style="margin:24px 0 0">{Button(forgotLink, "Poner una contraseña nueva")}</p>""");
+            Note(Escape(you)),
+            Note(Escape(notYou), NoteTone.Warning),
+            Button(forgotLink, "Poner una contraseña nueva"));
 
         return new EmailMessage(to, subject, text, html);
     }

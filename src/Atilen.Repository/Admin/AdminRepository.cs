@@ -39,8 +39,16 @@ internal sealed class AdminRepository(
     ICommandHandler<CreateClubInvitationCommand, ClubInvitationDto> createInvitation,
     ICommandHandler<RevokeClubInvitationCommand, ClubInvitationDto> revokeInvitation,
     IQueryHandler<Atilen.Application.Clubs.Verification.ListAdminClubsQuery, IReadOnlyList<Atilen.Application.Clubs.Verification.AdminClubDto>> listClubs,
-    ICommandHandler<Atilen.Application.Clubs.Verification.SendClubVerificationEmailCommand, Atilen.Application.Auth.Verification.VerificationEmailDto> sendClubVerificationEmail) : IAdminRepository
+    ICommandHandler<Atilen.Application.Clubs.Verification.SendClubVerificationEmailCommand, Atilen.Application.Auth.Verification.VerificationEmailDto> sendClubVerificationEmail,
+    IQueryHandler<GetEmailSetupQuery, Atilen.Application.Abstractions.Email.EmailSetupDto> emailSetup,
+    ICommandHandler<SendTestEmailsCommand, EmailTestDto> sendTestEmails) : IAdminRepository
 {
+    public Task<Atilen.Application.Abstractions.Email.EmailSetupDto> GetEmailSetupAsync(CancellationToken cancellationToken = default) =>
+        emailSetup.Handle(new GetEmailSetupQuery(), cancellationToken);
+
+    public Task<EmailTestDto> SendTestEmailsAsync(SendTestEmailsCommand command, CancellationToken cancellationToken = default) =>
+        sendTestEmails.Handle(command, cancellationToken);
+
     public Task<AdminAuthResponse> LoginAsync(AdminLoginCommand command, CancellationToken cancellationToken = default) =>
         login.Handle(command, cancellationToken);
 
