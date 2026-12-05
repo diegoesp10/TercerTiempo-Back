@@ -158,6 +158,12 @@ public class EnvironmentSettingsTests
         Assert.Contains("Email__Smtp__UserName: \"${TT_SMTP_USER:-}\"", compose);
         Assert.Contains("Email__Smtp__Password: \"${TT_SMTP_PASSWORD:-}\"", compose);
         Assert.DoesNotContain("Email__Smtp", production);
+
+        // Direcciones de prueba propias, solo en desarrollo y datos falsos: el piloto y la publicación mandan a todos.
+        foreach (var file in new[] { "compose.development.yaml", "compose.fakedatos.yaml" })
+            Assert.Contains("Email__OnlyTo__1: \"${TT_EMAIL_TEST_TO:-}\"", File.ReadAllText(Path.Combine(root, file)));
+        foreach (var file in new[] { "compose.yaml", "compose.production.yaml", "compose.pilot.yaml" })
+            Assert.DoesNotContain("OnlyTo", File.ReadAllText(Path.Combine(root, file)));
     }
 
     // En Docker las claves de Data Protection (firman los enlaces de la contraseña nueva) van a un volumen que solo monta

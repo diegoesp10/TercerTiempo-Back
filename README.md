@@ -1515,7 +1515,10 @@ de horario, a los clubes).
   - **Pruebas** (Development y FakeDatos, `Email:OnlyTo = ["@atilen.com"]`): solo salen los correos a esas
     direcciones o dominios (los alias de atilen.com llegan al buzón; las cuentas inventadas de FakeDatos, que son
     `@datosfake.test`, nunca reciben nada); los demás quedan en la carpeta como con `folder`. Sin `TT_SMTP_USER`, todos
-    a la carpeta: así se trabaja sin el buzón.
+    a la carpeta: así se trabaja sin el buzón. Para probar con direcciones de fuera (un Gmail propio, para ver si llega
+    a la bandeja o al spam), `TT_EMAIL_TEST_TO` en `.env.development` o `.env.fakedatos`, separadas por comas: la pasan
+    `compose.development.yaml` y `compose.fakedatos.yaml` como `Email:OnlyTo:1` (en Visual Studio, el mismo ajuste en
+    los user-secrets), así ninguna dirección personal va al repositorio.
   - **Todos** (Pilot y Production, `OnlyTo` vacía): salen todos. Sin el buzón no sale ninguno.
 
 `Email:WebUrl` es la web a la que llevan los enlaces (en Docker la pone `compose.yaml` con `TT_PUBLIC_URL`) y

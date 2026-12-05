@@ -15,6 +15,8 @@ services:
       ConnectionStrings__Default: "${TT_DB_CONNECTION:?Falta TT_DB_CONNECTION en .env.development}"
       ConnectionStrings__RealData: "${TT_REAL_DB_CONNECTION:?Falta TT_REAL_DB_CONNECTION: arranca con Start-Docker.ps1}"
       Admin__Password: "${TT_ADMIN_PASSWORD:-}"
+      # Correo de pruebas: además de @atilen.com (appsettings.Development.json), las direcciones de TT_EMAIL_TEST_TO.
+      Email__OnlyTo__1: "${TT_EMAIL_TEST_TO:-}"
     depends_on:
       db:
         condition: service_healthy

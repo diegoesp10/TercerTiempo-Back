@@ -206,6 +206,12 @@ public class PasswordResetTests
         Assert.Equal(EmailRoute.Folder, route);
         Assert.Contains("@atilen.com, pelayo@example.com", why);
 
+        // Desde el .env llegan varias en un solo elemento, separadas por comas; vacío no cuenta.
+        var extra = new EmailOptions { OnlyTo = ["@atilen.com", " persona@gmail.example; otra@example.com ,@ATILEN.com", ""] };
+        Assert.Equal(new[] { "@atilen.com", "persona@gmail.example", "otra@example.com" }, extra.TestRecipients);
+        Assert.True(extra.Allows("persona@gmail.example"));
+        Assert.False(new EmailOptions { OnlyTo = ["", " "] }.IsTestMode);
+
         var live = new EmailOptions { From = "no-responder@atilen.com", WebUrl = "https://atilen.com", Smtp = { Host = "smtppro.zoho.eu", UserName = "buzon@atilen.com" } };
         Assert.Equal("live", live.Mode);
         Assert.Equal((EmailRoute.Server, (string?)null), live.RouteFor("ana@datosfake.test"));

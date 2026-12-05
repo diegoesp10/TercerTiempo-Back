@@ -36,7 +36,8 @@ public sealed class EmailOptions
     public string ReplyTo { get; set; } = "";
 
     // Pruebas con el servidor de verdad: direcciones completas o dominios («@atilen.com») a los que sí sale el correo.
-    // Vacía = salen todos (piloto y publicación).
+    // Vacía = salen todos (piloto y publicación). Cada elemento puede llevar varias separadas por comas: así se añaden
+    // desde el .env direcciones propias (TT_EMAIL_TEST_TO) sin ponerlas en el repositorio.
     public List<string> OnlyTo { get; set; } = [];
 
     // Dirección pública de la web (https://...), para los enlaces de los correos.
@@ -53,7 +54,12 @@ public sealed class EmailOptions
 
     public bool IsSmtp => string.Equals(Provider?.Trim(), SmtpProvider, StringComparison.OrdinalIgnoreCase);
 
-    public IReadOnlyList<string> TestRecipients => [.. OnlyTo.Where(entry => !string.IsNullOrWhiteSpace(entry)).Select(entry => entry.Trim())];
+    public IReadOnlyList<string> TestRecipients =>
+    [
+        .. OnlyTo
+            .SelectMany(entry => (entry ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase),
+    ];
 
     public bool IsTestMode => IsSmtp && TestRecipients.Count > 0;
 
